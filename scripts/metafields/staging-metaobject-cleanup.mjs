@@ -5,12 +5,15 @@ const TYPE = "vsn_qa_20261004";
 const NONCE_HANDLE = /^meta007-race-[0-9a-f]{10}$/;
 const OBJECT_ID = /^gid:\/\/shopify\/Metaobject\/[0-9]+$/;
 
+const pause = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
+const READBACK_DELAY_MS = 350;
+
 export async function confirmDisposableMetaobjectAbsent({
-  graph, admin, type, handle, createdId = null,
+  graph, admin, type, handle, createdId = null, sleep = pause,
 }) {
   if (type !== TYPE || !NONCE_HANDLE.test(handle) ||
       (createdId !== null && !OBJECT_ID.test(createdId)) ||
-      typeof graph !== "function" || !admin)
+      typeof graph !== "function" || typeof sleep !== "function" || !admin)
     throw new RangeError("META-007 cleanup identity was not verified.");
 
   const variables = { handle: { type, handle } };
@@ -29,8 +32,18 @@ export async function confirmDisposableMetaobjectAbsent({
       throw new Error("META-007 cleanup candidate identity mismatch.");
     return candidate.id;
   };
-  const id = await lookup();
-  if (!id) return { confirmedAbsent: true, deleted: false };
+  // A committed create can be absent from the first read when its HTTP
+  // reply is lost. Require THREE independently observed nulls and keep
+  // looking for a late-visible disposable object before declaring absence.
+  let id = await lookup();
+  if (!id) {
+    for (let attempt = 0; attempt < 2; attempt++) {
+      await sleep(READBACK_DELAY_MS);
+      id = await lookup();
+      if (id) break;
+    }
+    if (!id) return { confirmedAbsent: true, deleted: false };
+  }
 
   const removed = await graph(admin, `#graphql
     mutation Meta007DisposableDelete($id: ID!) {
@@ -40,7 +53,13 @@ export async function confirmDisposableMetaobjectAbsent({
   if (payload?.deletedId !== id || !Array.isArray(payload?.userErrors) ||
       payload.userErrors.length !== 0)
     throw new Error("META-007 disposable cleanup deletion not confirmed.");
-  if (await lookup() !== null)
-    throw new Error("META-007 disposable cleanup still exists after delete.");
-  return { confirmedAbsent: true, deleted: true };
+
+  // Shopify may briefly serve an old read after a confirmed deletion.
+  // Poll a bounded four times; never call it PASS with the entry visible.
+  for (let attempt = 0; attempt < 4; attempt++) {
+    const remaining = await lookup();
+    if (!remaining) return { confirmedAbsent: true, deleted: true };
+    if (attempt < 3) await sleep(READBACK_DELAY_MS);
+  }
+  throw new Error("META-007 disposable cleanup still exists after delete.");
 }
