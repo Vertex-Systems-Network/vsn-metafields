@@ -1,0 +1,54 @@
+{
+  "schema_version": 1,
+  "as_of": "2026-10-18",
+  "task": "META-007",
+  "repository": "Vertex-Systems-Network/vsn-metafields",
+  "development_sha": "122b61dedd0500f03e4595560ab9e027dc16b5bc",
+  "merged_pr": 401,
+  "app_validation_run": 39072096034,
+  "app_validation_conclusion": "success",
+  "integrity_run": 39072096038,
+  "integrity_conclusion": "success",
+  "changes": [
+    "scripts/metafields/staging-metaobject-cleanup.mjs",
+    "scripts/metafields/staging-metaobject-race.mjs",
+    "tests/metaobject-staging-cleanup.test.mjs",
+    "package.json"
+  ],
+  "tests": [
+    "recovery of committed entry despite missing create response ID",
+    "exact private type and random 10-hex handle restriction",
+    "reject known ID mismatch without delete",
+    "reject malformed GraphQL payload and foreign handle",
+    "confirm deletion via independent handle readback",
+    "PASS reported only after cleanup"
+  ],
+  "shopify": {
+    "environment": "staging",
+    "api": "Admin GraphQL",
+    "mode": "read-only",
+    "query": "metaobjectByHandle(handle:{type,handle})",
+    "synthetic_test_handle": "meta007-race-0000000000",
+    "result": "null",
+    "response": "executed successfully",
+    "mutations": 0
+  },
+  "deployed_staging": {
+    "at": "2026-10-16T10:14:35.103105Z",
+    "source_sha": "ee13cae8cbb721710ee3469b7d4155ab01d3a2de"
+  },
+  "acceptance": {
+    "passed": 4,
+    "total": 9,
+    "percentage": 44,
+    "cross_worker": false,
+    "real_race": false,
+    "browser_capture": false,
+    "pro_provider_verified": false
+  },
+  "overall": {
+    "complete": 6,
+    "total": 12
+  },
+  "live_touched": false
+}
