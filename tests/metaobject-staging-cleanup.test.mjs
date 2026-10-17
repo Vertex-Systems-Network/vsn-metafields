@@ -27,7 +27,7 @@ function fixture({ existingId = id, deletedId = id, failedReadback = false } = {
 test("META-007 recovers unknown create ID only by verified nonce handle and re-reads absence", async () => {
   const x = fixture();
   assert.deepEqual(await confirmDisposableMetaobjectAbsent({
-    graph: x.graph, admin: {}, type, handle, sleep: async () => {}, createdId: null, sleep: async () => {},
+    graph: x.graph, admin: {}, type, handle, createdId: null, sleep: async () => {},
   }), { confirmedAbsent: true, deleted: true });
   assert.deepEqual(x.calls, ["read:" + handle, "delete", "read:" + handle]);
 });
@@ -35,7 +35,7 @@ test("META-007 recovers unknown create ID only by verified nonce handle and re-r
 test("META-007 no object by handle is a read-confirmed clean state", async () => {
   const x = fixture({ existingId: null });
   const res = await confirmDisposableMetaobjectAbsent({
-    graph: x.graph, admin: {}, type, handle, sleep: async () => {}, createdId: null, sleep: async () => {},
+    graph: x.graph, admin: {}, type, handle, createdId: null, sleep: async () => {},
   });
   assert.equal(res.confirmedAbsent, true);
   assert.equal(res.deleted, false);
@@ -45,7 +45,7 @@ test("META-007 no object by handle is a read-confirmed clean state", async () =>
 test("META-007 known ID mismatch never deletes another QA entry", async () => {
   const x = fixture({ existingId: "gid://shopify/Metaobject/999" });
   await assert.rejects(confirmDisposableMetaobjectAbsent({
-    graph: x.graph, admin: {}, type, handle, sleep: async () => {}, createdId: id, sleep: async () => {},
+    graph: x.graph, admin: {}, type, handle, createdId: id, sleep: async () => {},
   }), /identity mismatch/);
   assert.deepEqual(x.calls, ["read:" + handle]);
 });
@@ -58,7 +58,7 @@ test("META-007 cleanup rejects missing or foreign nonce identity before Shopify 
     { createdId: "gid://shopify/Product/123" },
   ]) {
     await assert.rejects(confirmDisposableMetaobjectAbsent({
-      graph: x.graph, admin: {}, type, handle, sleep: async () => {}, createdId: id, sleep: async () => {}, ...overrides,
+      graph: x.graph, admin: {}, type, handle, createdId: id, sleep: async () => {}, ...overrides,
     }), /identity was not verified/);
   }
   assert.equal(x.calls.length, 0);
@@ -67,11 +67,11 @@ test("META-007 cleanup rejects missing or foreign nonce identity before Shopify 
 test("META-007 cleanup refuses unconfirmed delete and nonempty readback", async () => {
   const incorrect = fixture({ deletedId: "gid://shopify/Metaobject/999" });
   await assert.rejects(confirmDisposableMetaobjectAbsent({
-    graph: incorrect.graph, admin: {}, type, handle, sleep: async () => {}, sleep: async () => {},
+    graph: incorrect.graph, admin: {}, type, handle, sleep: async () => {},
   }), /deletion not confirmed/);
   const retained = fixture({ failedReadback: true });
   await assert.rejects(confirmDisposableMetaobjectAbsent({
-    graph: retained.graph, admin: {}, type, handle, sleep: async () => {}, sleep: async () => {},
+    graph: retained.graph, admin: {}, type, handle, sleep: async () => {},
   }), /still exists after delete/);
 });
 
