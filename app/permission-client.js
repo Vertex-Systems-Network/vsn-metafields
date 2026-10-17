@@ -25,10 +25,22 @@ export async function requestReferencePermission(shopify, feature) {
       "The permission update is not available on this app version yet. Ask the store owner to update or reopen the app, then try again.",
     );
   const response = await shopify.scopes.request([permission.scope]);
-  if (response.result === "declined-all") return "declined";
-  if (response.result !== "granted-all")
+  if (response?.result === "declined-all") return "declined";
+  if (response?.result !== "granted-all")
     throw new Error(
       "Shopify did not confirm permission. Refresh the connection status before retrying.",
     );
-  return "granted";
+  // Shopify's permission modal is not evidence that the installed app now
+  // has this scope. Re-query the provider after approval before enabling
+  // the picker; bounded retries allow a short authorization propagation lag.
+  for (let attempt = 0; attempt < 3; attempt++) {
+    const latest = await shopify.scopes.query();
+    if (latest?.granted?.includes(permission.scope)) return "granted";
+    if (attempt < 2)
+      await new Promise((resolve) => setTimeout(resolve, 150));
+  }
+  throw new Error(
+    "Shopify approved the request but the permission is not active yet. " +
+      "Refresh the connection status before using this picker.",
+  );
 }

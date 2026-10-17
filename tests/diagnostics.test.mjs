@@ -36,14 +36,16 @@ test("diagnostics separate granted permissions from paid entitlement and optiona
 
 test("optional reference requests ask only for the selected configured read scope", async () => {
   const requested = [];
+  const granted = ["write_products"];
   const shopify = {
     scopes: {
       query: async () => ({
-        granted: ["write_products"],
+        granted: [...granted],
         optional: ["read_content", "read_files"],
       }),
       request: async (scopes) => {
         requested.push(scopes);
+        granted.push(...scopes);
         return { result: "granted-all" };
       },
     },
@@ -115,4 +117,64 @@ test("verified granted page and file scopes make their pickers ready under an AC
   const result = await featureDiagnostics(admin, true);
   assert.equal(result.features.pageReferences.ready, true);
   assert.equal(result.features.fileReferences.ready, true);
+});
+
+test("META-010 successful scope modal never claims permission until provider readback confirms", async () => {
+  let reads = 0;
+  let prompts = 0;
+  const shopify = {
+    scopes: {
+      query: async () => {
+        reads++;
+        return {
+          granted: reads >= 3 ? ["read_files"] : [],
+          optional: ["read_files"],
+        };
+      },
+      request: async (scopes) => {
+        assert.deepEqual(scopes, ["read_files"]);
+        prompts++;
+        return { result: "granted-all" };
+      },
+    },
+  };
+  assert.equal(await requestReferencePermission(shopify, "fileReferences"), "granted");
+  assert.equal(prompts, 1);
+  assert.equal(reads, 3);
+});
+
+test("META-010 modal granted-all without installed scope readback fails closed", async () => {
+  let requests = 0;
+  let reads = 0;
+  const shopify = {
+    scopes: {
+      query: async () => {
+        reads++;
+        return { granted: [], optional: ["read_files"] };
+      },
+      request: async () => {
+        requests++;
+        return { result: "granted-all" };
+      },
+    },
+  };
+  await assert.rejects(
+    requestReferencePermission(shopify, "fileReferences"),
+    /permission is not active yet/,
+  );
+  assert.equal(requests, 1, "Never prompt for scope twice");
+  assert.equal(reads, 4, "One preflight + three verification reads");
+});
+
+test("META-010 permission request unconfirmed response never becomes granted", async () => {
+  const shopify = {
+    scopes: {
+      query: async () => ({ granted: [], optional: ["read_content"] }),
+      request: async () => ({}),
+    },
+  };
+  await assert.rejects(
+    requestReferencePermission(shopify, "pageReferences"),
+    /did not confirm permission/,
+  );
 });
