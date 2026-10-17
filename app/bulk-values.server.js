@@ -308,7 +308,12 @@ export async function purgeExpiredJobs(db, now = new Date()) {
 export async function redactCustomerJobs(db, shop, payload) {
   const customerId = String(payload?.customer?.id ?? "");
   const orderList = payload?.orders_to_redact ?? [];
-  if (!Array.isArray(orderList)) throw new RangeError("Invalid redaction order IDs.");
+  // Validate signed webhook scope *before* touching retained snapshots.
+  // Stringifying malformed IDs could otherwise treat an invalid scope as
+  // authorization to remove unrelated unreadable legacy snapshots.
+  if (!Array.isArray(orderList) || orderList.length > 1000 ||
+      orderList.some((id) => !/^\d+$/.test(String(id ?? ""))))
+    throw new RangeError("Invalid redaction order IDs.");
   const orders = new Set(orderList.map(String));
   const email = String(payload?.customer?.email ?? "").trim().toLowerCase();
   const phone = String(payload?.customer?.phone ?? "").trim();
