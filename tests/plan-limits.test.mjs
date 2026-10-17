@@ -328,6 +328,108 @@ test("oversized preview and post-downgrade apply stop before DB claims or Shopif
   );
 });
 
+test("META-007 authenticated route preserves raw omitted keys and ignores forged shop/plan", async () => {
+  const SHOP = "staging-oath3rth.myshopify.com";
+  const definition = {
+    id: "gid://shopify/MetaobjectDefinition/7",
+    type: "vsn_qa_20261004",
+    editable: true,
+    access: { storefront: "NONE" },
+    capabilities: { publishable: { enabled: true } },
+    fieldDefinitions: [
+      { key: "title", required: true, type: { name: "single_line_text_field" } },
+      { key: "optional_qa_note", required: false, type: { name: "single_line_text_field" } },
+    ],
+  };
+  const entryId = "gid://shopify/Metaobject/17";
+  const digest = "a".repeat(64);
+  const locks = [];
+  const mutations = [];
+  const route = serverRoute("app.api.metaobjects.jsx", {
+    "../shopify.server": {
+      authenticate: {
+        admin: async () => ({
+          admin: adminFor([{ name: "growth-plan", status: "ACTIVE" }]),
+          session: { shop: SHOP },
+        }),
+      },
+    },
+    "../active-plan.server": {},
+    "../plan-limits.server": limits,
+    "../definitions.server": {},
+    "../metaobjects.server": {
+      listMetaobjectDefinitions: async () => [definition],
+      saveMetaobjectEntry: async (_, __, input) => {
+        mutations.push(input);
+        return { id: entryId };
+      },
+      removeMetaobjectEntry: async (_, __, input) => {
+        mutations.push(input);
+      },
+    },
+    "../metaobject-entry-lock.server": {
+      withMetaobjectEntryLock: async (shop, id, write) => {
+        locks.push({ shop, id });
+        return write();
+      },
+    },
+    "../feature-request.server": helpers,
+  });
+  const body = {
+    action: "saveEntry",
+    definitionId: definition.id,
+    type: definition.type,
+    id: entryId,
+    handle: "test",
+    updatedAt: "2026-10-17T14:22:00Z",
+    expectedDigest: digest,
+    values: { title: "Edited title only" },
+    status: "DRAFT",
+    shop: "forged-store.myshopify.com",
+    plan: "pro-plan",
+  };
+  const response = await route.action({ request: jsonRequest(body) });
+  assert.equal(response.status, 200);
+  assert.deepEqual(mutations[0].values, { title: "Edited title only" });
+  assert.equal(
+    Object.hasOwn(mutations[0].values, "optional_qa_note"), false,
+    "Unchanged sibling field must remain omitted in the routed payload",
+  );
+  assert.deepEqual(locks[0], { shop: SHOP, id: entryId });
+  assert.equal(mutations.length, 1);
+
+  const noDigest = await route.action({
+    request: jsonRequest({ ...body, expectedDigest: undefined }),
+  });
+  assert.equal(noDigest.status, 400);
+  assert.match((await noDigest.json()).error, /Reload the selected entry/);
+  assert.equal(mutations.length, 1, "Malformed snapshot cannot write");
+
+  // Never promote a client-supplied plan claim to the authenticated app's
+  // subscription. The provider still reports Growth for this shop.
+  definition.access.storefront = "PUBLIC_READ";
+  const forgedPro = await route.action({
+    request: jsonRequest({
+      ...body,
+      status: "ACTIVE",
+      confirmPublic: "PUBLISH:" + definition.type + ":" + body.handle,
+    }),
+  });
+  assert.equal(forgedPro.status, 403);
+  assert.equal((await forgedPro.json()).code, "plan_limit");
+  assert.equal(mutations.length, 1, "Client Pro claim cannot publish");
+
+  const deleteResponse = await route.action({
+    request: jsonRequest({
+      ...body, action: "deleteEntry",
+      confirm: "DELETE_ENTRY:" + entryId + ":test",
+    }),
+  });
+  assert.equal(deleteResponse.status, 200);
+  assert.deepEqual(locks[1], { shop: SHOP, id: entryId });
+  assert.equal(mutations.length, 2);
+});
+
 test("public metaobject writes require provider-verified Pro; drafts, metadata and removal remain usable", async () => {
   let writes = 0;
   let planName = "growth-plan";
