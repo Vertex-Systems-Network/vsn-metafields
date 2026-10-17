@@ -3,20 +3,27 @@
   window.vsnMetafieldsInitialized = true;
   const controllers = new Map();
   const debounceTimers = new Map();
+  // Support theme events carrying Shopify's numeric IDs or resource-scoped GIDs.
+  function canonicalId(value, resource) {
+    const text = String(value ?? '');
+    if (/^\d+$/.test(text)) return text;
+    const match = new RegExp('^gid://shopify/' + resource + '/(\\d+)$').exec(text);
+    return match?.[1] || null;
+  }
   function selection(event) {
     const form = event.target?.closest?.('form[action*="/cart/add"]');
-    const product = event.detail?.product?.id || event.detail?.variant?.product_id || form?.dataset?.productId;
-    // An explicit unavailable/invalid variant means no valid selection.
-    // Never silently use the old form input or URL when the theme provides
-    // a variant key but does not provide a usable numeric variant ID.
+    const rawProduct = event.detail?.product?.id ??
+      event.detail?.variant?.product_id ?? form?.dataset?.productId;
+    const product = rawProduct == null ? null : canonicalId(rawProduct, 'Product');
+    if (rawProduct != null && !product) return null;
     if (event.detail && Object.prototype.hasOwnProperty.call(event.detail, 'variant')) {
-      const detailId = event.detail.variant?.id;
-      if (!/^\d+$/.test(String(detailId ?? '')))
-        return { variant: null, product };
+      return { variant: canonicalId(event.detail.variant?.id, 'ProductVariant'), product };
     }
-    const variant = event.detail?.variant?.id || form?.querySelector('[name="id"]')?.value || new URL(location.href).searchParams.get('variant');
-    if (!/^\d+$/.test(String(variant || ''))) return null;
-    return { variant: String(variant), product };
+    const rawVariant = form?.querySelector('[name="id"]')?.value ??
+      new URL(location.href).searchParams.get('variant');
+    const variant = canonicalId(rawVariant, 'ProductVariant');
+    if (!variant) return null;
+    return { variant, product };
   }
   function eligibleBlocks(product) {
     return [...document.querySelectorAll('[data-vsn-source="variant"]')].filter(block => {

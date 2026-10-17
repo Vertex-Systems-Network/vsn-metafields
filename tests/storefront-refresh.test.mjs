@@ -344,3 +344,49 @@ test("META-009 an explicit variant object with null ID never displays stale valu
   await settle();
   assert.equal(h.blocks[0].hidden, false);
 });
+
+test("META-009 handles numeric and resource-scoped Shopify GIDs across two product themes", async () => {
+  const h = harness([
+    { id: "product-10", product: "10", variant: "1" },
+    { id: "product-20", product: "20", variant: "1" },
+  ]);
+  h.emit("gid://shopify/ProductVariant/200", "gid://shopify/Product/10");
+  await h.fire(80);
+  assert.equal(h.requests.length, 1);
+  assert.equal(h.requests[0].url.searchParams.get("variant"), "200");
+  h.requests[0].respond(h.makeBlock({ id: "product-10", product: "10", variant: "200" }));
+  await settle();
+  assert.equal(h.blocks[0].dataset.vsnVariant, "200");
+  assert.equal(h.blocks[1].dataset.vsnVariant, "1");
+
+  h.emitForm("gid://shopify/ProductVariant/300", "gid://shopify/Product/20");
+  await h.fire(80);
+  assert.equal(h.requests.length, 2);
+  assert.equal(h.requests[1].url.searchParams.get("variant"), "300");
+  h.requests[1].respond(h.makeBlock({ id: "product-20", product: "20", variant: "300" }));
+  await settle();
+  assert.deepEqual(h.blocks.map((b) => b.dataset.vsnVariant), ["200", "300"]);
+});
+
+test("META-009 rejects foreign, malformed and cross-resource GID selections", async () => {
+  for (const invalid of [
+    "gid://shopify/Product/9",
+    "gid://shopify/ProductVariant/abc",
+    "gid://shopify/ProductVariant/9?evil=1",
+    "gid://other/ProductVariant/9",
+  ]) {
+    const h = harness();
+    h.emit(invalid, "10");
+    await h.fire(80);
+    assert.equal(h.requests.length, 0, invalid);
+    assert.equal(h.blocks[0].hidden, true, invalid);
+  }
+  const unrelated = harness([
+    { id: "main", product: "10" },
+    { id: "other", product: "20" },
+  ]);
+  unrelated.emit("gid://shopify/ProductVariant/200", "gid://shopify/ProductVariant/10");
+  await unrelated.fire(80);
+  assert.equal(unrelated.requests.length, 0);
+  assert.ok(unrelated.blocks.every((b) => !b.hidden));
+});
