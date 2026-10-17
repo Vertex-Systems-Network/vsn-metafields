@@ -424,3 +424,12 @@ test("META-010 successful metaobject mutation returns editor to Draft, never inh
   const guard = source.match(/if \(mutation\.data\?\.success\) \{([\s\S]*?)\n    \}/)?.[0] || "";
   assert.doesNotMatch(guard, /setStatus\("ACTIVE"\)/);
 });
+
+test("META-010 failed Shopify permission modal refreshes server diagnostics and announces errors", () => {
+  const guide = readFileSync(resolve("app/routes/app.guide.jsx"), "utf8");
+  const panel = readFileSync(resolve("app/components/ConnectionPanel.jsx"), "utf8");
+  const onRequest = guide.slice(guide.indexOf("onRequest={async (feature) => {"), guide.indexOf("onCopy={async"));
+  assert.match(onRequest, /result === "already-granted"/);
+  assert.match(onRequest, /finally \{[\s\S]*?load\(`\/app\/api\/diagnostics\$\{location\.search\}`\)/);
+  assert.match(panel, /role=\{permissionMessage\.tone === "error" \? "alert" : "status"\}/);
+});
