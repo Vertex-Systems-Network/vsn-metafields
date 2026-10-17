@@ -252,12 +252,16 @@ export default function Guide() {
               text:
                 result === "declined"
                   ? "Permission was declined. You can keep using the other tools and enable this picker later."
-                  : "Shopify confirmed permission. Refreshing the verified connection status…",
+                  : result === "already-granted"
+                    ? "Permission is already enabled. Refreshing verified connection status…"
+                    : "Shopify confirmed permission. Refreshing the verified connection status…",
             });
-            load(`/app/api/diagnostics${location.search}`);
           } catch (error) {
             setPermissionMessage({ tone: "error", text: error.message });
           } finally {
+            // A declined or timed-out modal can still change installed scopes.
+            // Always reload the server-verified permission status.
+            load(`/app/api/diagnostics${location.search}`);
             setRequesting("");
           }
         }}
