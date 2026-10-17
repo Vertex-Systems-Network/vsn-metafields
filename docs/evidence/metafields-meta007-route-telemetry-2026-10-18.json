@@ -1,0 +1,64 @@
+{
+  "schema_version": 1,
+  "recorded_date": "2026-10-18",
+  "task": "META-007",
+  "source_sha": "dcd40a3c9da251ee3c416080f1fb3d946d935761",
+  "ci": {
+    "pr": 399,
+    "merged": true,
+    "app_validation": {
+      "result": "PASS",
+      "url": "https://github.com/Vertex-Systems-Network/vsn-metafields/actions/runs/39071094005"
+    },
+    "quality_gates": {
+      "result": "PASS",
+      "url": "https://github.com/Vertex-Systems-Network/vsn-metafields/actions/runs/39071094072"
+    },
+    "route_test": "tests/plan-limits.test.mjs",
+    "cases": [
+      "raw edited-field JSON omits optional_qa_note",
+      "Shopify authenticated session.shop selected over forged body shop",
+      "missing expectedDigest rejects before mutation",
+      "forged client Pro claim cannot publish when authenticated app subscription resolves to Growth",
+      "delete lock uses authenticated session.shop"
+    ]
+  },
+  "cloudflare": {
+    "worker": "vsn-metafields-staging",
+    "observed_deployed_source_sha": "ee13cae8cbb721710ee3469b7d4155ab01d3a2de",
+    "observed_deployed_at": "2026-10-16T10:14:35.103105Z",
+    "telemetry_scope": {
+      "from_unix_ms": 1792108800000,
+      "to_unix_ms": 1792281600000,
+      "time_zone": "UTC",
+      "service": "vsn-metafields-staging"
+    },
+    "telemetry_query_counts": {
+      "logged_events": 401,
+      "level_error": 0,
+      "level_warn": 0,
+      "level_warning": 0,
+      "metadata_error_exists": 0
+    },
+    "detected_issues": {
+      "active": 0,
+      "active_occurrences": 0
+    },
+    "limitations": [
+      "Counts are from available Cloudflare Observability telemetry, which may be sampled",
+      "No error events matched tested metadata selectors; this is not proof of error-free execution",
+      "Counts represent pre-deployment old staging Worker, not the source_sha under review",
+      "No authenticated browser or actual app writes performed in this review"
+    ]
+  },
+  "acceptance": {
+    "meta007_verified": 4,
+    "meta007_total": 9,
+    "meta007_percent": 44,
+    "overall_completed": 6,
+    "overall_total": 12,
+    "staging_runtime_pass": false,
+    "public_pro_provider_qualified": false
+  },
+  "production_touched": false
+}
