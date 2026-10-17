@@ -41,7 +41,25 @@
     endcase
   endif
 -%}
-{%- assign field = owner.metafields[block.settings.namespace][block.settings.field_key] -%}
+{%- liquid
+  assign field_parts = block.settings.field_key | default: '' | strip | split: '.'
+  assign field_namespace = block.settings.namespace | default: '' | strip
+  assign field_key = field_parts | first | strip
+  assign valid_field_identity = true
+  if field_parts.size == 2
+    assign field_namespace = field_parts | first | strip
+    assign field_key = field_parts | last | strip
+  elsif field_parts.size > 2
+    assign valid_field_identity = false
+  endif
+  if field_namespace == blank or field_key == blank
+    assign valid_field_identity = false
+  endif
+  assign field = nil
+  if valid_field_identity
+    assign field = owner.metafields[field_namespace][field_key]
+  endif
+-%}
 {%- capture value_output -%}{%- render 'vsn-field-value', field: field, settings: block.settings -%}{%- endcapture -%}
 {%- if value_output != blank or block.settings.fallback != blank or request.design_mode or source == 'variant' -%}
 <div id="vsn-{{ block.id }}" class="vsn-metafield-block vsn-metafield-block--{{ block.settings.layout }} vsn-visibility--{{ block.settings.visibility }}" data-vsn-block data-vsn-track="{{ track_variant }}" data-vsn-source="{{ source }}" data-vsn-section="{{ section.id }}" data-vsn-product="{{ product_owner.id }}" data-vsn-variant="{{ product_owner.selected_or_first_available_variant.id }}" style="{% render 'vsn-block-style', settings: block.settings %}" {{ block.shopify_attributes }} {% if value_output == blank and block.settings.fallback == blank and request.design_mode == false %}hidden{% endif %}>
