@@ -224,6 +224,34 @@ test("specifications preserve configured order and hide empty fields", async () 
   assert.match(output, />0</);
   assert.doesNotMatch(output, /<dt>missing/);
 });
+test("META-006 Specifications trims pasted namespace and key whitespace without accepting malformed paths", async () => {
+  const product = {
+    id: 23,
+    metafields: {
+      custom: {
+        material: { type: "single_line_text_field", value: "100% cotton" },
+        stock: { type: "number_integer", value: 0 },
+        enabled: { type: "boolean", value: false },
+      },
+    },
+  };
+  const html = await renderBlock("vsn-specifications", {
+    source: "product", namespace: "  custom  ",
+    key_1: "  material  ", label_1: "Material",
+    key_2: " custom . stock ", label_2: "Stock",
+    key_3: " custom . enabled ", label_3: "Enabled",
+    key_4: "  custom..enabled  ", label_4: "Malformed",
+    key_5: " . stock ", label_5: "Invalid namespace",
+    hide_empty: false,
+  }, { product });
+  assert.match(html, /<dt>Material<\/dt><dd>100% cotton<\/dd>/);
+  assert.match(html, /<dt>Stock<\/dt><dd>0<\/dd>/);
+  assert.match(html, /<dt>Enabled<\/dt><dd>No<\/dd>/);
+  assert.doesNotMatch(html, /Malformed|Invalid namespace/);
+  assert.ok(html.indexOf("Material") < html.indexOf("Stock"));
+  assert.ok(html.indexOf("Stock") < html.indexOf("Enabled"));
+});
+
 test("specifications reject malformed namespace.key identities", async () => {
   const product = { id: 1, metafields: {
     custom: { material: { type: "single_line_text_field", value: "Public value" } },
