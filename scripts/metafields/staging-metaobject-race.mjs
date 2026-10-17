@@ -14,6 +14,7 @@ import {
 import { withMetaobjectEntryLock } from "../../app/metaobject-entry-lock.server.js";
 import { metaobjectEntryFingerprint } from "../../app/metaobject-entry-fingerprint.js";
 import { createLockAttemptBarrier } from "./staging-lock-attempts.mjs";
+import { confirmDisposableMetaobjectAbsent } from "./staging-metaobject-cleanup.mjs";
 
 const SHOP = "staging-oath3rth.myshopify.com";
 const TYPE = "vsn_qa_20261004";
@@ -41,6 +42,7 @@ const handle = "meta007-race-" + nonce;
 let createdId = null;
 let success = false;
 let cleanupConfirmed = false;
+let creationAttempted = false;
 const pendingWriters = [];
 let firstMutationReached;
 let releaseFirstMutation;
@@ -83,6 +85,8 @@ try {
   assert.ok(f.some(x => x.key === "optional_qa_note" && x.required !== true &&
     x.type.name === "single_line_text_field"));
 
+  // Mark before sending create: network failures may hide a committed object.
+  creationAttempted = true;
   const created = await graph(admin, `#graphql
     mutation Meta007ProbeCreate($metaobject: MetaobjectCreateInput!) {
       metaobjectCreate(metaobject:$metaobject) {
@@ -250,6 +254,55 @@ try {
     { id: removedId })).metaobject, null);
   cleanupConfirmed = true;
   success = true;
+} finally {
+  releaseFirstMutation?.();
+  try {
+    // Pending lock contenders must settle before any cleanup or readback.
+    await Promise.allSettled(pendingWriters);
+    if (creationAttempted) {
+      // Read by random nonce handle, not only the create response's ID.
+      // This recovers a committed create when its HTTP response was lost.
+      try {
+        const session = await prisma.session.findFirst({
+          where: { shop: SHOP, isOnline: false },
+          select: { accessToken: true },
+        });
+        if (!session?.accessToken) throw new Error("Staging session missing.");
+        const cleanupAdmin = {
+          graphql: async (query, { variables } = {}) => {
+            const response = await fetch(
+              "https://" + SHOP + "/admin/api/2026-07/graphql.json", {
+                method: "POST",
+                headers: {
+                  "Content-Type": "application/json",
+                  "X-Shopify-Access-Token": session.accessToken,
+                },
+                body: JSON.stringify({ query, variables }),
+                signal: AbortSignal.timeout(30000),
+              });
+            if (!response.ok)
+              throw new Error("Staging QA cleanup Shopify HTTP " + response.status);
+            return response;
+          },
+        };
+        const cleanup = await confirmDisposableMetaobjectAbsent({
+          graph, admin: cleanupAdmin, type: TYPE, handle, createdId,
+        });
+        cleanupConfirmed = cleanup.confirmedAbsent;
+      } catch (error) {
+        console.error("META-007 QA nonce-handle cleanup unverified: " + handle);
+        throw new Error("META-007 staging cleanup requires QA handle review.", {
+          cause: error,
+        });
+      }
+    }
+    if (!success && cleanupConfirmed)
+      console.error("META-007 failed; isolated QA handle absence confirmed.");
+  } finally {
+    await prisma.$disconnect();
+  }
+}
+if (success && cleanupConfirmed) {
   console.log(JSON.stringify({
     work_unit: "META-007", environment: "isolated-staging",
     result: "PASS",
@@ -258,51 +311,9 @@ try {
       "separate_postgres_transaction_lock_contenders",
       "first_write_persisted", "stale_second_writer_rejected",
       "overlapping_stale_delete_rejected", "stale_delete_rejected",
-      "omitted_sibling_preserved",
-      "optional_clear_readback", "disposable_QA_cleanup",
+      "omitted_sibling_preserved", "optional_clear_readback",
+      "disposable_QA_cleanup_by_nonce_handle",
     ],
     qualification: "This validates distinct Neon transactions with direct Shopify staging APIs; not Cloudflare cross-instance browser E2E.",
   }));
-} finally {
-  releaseFirstMutation?.();
-  try {
-    // Let any in-flight mutation/lock release before deleting the QA entry.
-    await Promise.allSettled(pendingWriters);
-    if (createdId) {
-    // Exception cleanup is restricted to the exact disposable ID minted above.
-    // Keep original error visible if Shopify cleanup itself also fails.
-    try {
-      const session = await prisma.session.findFirst({
-        where: { shop: SHOP, isOnline: false },
-        select: { accessToken: true },
-      });
-      if (!session?.accessToken) throw new Error("Staging session missing");
-      const response = await fetch("https://" + SHOP + "/admin/api/2026-07/graphql.json", {
-        method: "POST",
-        headers: {
-          "Content-Type": "application/json",
-          "X-Shopify-Access-Token": session.accessToken,
-        },
-        body: JSON.stringify({
-          query: "mutation Meta007ProbeCleanup($id:ID!){ metaobjectDelete(id:$id) { deletedId userErrors { message } } }",
-          variables: { id: createdId },
-        }),
-        signal: AbortSignal.timeout(30000),
-      });
-      const json = await response.json();
-      if (!response.ok || json.errors?.length ||
-          json.data?.metaobjectDelete?.deletedId !== createdId ||
-          json.data.metaobjectDelete.userErrors?.length)
-        throw new Error("Unconfirmed disposable QA cleanup");
-      cleanupConfirmed = true;
-    } catch {
-      console.error("META-007 disposable QA entry cleanup failed for " + createdId + "; review exact staging entry.");
-      throw new Error("META-007 cleanup failed after probe; manual staging review required.");
-    }
-    }
-    if (!success && cleanupConfirmed)
-      console.error("META-007 acceptance failed but disposable QA entry cleanup was confirmed.");
-  } finally {
-    await prisma.$disconnect();
-  }
 }
