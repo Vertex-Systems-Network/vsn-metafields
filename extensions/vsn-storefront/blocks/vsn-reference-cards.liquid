@@ -41,7 +41,25 @@
     endcase
   endif
 -%}
-{%- assign field = owner.metafields[block.settings.namespace][block.settings.field_key] -%}
+{%- liquid
+  assign field_parts = block.settings.field_key | default: '' | strip | split: '.'
+  assign field_namespace = block.settings.namespace | default: '' | strip
+  assign field_key = field_parts | first | strip
+  assign valid_field_identity = true
+  if field_parts.size == 2
+    assign field_namespace = field_parts | first | strip
+    assign field_key = field_parts | last | strip
+  elsif field_parts.size > 2
+    assign valid_field_identity = false
+  endif
+  if field_namespace == blank or field_key == blank
+    assign valid_field_identity = false
+  endif
+  assign field = nil
+  if valid_field_identity
+    assign field = owner.metafields[field_namespace][field_key]
+  endif
+-%}
 {%- capture content -%}
 {%- if field.type contains 'reference' -%}
   {%- assign items = field.value -%}
