@@ -443,3 +443,51 @@ test("META-011 verified customer redaction removes malformed same-shop snapshots
   for (const id of fixtures.slice(0, 5).map(([id]) => id))
     assert.equal(await db.metafieldJob.findUnique({ where: { id } }), null, id);
 });
+
+test("META-011 malformed redaction order scope fails before reading or deleting retained jobs", async () => {
+  let reads = 0;
+  let deletes = 0;
+  const fake = { metafieldJob: {
+    findMany: async () => { reads++; return [{ id: "unreadable", rowsJson: "{" }]; },
+    deleteMany: async () => { deletes++; return { count: 1 }; },
+  } };
+  const invalid = [
+    { orders_to_redact: ["not-an-id"] },
+    { orders_to_redact: ["gid://shopify/Order/44"] },
+    { orders_to_redact: [{ id: 44 }] },
+    { orders_to_redact: [null] },
+    { orders_to_redact: [true] },
+    { orders_to_redact: Array(1001).fill("42") },
+    { orders_to_redact: "42" },
+  ];
+  for (const bad of invalid) {
+    await assert.rejects(
+      redactCustomerJobs(fake, shop, { customer: {}, ...bad }),
+      /Invalid redaction order IDs/,
+    );
+  }
+  assert.equal(reads, 0);
+  assert.equal(deletes, 0);
+});
+
+test("META-011 a validated order-only redaction can remove its matching job and not other shops", async () => {
+  const isolate = "order-only-redaction.myshopify.com";
+  const second = "order-only-other.myshopify.com";
+  await db.metafieldJob.createMany({ data: [
+    {
+      id: "redact-order-17", shop: isolate, inputHash: "scope",
+      rowsJson: JSON.stringify([{ ownerType: "ORDER", ownerId: "gid://shopify/Order/17", valid: true }]),
+      expiresAt: new Date(Date.now()+60000),
+    },
+    {
+      id: "redact-order-other", shop: second, inputHash: "scope",
+      rowsJson: JSON.stringify([{ ownerType: "ORDER", ownerId: "gid://shopify/Order/17", valid: true }]),
+      expiresAt: new Date(Date.now()+60000),
+    },
+  ]});
+  assert.equal(await redactCustomerJobs(db, isolate, {
+    customer: {}, orders_to_redact: [17],
+  }), 1);
+  assert.equal(await db.metafieldJob.findUnique({where:{id:"redact-order-17"}}),null);
+  assert.ok(await db.metafieldJob.findUnique({where:{id:"redact-order-other"}}));
+});
