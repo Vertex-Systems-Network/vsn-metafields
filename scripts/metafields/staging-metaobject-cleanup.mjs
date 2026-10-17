@@ -16,21 +16,34 @@ export async function confirmDisposableMetaobjectAbsent({
       typeof graph !== "function" || typeof sleep !== "function" || !admin)
     throw new RangeError("META-007 cleanup identity was not verified.");
 
-  const variables = { handle: { type, handle } };
+  // Both independent lookup paths must validate the exact disposable identity.
+  // A stale index lookup can return null even while the Shopify ID still exists.
+  const verifyCandidate = (candidate, expectedId = null) => {
+    if (candidate === null) return null;
+    if (candidate?.type !== type || candidate?.handle !== handle ||
+        !OBJECT_ID.test(candidate?.id ?? "") ||
+        (createdId && candidate.id !== createdId) ||
+        (expectedId && candidate.id !== expectedId))
+      throw new Error("META-007 cleanup candidate identity mismatch.");
+    return candidate.id;
+  };
   const lookup = async () => {
     const data = await graph(admin, `#graphql
       query Meta007DisposableByHandle($handle: MetaobjectHandleInput!) {
         metaobjectByHandle(handle:$handle) { id type handle }
-      }`, variables);
+      }`, { handle: { type, handle } });
     if (!Object.hasOwn(data ?? {}, "metaobjectByHandle"))
       throw new Error("META-007 cleanup lookup was not confirmed.");
-    const candidate = data.metaobjectByHandle;
-    if (candidate === null) return null;
-    if (candidate?.type !== type || candidate?.handle !== handle ||
-        !OBJECT_ID.test(candidate?.id ?? "") ||
-        (createdId && createdId !== candidate.id))
-      throw new Error("META-007 cleanup candidate identity mismatch.");
-    return candidate.id;
+    return verifyCandidate(data.metaobjectByHandle);
+  };
+  const lookupById = async (id) => {
+    const data = await graph(admin, `#graphql
+      query Meta007DisposableById($id: ID!) {
+        metaobject(id:$id) { id type handle }
+      }`, { id });
+    if (!Object.hasOwn(data ?? {}, "metaobject"))
+      throw new Error("META-007 cleanup ID lookup was not confirmed.");
+    return verifyCandidate(data.metaobject, id);
   };
   // A committed create can be absent from the first read when its HTTP
   // reply is lost. Require THREE independently observed nulls and keep
@@ -41,6 +54,15 @@ export async function confirmDisposableMetaobjectAbsent({
       await sleep(READBACK_DELAY_MS);
       id = await lookup();
       if (id) break;
+    }
+    // Known createdId is independent of the handle index. A transient null
+    // in that index alone must never make us declare an orphan cleaned.
+    if (!id && createdId) {
+      for (let attempt = 0; attempt < 3; attempt++) {
+        id = await lookupById(createdId);
+        if (id) break;
+        if (attempt < 2) await sleep(READBACK_DELAY_MS);
+      }
     }
     if (!id) return { confirmedAbsent: true, deleted: false };
   }
@@ -57,8 +79,10 @@ export async function confirmDisposableMetaobjectAbsent({
   // Shopify may briefly serve an old read after a confirmed deletion.
   // Poll a bounded four times; never call it PASS with the entry visible.
   for (let attempt = 0; attempt < 4; attempt++) {
-    const remaining = await lookup();
-    if (!remaining) return { confirmedAbsent: true, deleted: true };
+    const remainingHandle = await lookup();
+    const remainingById = await lookupById(id);
+    if (!remainingHandle && !remainingById)
+      return { confirmedAbsent: true, deleted: true };
     if (attempt < 3) await sleep(READBACK_DELAY_MS);
   }
   throw new Error("META-007 disposable cleanup still exists after delete.");
