@@ -209,6 +209,10 @@ export async function saveMetaobjectEntry(admin, definition, input) {
   const status = input.status || "DRAFT";
   if (!["DRAFT", "ACTIVE"].includes(status))
     throw new RangeError("Invalid publishing status.");
+  if (status === "ACTIVE" && definition.capabilities?.publishable?.enabled !== true)
+    throw new RangeError(
+      "This definition does not support publishing. Enable the publishable capability before selecting Active.",
+    );
   if (
     status === "ACTIVE" &&
     definition.access?.storefront === "PUBLIC_READ" &&
