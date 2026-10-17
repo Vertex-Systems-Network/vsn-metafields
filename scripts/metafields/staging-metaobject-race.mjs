@@ -13,6 +13,7 @@ import {
 } from "../../app/metaobjects.server.js";
 import { withMetaobjectEntryLock } from "../../app/metaobject-entry-lock.server.js";
 import { metaobjectEntryFingerprint } from "../../app/metaobject-entry-fingerprint.js";
+import { createLockAttemptBarrier } from "./staging-lock-attempts.mjs";
 
 const SHOP = "staging-oath3rth.myshopify.com";
 const TYPE = "vsn_qa_20261004";
@@ -143,13 +144,33 @@ try {
   } finally {
     clearTimeout(timeoutId);
   }
+  // Each contender must REACH its own PostgreSQL advisory-lock query while
+  // the first write is held. A fixed sleep can pass without actual overlap.
+  const lockAttempts = createLockAttemptBarrier(["stale-save", "stale-delete"]);
+  const createTrackedDb = (name) => async () => {
+    const db = new PrismaClient({
+      adapter: new PrismaPg({ connectionString: DATABASE_URL }),
+    });
+    return {
+      $transaction: (callback, options) => db.$transaction(
+        (tx) => callback({
+          async $queryRaw(...args) {
+            lockAttempts.mark(name);
+            return tx.$queryRaw(...args);
+          },
+        }),
+        options,
+      ),
+      $disconnect: () => db.$disconnect(),
+    };
+  };
   const second = withMetaobjectEntryLock(SHOP, createdId, () =>
     saveMetaobjectEntry(admin, definition, {
       id: createdId, handle, updatedAt: initial.updatedAt,
       expectedDigest: originalDigest,
       values: { title: "META007 stale second writer " + nonce },
       status: "DRAFT",
-    }));
+    }), { dbFactory: createTrackedDb("stale-save") });
   pendingWriters.push(second);
   // Queue a stale deletion while the first save is still holding the
   // cross-Worker PostgreSQL lock. A racing delete must not remove that save.
@@ -158,15 +179,23 @@ try {
       id: createdId, updatedAt: initial.updatedAt,
       expectedDigest: originalDigest,
       confirm: "DELETE_ENTRY:" + createdId + ":" + handle,
-    }));
+    }), { dbFactory: createTrackedDb("stale-delete") });
   pendingWriters.push(racingDelete);
-  // Attach rejection handlers before the intentional overlapping pause, so
-  // a rapidly failed contender cannot become an unhandled rejection.
+  // Attach rejection handlers before waiting to catch rapidly failed calls.
   const allWritersSettled = Promise.allSettled([first, second, racingDelete]);
-  // The queued save and delete both begin while the first Shopify mutation
-  // is paused. The separate staging transaction probe is not a browser test.
-  await new Promise(resolve => setTimeout(resolve, 180));
-  releaseFirstMutation();
+  try {
+    await Promise.race([
+      lockAttempts.waitForAll(9000),
+      // Fail early if a contender throws before reaching its advisory lock.
+      ...[second, racingDelete].map((p) => p.then(
+        () => { throw new Error("Contender completed before first write released."); },
+        (error) => { throw error; },
+      )),
+    ]);
+  } finally {
+    // Never leave the first transaction blocked, even on timeout/error.
+    releaseFirstMutation();
+  }
   const settled = await allWritersSettled;
   assert.equal(settled[0].status, "fulfilled",
     "First writer did not complete: " + settled[0]?.reason?.message);
