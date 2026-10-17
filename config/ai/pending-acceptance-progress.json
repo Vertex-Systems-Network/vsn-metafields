@@ -1,6 +1,6 @@
 {
   "schema_version": 1,
-  "as_of": "2026-10-17",
+  "as_of": "2026-10-18",
   "scope": "VSN Metafields META-001..META-012",
   "methodology": "Per-unit percentage is count of explicitly verified acceptance checks divided by all defined checks, rounded to nearest whole number; not code-completion or release readiness. No passed check without a repo evidence path. Completed work units are intentionally excluded. Live held.",
   "overall_verified_complete": 6,
