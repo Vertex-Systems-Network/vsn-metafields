@@ -312,7 +312,7 @@ export async function redactCustomerJobs(db, shop, payload) {
   // Stringifying malformed IDs could otherwise treat an invalid scope as
   // authorization to remove unrelated unreadable legacy snapshots.
   if (!Array.isArray(orderList) || orderList.length > 1000 ||
-      orderList.some((id) => !/^\\d+$/.test(String(id ?? ""))))
+      orderList.some((id) => !/^\d+$/.test(String(id ?? ""))))
     throw new RangeError("Invalid redaction order IDs.");
   const orders = new Set(orderList.map(String));
   const email = String(payload?.customer?.email ?? "").trim().toLowerCase();
