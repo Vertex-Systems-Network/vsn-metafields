@@ -405,6 +405,20 @@ test("META-007 authenticated route preserves raw omitted keys and ignores forged
   assert.match((await noDigest.json()).error, /Reload the selected entry/);
   assert.equal(mutations.length, 1, "Malformed snapshot cannot write");
 
+  // Never promote a client-supplied plan claim to the authenticated app's
+  // subscription. The provider still reports Growth for this shop.
+  definition.access.storefront = "PUBLIC_READ";
+  const forgedPro = await route.action({
+    request: jsonRequest({
+      ...body,
+      status: "ACTIVE",
+      confirmPublic: "PUBLISH:" + definition.type + ":" + body.handle,
+    }),
+  });
+  assert.equal(forgedPro.status, 403);
+  assert.equal((await forgedPro.json()).code, "plan_limit");
+  assert.equal(mutations.length, 1, "Client Pro claim cannot publish");
+
   const deleteResponse = await route.action({
     request: jsonRequest({
       ...body, action: "deleteEntry",
