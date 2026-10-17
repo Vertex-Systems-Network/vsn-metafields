@@ -1,6 +1,6 @@
 # Shopify Metafields Builder
 
-## Current engineering checkpoint — 2026-10-17
+## Current engineering checkpoint — 2026-10-18
 
 **Verified work-unit completion: 6/12 (50%).** Source of truth: [execution plan](config/ai/execution-plan.json) and [project state](config/ai/project-state.json). Completed work units are excluded from the active queue. **Live remains held.**
 
@@ -29,6 +29,9 @@ Each percentage = **verified acceptance checks / defined checks**, rounded to th
 
 Full gate definitions and evidence references: [pending acceptance progress](config/ai/pending-acceptance-progress.json).
 <!-- META_PENDING_ACCEPTANCE_PROGRESS_END -->
+
+**META-007 deterministic staging race readiness (18 October):** [PR #396](https://github.com/Vertex-Systems-Network/vsn-metafields/pull/396) merged at `0edf618` after [App Validation](https://github.com/Vertex-Systems-Network/vsn-metafields/actions/runs/39052858138) and [Quality Gates](https://github.com/Vertex-Systems-Network/vsn-metafields/actions/runs/39052858118) PASS, requiring checked-out `development` SHA to exactly match the manual staging workflow dispatch before database migrations or Worker changes. [PR #397](https://github.com/Vertex-Systems-Network/vsn-metafields/pull/397) merged at `ee85b7e` after [App Validation](https://github.com/Vertex-Systems-Network/vsn-metafields/actions/runs/39067020091) and [Quality Gates](https://github.com/Vertex-Systems-Network/vsn-metafields/actions/runs/39067020098) PASS. Its disposable staging Neon/Shopify race test now waits for **both stale-save and stale-delete PostgreSQL lock query attempts** before releasing the first write, rather than depending on a fixed 180ms pause; tests include missing/duplicate attempt rejection. Direct read-only Neon project/endpoint check on 18 October verified staging `ep-snowy-surf-b3gxl2wf` belongs to a separate project from the production endpoint, and its `Session` table exists. **This is implementation/CI/preflight evidence only, not a staging race PASS.** The isolated Cloudflare staging Worker still served old `ee13cae8` during the last read; manual guarded dispatch, Shopify/Neon race execution, raw authenticated browser evidence and app-authorized Pro/public testing remain unverified. META-007 stays **4/9 (44%)**, overall stays **6/12 (50%)**; Live untouched.
+
 
 **Development hardening (17 October):** [PR #371](https://github.com/Vertex-Systems-Network/vsn-metafields/pull/371) fixes the FAQ *Open first answer* setting when incomplete entries appear before the first displayed answer, and adds a strict contract for Specifications' 45 editor settings. [PR #372](https://github.com/Vertex-Systems-Network/vsn-metafields/pull/372) cleans up temporary CSV download Blob URLs even if embedded browser link creation, attachment, click, removal or timer scheduling fails. Both PRs passed App Validation and AI Native Quality Gates before merge. **No staging/browser acceptance gate was closed**: META-009 remains **2/6 (33%)**, META-006 **2/6 (33%)**, META-011 **3/8 (38%)**, and overall fully verified remains **6/12 (50%)**. Cloudflare staging remains manual-dispatch-only; Live held.
 
