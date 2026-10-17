@@ -451,6 +451,61 @@ test("META-006 all 45 settings retain valid defaults, types and a defined input 
     }
   }
 });
+
+test("META-009 specialized blocks accept trimmed namespaced field identities and reject malformed keys", async () => {
+  const product = {
+    id: 411,
+    metafields: { custom: {
+      detail: { type: "single_line_text_field", value: "Public cotton" },
+      cards: { type: "list.metaobject_reference", value: [
+        { title: { type: "single_line_text_field", value: "Public title" } },
+      ] },
+      faq: { type: "list.metaobject_reference", value: [
+        { question: { type: "single_line_text_field", value: "Safe question" },
+          answer: { type: "multi_line_text_field", value: "Safe answer" } },
+      ] },
+      clip: { type: "file_reference", value: { media_type: "video" } },
+    } },
+  };
+  for (const [name, key, text] of [
+    ["vsn-single-field", "detail", "Public cotton"],
+    ["vsn-reference-cards", "cards", "Public title"],
+    ["vsn-faq", "faq", "Safe question"],
+  ]) {
+    const html = await renderBlock(name, {
+      source: "product",
+      namespace: "invalid_default",
+      field_key: " custom . " + key + " ",
+    }, { product });
+    assert.match(html, new RegExp(text), name + " should render the selected public field");
+    const simple = await renderBlock(name, {
+      source: "product",
+      namespace: " custom ",
+      field_key: " " + key + " ",
+    }, { product });
+    assert.match(simple, new RegExp(text), name + " should support separately configured namespace/key");
+    for (const bad of [" custom.."+key, "."+key, " custom. "]) {
+      const invalid = await renderBlock(name, {
+        source: "product", namespace: "custom", field_key: bad,
+      }, { product });
+      assert.doesNotMatch(invalid, new RegExp(text), name + " must reject malformed path");
+    }
+  }
+  // The Liquid test engine intentionally prohibits Shopify-only video_tag.
+  // Reaching that filter proves the media block resolves the typed source;
+  // a real Shopify image/video rendering pass remains a separate gate.
+  await assert.rejects(renderBlock("vsn-media", {
+    source: "product",
+    namespace: "invalid_default",
+    field_key: " custom . clip ",
+  }, { product }), /video_tag requires Shopify runtime verification/);
+  for (const bad of [" custom..clip", ".clip", "custom. "]) {
+    assert.equal((await renderBlock("vsn-media", {
+      source: "product", namespace: "custom", field_key: bad,
+    }, { product })).trim(), "");
+  }
+});
+
 test("META-009 only variant-owned blocks opt in to product variant AJAX refresh", async () => {
   const product = {
     id: 101,
