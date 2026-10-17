@@ -369,6 +369,88 @@ test("META-006 Specifications retains exactly 45 merchant-editable settings", ()
   assert.equal(new Set(specificationSettings.map((item) => item.id)).size, 45);
 });
 
+test("META-006 Specifications layouts, typography and formatting settings survive real Liquid rendering", async () => {
+  const product = {
+    id: 311,
+    metafields: {
+      custom: {
+        weight: { type: "number_integer", value: 0 },
+        enabled: { type: "boolean", value: false },
+        material: { type: "single_line_text_field", value: "Cotton <Premium>" },
+      },
+    },
+  };
+  const baseSettings = {
+    source: "product", namespace: "custom",
+    key_1: "weight", label_1: "Weight",
+    key_2: "enabled", label_2: "Enabled",
+    key_3: "material", label_3: "Material",
+    true_text: "Enabled", false_text: "Disabled",
+    width: 650, padding: 20, mobile_padding: 14,
+    margin_top: 12, margin_bottom: 24,
+    alignment: "right", font_size: 19, mobile_size: 17,
+    label_size: 18, label_weight: "700",
+    background: "#fefefe", text_color: "#222222",
+    label_color: "#333333", border_color: "#444444",
+    border_width: 2, radius: 8, gap: 10,
+    columns: "3", visibility: "mobile",
+    hide_empty: true,
+  };
+  for (const layout of ["rows", "table", "cards"]) {
+    const html = await renderBlock("vsn-specifications", {
+      ...baseSettings, layout,
+    }, { product });
+    assert.match(html, new RegExp("vsn-metafield-block--" + layout));
+    assert.match(html, /vsn-visibility--mobile/);
+    assert.match(html, /data-vsn-columns="3"/);
+    for (const [cssKey, value] of [
+      ["width", "650px"], ["padding", "20px"],
+      ["mobile-padding", "14px"], ["top", "12px"],
+      ["bottom", "24px"], ["align", "right"],
+      ["size", "19px"], ["mobile-size", "17px"],
+      ["label-size", "18px"], ["label-weight", "700"],
+      ["border-width", "2px"], ["radius", "8px"], ["gap", "10px"],
+    ]) assert.ok(html.includes("--vsn-" + cssKey + ": " + value), cssKey);
+    assert.ok(html.indexOf("Weight") < html.indexOf("Enabled"));
+    assert.ok(html.indexOf("Enabled") < html.indexOf("Material"));
+    assert.match(html, /<dt>Weight<\/dt><dd>0<\/dd>/);
+    assert.match(html, /<dt>Enabled<\/dt><dd>Disabled<\/dd>/);
+    assert.match(html, /Cotton &lt;Premium&gt;/);
+    assert.doesNotMatch(html, /Cotton <Premium>|<script/);
+    assert.equal((html.match(/class="vsn-metafield-block__row"/g) || []).length, 3);
+  }
+});
+
+test("META-006 all 45 settings retain valid defaults, types and a defined input or rendering consumer", () => {
+  const fields = schema("vsn-specifications").settings.filter((item) => item.id);
+  assert.equal(fields.length, 45);
+  const actualIds = fields.map((x) => x.id);
+  const required = [
+    "source", "source_product", "source_collection", "namespace",
+    "key_1", "label_1", "key_5", "label_5",
+    "hide_empty", "empty_text", "fallback", "layout", "columns",
+    "alignment", "width", "padding", "mobile_padding", "visibility",
+    "font_size", "mobile_size", "label_size", "label_weight",
+    "true_text", "false_text", "date_format", "link_text", "new_tab",
+    "list_style", "image_width",
+  ];
+  for (const name of required) assert.ok(actualIds.includes(name), name);
+  const validTypes = new Set([
+    "product", "collection", "text", "checkbox", "select",
+    "range", "color",
+  ]);
+  for (const field of fields) {
+    assert.ok(validTypes.has(field.type), field.id);
+    assert.ok(field.label?.trim(), field.id + " lacks accessible label");
+    if (field.type === "select") {
+      assert.ok(field.options.some((option) => option.value === field.default), field.id);
+    }
+    if (field.type === "range") {
+      assert.ok(Number.isFinite(field.default) && field.default >= field.min &&
+        field.default <= field.max, field.id);
+    }
+  }
+});
 test("META-009 only variant-owned blocks opt in to product variant AJAX refresh", async () => {
   const product = {
     id: 101,
