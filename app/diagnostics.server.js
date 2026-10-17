@@ -21,9 +21,13 @@ export async function featureDiagnostics(
     `#graphql
     query FeatureDiagnostics { currentAppInstallation { accessScopes { handle } } shop { primaryDomain { url } } }`,
   );
-  const granted = (data.currentAppInstallation?.accessScopes || [])
-    .map((s) => s.handle)
-    .sort();
+  const scopes = data?.currentAppInstallation?.accessScopes;
+  if (!Array.isArray(scopes) ||
+      scopes.some((item) => typeof item?.handle !== "string" || !item.handle.trim()))
+    throw new Error(
+      "Shopify did not confirm the installed app permissions. Refresh connection status or reopen the app.",
+    );
+  const granted = scopes.map((s) => s.handle).sort();
   const implied = new Set(granted);
   for (const scope of granted)
     if (scope.startsWith("write_"))

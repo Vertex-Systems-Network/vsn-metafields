@@ -178,3 +178,37 @@ test("META-010 permission request unconfirmed response never becomes granted", a
     /did not confirm permission/,
   );
 });
+
+test("META-010 unavailable or malformed Shopify installation scopes never appear as missing permissions", async () => {
+  for (const scopes of [undefined, null, {}, [null], [{ handle: null }], [{ handle: 8 }], [{ handle: "" }]]) {
+    const admin = {
+      graphql: async () => Response.json({
+        data: {
+          currentAppInstallation: scopes === undefined
+            ? null : { accessScopes: scopes },
+          shop: {},
+        },
+      }),
+    };
+    await assert.rejects(
+      featureDiagnostics(admin, true),
+      /did not confirm the installed app permissions/,
+    );
+  }
+});
+
+test("META-010 confirmed empty Shopify scope list differs from unreadable installation", async () => {
+  const admin = {
+    graphql: async () => Response.json({
+      data: {
+        currentAppInstallation: { accessScopes: [] },
+        shop: { primaryDomain: { url: "https://example.test" } },
+      },
+    }),
+  };
+  const result = await featureDiagnostics(admin, true);
+  assert.deepEqual(result.grantedScopes, []);
+  assert.deepEqual(result.features.fileReferences.missing, ["read_files"]);
+  assert.equal(result.features.fileReferences.ready, false);
+  assert.equal(result.storefrontUrl, "https://example.test");
+});
