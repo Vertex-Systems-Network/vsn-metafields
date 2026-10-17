@@ -37,3 +37,35 @@ test("unreadable current file returns a recoverable error", async () => {
   });
   assert.deepEqual(result, { status: "unreadable" });
 });
+
+test("META-011 rejects oversized decoded UTF-8 content even with a smaller reported file size", async () => {
+  const selection = createCsvFileSelection(5);
+  const actual = await selection.read({
+    size: 4, text: async () => "ééé",
+  });
+  assert.deepEqual(actual, { status: "oversized" });
+  assert.deepEqual(await selection.read({
+    size: 4, text: async () => "éé",
+  }), { status: "ready", csv: "éé" });
+});
+
+test("META-011 fails closed on malformed file adapters without leaking content into preview", async () => {
+  const selection = createCsvFileSelection(25);
+  assert.deepEqual(await selection.read({
+    size: 10, text: async () => ({ malicious: true }),
+  }), { status: "unreadable" });
+  assert.deepEqual(await selection.read({
+    size: 10, text: async () => "Safe field",
+  }), { status: "ready", csv: "Safe field" });
+});
+
+test("META-011 manual editing wins over a delayed oversized file read", async () => {
+  const selection = createCsvFileSelection(5);
+  let resolveRead;
+  const pending = selection.read({
+    size: 2, text: () => new Promise((resolve) => { resolveRead = resolve; }),
+  });
+  selection.invalidate();
+  resolveRead("A very large stale CSV payload");
+  assert.deepEqual(await pending, { status: "stale" });
+});
