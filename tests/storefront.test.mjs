@@ -115,6 +115,36 @@ test("reference cards render only mapped supported public fields, escaping title
   const hidden=await renderBlock("vsn-reference-cards",{namespace:"custom",field_key:"cards"},{product:{id:1,metafields:{custom:{cards:{type:"json",value:{secret:"x"}}}}}});
   assert.equal(hidden.trim(),"");
 });
+test("META-009 video renders native playback controls with autoplay disabled even for old disabled settings", async () => {
+  const snippet = readFileSync("extensions/vsn-storefront/snippets/vsn-media-item.liquid", "utf8");
+  const mediaSchema = schema("vsn-media");
+  assert.ok(!mediaSchema.settings.some((s) => s.id === "controls"),
+    "Do not offer a toggle that makes non-autoplay videos inaccessible");
+  assert.match(snippet, /video_tag:\s*controls:\s*true/);
+  assert.match(snippet, /autoplay:\s*false/);
+  assert.doesNotMatch(snippet, /controls:\s*settings\.controls/);
+  const product = {
+    id: 401,
+    metafields: { custom: { clip: {
+      type: "file_reference", value: { media_type: "video", alt: "How it works" },
+    } } },
+  };
+  // The Shopify video_tag filter itself must be exercised in a real theme;
+  // this rendered path confirms the typed video reaches only that filter.
+  await assert.rejects(
+    renderBlock("vsn-media", { source: "product", namespace: "custom", field_key: "clip", controls: false }, { product }),
+    /video_tag requires Shopify runtime verification/,
+  );
+});
+
+test("META-009 reference-card images inherit merchant alt or card title, never raw HTML", () => {
+  const snippet = readFileSync("extensions/vsn-storefront/snippets/vsn-reference-card.liquid", "utf8");
+  assert.match(snippet, /assign card_image_alt = image_field\.value\.alt \| default: title_field\.value/);
+  assert.match(snippet, /image_tag:[^\n]*alt: card_image_alt/);
+  assert.match(snippet, /<h3>\{\{ title_field\.value \| escape \}\}<\/h3>/);
+  assert.doesNotMatch(snippet, /alt:\s*image_field\.value\.alt/);
+});
+
 test("FAQ keeps semantic keyboard-operable disclosure and suppresses incomplete entries",async()=>{
   const product={id:1,metafields:{custom:{faq:{type:"list.metaobject_reference",value:[{question:{type:"single_line_text_field",value:"<Question>"},answer:{type:"multi_line_text_field",value:"Answer"}},{question:{type:"single_line_text_field",value:"Missing answer"}}]}}}};
   const result=await renderBlock("vsn-faq",{namespace:"custom",field_key:"faq",open_first:true},{product});

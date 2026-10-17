@@ -302,17 +302,10 @@ export const THEME_HELP = [
           "Default: all. Choices: All devices, Desktop only, Mobile only",
       },
       {
-        id: "controls",
-        label: "Video controls",
-        description:
-          "Show video playback controls for supported video content.",
-        details: "Default: true",
-      },
-      {
         id: "loop",
         label: "Loop video",
         description:
-          "Repeat supported video playback. Browser playback rules still apply.",
+          "Repeat supported video playback. Native playback controls are always visible because autoplay is disabled.",
         details: "Default: false",
       },
     ],
