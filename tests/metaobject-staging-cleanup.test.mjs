@@ -6,14 +6,20 @@ const type = "vsn_qa_20261004";
 const handle = "meta007-race-012345abcd";
 const id = "gid://shopify/Metaobject/123456";
 
-function fixture({ existingId = id, deletedId = id, failedReadback = false } = {}) {
+function fixture({
+  existingId = id, deletedId = id, failedReadback = false,
+  hideHandle = false, hideId = false,
+} = {}) {
   const calls = [];
   let entry = existingId ? { id: existingId, type, handle } : null;
   const graph = async (_admin, query, vars) => {
     if (query.includes("Meta007DisposableByHandle")) {
       calls.push("read:" + vars.handle.handle);
-      if (failedReadback && calls.includes("delete")) return { metaobjectByHandle: entry };
-      return { metaobjectByHandle: entry };
+      return { metaobjectByHandle: hideHandle ? null : entry };
+    }
+    if (query.includes("Meta007DisposableById")) {
+      calls.push("readId:" + vars.id);
+      return { metaobject: hideId ? null : entry };
     }
     assert.match(query, /Meta007DisposableDelete/);
     calls.push("delete");
@@ -29,7 +35,7 @@ test("META-007 recovers unknown create ID only by verified nonce handle and re-r
   assert.deepEqual(await confirmDisposableMetaobjectAbsent({
     graph: x.graph, admin: {}, type, handle, createdId: null, sleep: async () => {},
   }), { confirmedAbsent: true, deleted: true });
-  assert.deepEqual(x.calls, ["read:" + handle, "delete", "read:" + handle]);
+  assert.deepEqual(x.calls, ["read:" + handle, "delete", "read:" + handle, "readId:" + id]);
 });
 
 test("META-007 no object by handle is a read-confirmed clean state", async () => {
@@ -95,6 +101,8 @@ test("META-007 delayed Shopify create becomes visible on retry and is cleaned", 
       return { metaobjectByHandle: deleted || readCount === 1
         ? null : { id, type, handle } };
     }
+    if (query.includes("Meta007DisposableById"))
+      return { metaobject: deleted ? null : { id, type, handle } };
     assert.match(query, /Meta007DisposableDelete/);
     assert.equal(variables.id, id);
     deleteCount++;
@@ -118,6 +126,8 @@ test("META-007 delayed delete readback is retried without a second mutation", as
       return { metaobjectByHandle: afterDeleteReads < 3
         ? { id, type, handle } : null };
     }
+    if (query.includes("Meta007DisposableById"))
+      return { metaobject: deletes && afterDeleteReads >= 3 ? null : { id, type, handle } };
     deletes++;
     assert.equal(variables.id, id);
     return { metaobjectDelete: { deletedId: id, userErrors: [] } };
@@ -136,4 +146,42 @@ test("META-007 four stale post-delete reads fail closed without extra deletes", 
   }), /still exists after delete/);
   assert.equal(x.calls.filter((x) => x === "delete").length, 1);
   assert.equal(x.calls.filter((x) => x.startsWith("read:")).length, 5);
+});
+
+test("META-007 known create ID recovers entry when handle index remains invisible", async () => {
+  const f = fixture({ hideHandle: true });
+  assert.deepEqual(await confirmDisposableMetaobjectAbsent({
+    graph: f.graph, admin: {}, type, handle, createdId: id, sleep: async () => {},
+  }), { confirmedAbsent: true, deleted: true });
+  assert.equal(f.calls.filter((x) => x === "delete").length, 1);
+  assert.equal(f.calls.filter((x) => x === "readId:" + id).length, 2);
+});
+
+test("META-007 deletion cannot pass when handle is absent but ID is still readable", async () => {
+  const f = fixture({ hideHandle: true, failedReadback: true });
+  await assert.rejects(confirmDisposableMetaobjectAbsent({
+    graph: f.graph, admin: {}, type, handle, createdId: id, sleep: async () => {},
+  }), /still exists after delete/);
+  assert.equal(f.calls.filter((x) => x === "delete").length, 1);
+});
+
+test("META-007 ID lookup enforces matching nonce handle before deletion", async () => {
+  const calls = [];
+  const graph = async (_admin, operation, vars) => {
+    if (operation.includes("Meta007DisposableByHandle")) {
+      calls.push("handle");
+      return { metaobjectByHandle: null };
+    }
+    if (operation.includes("Meta007DisposableById")) {
+      calls.push("id");
+      assert.equal(vars.id, id);
+      return { metaobject: { id, type, handle: "different-nonce" } };
+    }
+    calls.push("delete");
+    throw new Error("Unsafe mutation");
+  };
+  await assert.rejects(confirmDisposableMetaobjectAbsent({
+    graph, admin: {}, type, handle, createdId: id, sleep: async () => {},
+  }), /identity mismatch/);
+  assert.equal(calls.includes("delete"), false);
 });
