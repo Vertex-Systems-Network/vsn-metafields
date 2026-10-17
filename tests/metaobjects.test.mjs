@@ -141,6 +141,26 @@ test("entry create validates required fields, exact publication consent and retu
     /match/,
   );
 });
+test("META-007 ACTIVE status cannot silently save as draft when publishing capability is disabled", async () => {
+  let calls = 0;
+  const admin = {
+    graphql: async () => {
+      calls++;
+      throw Error("Unsupported publish state must never call Shopify");
+    },
+  };
+  for (const unsupported of [
+    { ...definition, capabilities: { publishable: { enabled: false } } },
+    { ...definition, capabilities: {} },
+  ]) {
+    await assert.rejects(saveMetaobjectEntry(admin, unsupported, {
+      handle: "new-faq", values: { question: "Required" },
+      status: "ACTIVE", confirmPublic: "PUBLISH:vsn_faq:new-faq",
+    }), /does not support publishing/);
+  }
+  assert.equal(calls, 0, "Never create a silently draft entry for requested ACTIVE status");
+});
+
 test("metadata entry edits preserve omitted fields and reject stale timestamps", async () => {
   let mutation;
   const id = "gid://shopify/Metaobject/1";
