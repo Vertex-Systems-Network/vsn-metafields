@@ -128,3 +128,7 @@ When PM, MCP, AI provider, cloud, email, design source, GitHub feature, or anoth
 The orchestrator is production-certified only after all applicable `config/testing/conformance-scenarios.json` runtime/CI scenarios have passed with evidence. At minimum cover concurrent claims, unauthorized/restricted claims, path violations, stale fencing, orphan refs, Supervisor failover, merge-during-work, duplicate-event replay, PM outage/switch, malicious external instructions, consent replay/hash mismatch, gate tampering, agent unavailability and budget/retry circuit breakers.
 
 Unit/static tests validate protocol code but do not substitute for distributed/runtime integration certification.
+
+## Project execution authority override
+
+For this project, orchestration must proceed autonomously without human approval/confirmation dependencies for development, staging, maintenance, review, merge or task sequencing. The orchestrator may choose and execute the next valid work unit from repository evidence. Keep production/live human confirmation as the sole human release boundary; all machine safety and provider gates remain mandatory.
