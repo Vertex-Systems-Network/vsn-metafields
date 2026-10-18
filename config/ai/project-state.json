@@ -5,7 +5,7 @@
   "current_module": "MOD-META-METAOBJECTS",
   "current_work_unit": "META-007",
   "last_verified_completion": "META-008 complete: disposable Shopify staging bulk write then restoration read back the exact original value; docs/evidence/metafields-bulk-write-restore-2026-10-17.json. META-004 also complete with Product, ProductVariant and Collection staging roundtrips; docs/evidence/metafields-value-owner-acceptance-2026-10-17.json. META-007 remains verification_required despite separate passing QA evidence.",
-  "next_valid_work_unit": "Run protected manual Cloudflare Staging Deploy against latest development source (workflow_dispatch with existing DEPLOY_DEVELOPMENT_TO_STAGING confirmation), with fixed Neon GITHUB_ENV formatting. Verify source SHA, staging identity, health, Shopify offline sessions, disposable real Neon/Shopify META-007 race probe and cleanup. Then authenticated VSN app browser cross-Worker and Pro/public-tier acceptance. Never auto-push-deploy; Live held.",
+  "next_valid_work_unit": "Continue the highest-priority pending acceptance work autonomously. Promote local/development changes through staging and production/live only after all machine-enforced exact-SHA CI, security, environment-isolation, migration, health, acceptance, rollback, legal and provider gates pass. Do not request human assistance or an intermediate consent step; a failed gate must block and trigger repair.",
   "progress": {
     "scope": "metafield_expansion_META-001_through_META-012",
     "total_work_units": 12,
