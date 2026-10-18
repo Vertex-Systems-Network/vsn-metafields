@@ -1,0 +1,18 @@
+{
+  "schema_version": 1,
+  "recorded_at": "2026-10-19T00:00:00Z",
+  "environment": "isolated-staging",
+  "source_sha": "25331c2e6df40bbdf614c281b22b7fb5111da2ce",
+  "cloudflare_staging_deploy_run": 39173681580,
+  "cloudflare_staging_deploy_conclusion": "success",
+  "checks": {
+    "source_sha_gate": "pass",
+    "staging_identity": "pass",
+    "neon_migrations": "pass",
+    "shopify_session_and_subscription_reads": "pass",
+    "metafield_batch_lifecycle": "pass",
+    "meta007_neon_shopify_same_second_race": "pass",
+    "meta007_disposable_qa_cleanup": "pass"
+  },
+  "qualification": "This records the guarded staging workflow acceptance for the exact development SHA. Cross-worker authenticated browser payload and provider tier/public transition checks remain separate pending evidence."
+}
