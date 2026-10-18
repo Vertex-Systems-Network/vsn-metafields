@@ -119,7 +119,22 @@ class TestStagingGitHubEnv(unittest.TestCase):
         self.assertLess(workflow.index(guard), workflow.index("Apply staging database migrations"))
         self.assertLess(workflow.index(guard), workflow.index("Deploy isolated Cloudflare staging Worker"))
         self.assertIn("workflow_dispatch:", workflow)
-        self.assertNotIn("  push:", workflow)
+        # Only changing the explicit one-shot staging request marker can
+        # trigger an automatic deployment; arbitrary development pushes may not.
+        self.assertIn(
+            '  push:\n    branches:\n      - development\n    paths:\n'
+            '      - "config/ai/staging-deploy-request.json"\n  workflow_dispatch:',
+            workflow,
+        )
+        self.assertEqual(workflow.count("  push:"), 1)
+        release_gate = "python scripts/cloudflare/verify-staging-release-intent.py"
+        self.assertEqual(workflow.count(release_gate), 1)
+        self.assertLess(workflow.index(guard), workflow.index(release_gate))
+        self.assertLess(workflow.index(release_gate), workflow.index("Pin staging database SSL mode"))
+        self.assertLess(workflow.index(release_gate), workflow.index("Apply staging database migrations"))
+        self.assertIn("actions: read", workflow)
+        self.assertIn("environment: cloudflare-staging", workflow)
+        self.assertIn("GITHUB_TOKEN: ${{ github.token }}", workflow)
 
 
 if __name__ == "__main__":
