@@ -1,3 +1,4 @@
+import { readFile } from "node:fs/promises";
 import assert from "node:assert/strict";
 import test from "node:test";
 import { confirmDisposableMetaobjectAbsent } from "../scripts/metafields/staging-metaobject-cleanup.mjs";
@@ -184,4 +185,17 @@ test("META-007 ID lookup enforces matching nonce handle before deletion", async 
     graph, admin: {}, type, handle, createdId: id, sleep: async () => {},
   }), /identity mismatch/);
   assert.equal(calls.includes("delete"), false);
+});
+
+test("META-007 staging runner retains its known Shopify ID through finally cleanup", async () => {
+  // Guard the runner's safety wiring, not just the isolated cleanup helper.
+  // Resetting createdId after a successful delete response can defeat the
+  // independent by-ID verification if the post-delete readback then fails.
+  const source = await readFile(
+    new URL("../scripts/metafields/staging-metaobject-race.mjs", import.meta.url),
+    "utf8",
+  );
+  assert.match(source, /const removedId = createdId;/);
+  assert.doesNotMatch(source, /^\s+createdId\s*=\s*null;/m);
+  assert.match(source, /confirmDisposableMetaobjectAbsent\(\{[\s\S]*?createdId,/);
 });
