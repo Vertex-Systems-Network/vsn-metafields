@@ -225,5 +225,5 @@ test("META-007 staging race runner marks unknown create responses for fail-close
     new URL("../scripts/metafields/staging-metaobject-race.mjs", import.meta.url),
     "utf8",
   );
-  assert.match(source, /creationOutcomeUncertain:\\s*createdId === null/);
+  assert.match(source, /creationOutcomeUncertain:\s*createdId === null/);
 });
