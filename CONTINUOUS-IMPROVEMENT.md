@@ -9,15 +9,15 @@ Source blueprints:
 - `blueprints/github/workflows/technology-update-watch.yml`
 - `blueprints/github/workflows/innovation-scout.yml`
 
-Child bootstrap installs the applicable files into the child repository's active `.github/workflows/` paths. Technology Watch remains disabled until the child has an approved technology stack. Innovation Scout remains disabled until explicit owner opt-in.
+Child bootstrap installs the applicable files into the child repository's active `.github/workflows/` paths. For this project, AI may activate and run both loops autonomously once repository state and machine-enforced gates are valid; no human opt-in or confirmation is required for development/staging work.
 
 ## Core rule
 
-Discovery and recommendation may be automated. Code changes that alter the approved technology stack, dependencies, modules, options, system behavior, data model, infrastructure, or user experience require an explicit consent record before implementation unless the change is an already-approved emergency/security remediation policy.
+Discovery, planning, implementation, review, merge, and staging promotion are AI-owned. Code changes may proceed without a human consent record when repository evidence and automated gates are valid. Production/live remains the only human-confirmation boundary. CI, security, isolation, rollback, legal and provider gates remain mandatory machine gates.
 
 Every approved maintenance/change cycle follows:
 
-**Detect → Research → Compare → Impact Analysis → Plan → Supervisor Alert → Owner Consent → Isolated Implementation → Tests/QA/Security Verification → Review → Merge → State/README/Selected-PM Sync**
+**Detect → Research → Compare → Impact Analysis → Plan → AI Decision → Isolated Implementation → Tests/QA/Security Verification → AI Review → Merge → State/README/Selected-PM Sync → Live Confirmation when applicable**
 
 GitHub remains canonical for code and consent/maintenance state. The selected project-management provider mirrors approved child-project work when connected.
 
