@@ -35,12 +35,13 @@ The latest conversation table maps 3 to META-004, 5 to META-007/008/009, and 6 t
 | Work | Verified | Still required |
 | --- | --- | --- |
 | META-004 typed values | Complete: representative installed Staging Product, ProductVariant and Collection editor validation/save/reload/cleanup plus product scalar/list/reference/structured and stale conflict; 45 editable codec variants tested locally. See docs/evidence/metafields-value-owner-acceptance-2026-10-17.json. | No META-004 acceptance work remains; broader browser type permutations are in META-011 release preflight. |
-| META-007 metaobjects | Representative staging definition/entry lifecycle and omitted-field preservation | Authenticated merchant flow (actual empty-only cleanup passed) |
-| META-008 bulk values | Durable SQLite regression coverage and representative Neon preview/apply, mixed outcomes, isolation/resume | Authenticated CSV UI acceptance |
-| META-009 specialized blocks | Three new blocks plus existing two pass extension build/contracts | Two-theme editor/storefront/media and accessibility; exact-source release evidence is linked in the truth report |
-| META-010 operations | Actual granted-scope, active-plan and DB diagnostics | Signed-in merchant onboarding/task completion |
-| META-011 assurance | Service checks, migration preservation, fail-closed safety, release evidence in progress | Complete applicable browser/accessibility/performance/security acceptance |
-| META-012 production | Protected main unchanged; existing rollback certification preserved | Separate reviewed staging-to-main/live release |
+| META-007 metaobjects | 6/9 acceptance checks (67%). Exact-development-SHA staging service deployment, Neon/Shopify same-second race and disposable cleanup passed in run 39173681580; see docs/evidence/metafields-staging-acceptance-2026-10-19.json. | Authenticated installed VSN app cross-worker race and omitted-field request capture; provider-verified app Pro/public transition. |
+| META-008 bulk values | Durable SQLite regression coverage and representative Neon preview/apply, mixed outcomes, isolation/resume; staging write/restore readback passed. | Authenticated CSV file chooser and downloaded-file readback remain in META-011. |
+| META-006 Specifications | 2/6 checks (33%); Horizon/Tinker draft persistence, layouts, multiple instances, row order and Tinker mixed rows are evidenced in the linked staging files. | Populated two-theme storefront render, complete settings matrix, zoom/reflow, keyboard and screen-reader acceptance. |
+| META-009 specialized blocks | 2/6 checks (33%); five block source/build contracts and two-theme draft configuration readback. The 2026-10-19 readback is config-only, connector identity differs from VSN, and runtime SHA differs from staging. | Real populated two-theme render, variant refresh, typed media/reference/FAQ and responsive accessibility/performance. |
+| META-010 operations | 2/6 checks (33%); staging navigation/diagnostics and granted-scope reads. | Installed Development merchant onboarding, real tier changes, denied-scope recovery and remaining accessibility checks. |
+| META-011 assurance | 4/8 checks (50%); local release checks and exact-SHA staging service/lifecycle/race acceptance passed. | Full installed E2E, CSV transfer, accessibility/performance, signed privacy delivery/fulfillment, backup/recovery and independent assurance. |
+| META-012 production | Not started; HELD pending explicit Live confirmation. | META-011, independent rollback/release gates and explicit Live confirmation. |
 
 The detailed chronological truth report is `docs/ai/METAFIELDS-BATCH-356-REPORT.md`. `verification_required` means implementation exists but its full acceptance evidence is incomplete. User authorization to self-review does not bypass GitHub required checks or protected production release.
 

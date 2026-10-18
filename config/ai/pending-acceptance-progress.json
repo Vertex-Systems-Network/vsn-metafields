@@ -39,7 +39,7 @@
         },
         {
           "id": "current_worker_deployment",
-          "label": "Deploy exact latest development SHA to isolated staging using authorized workflow_dispatch",
+          "label": "Deploy exact development SHA to isolated staging using authorized workflow_dispatch",
           "verified": true,
           "evidence": [
             "docs/evidence/metafields-staging-acceptance-2026-10-19.json"
@@ -89,7 +89,8 @@
           "verified": true,
           "evidence": [
             "docs/evidence/metafields-authenticated-ui-2026-10-03.json",
-            "docs/evidence/metafields-meta009-horizon-tinker-draft-readback-2026-10-17.json"
+            "docs/evidence/metafields-meta009-horizon-tinker-draft-readback-2026-10-17.json",
+            "docs/evidence/metafields-two-theme-readback-2026-10-19.json"
           ]
         },
         {
