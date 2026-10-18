@@ -288,7 +288,7 @@ try {
         };
         const cleanup = await confirmDisposableMetaobjectAbsent({
           graph, admin: cleanupAdmin, type: TYPE, handle, createdId,
-          creationOutcomeUncertain: createdId == null,
+          creationOutcomeUncertain: createdId === null || createdId === undefined,
         });
         cleanupConfirmed = cleanup.confirmedAbsent;
       } catch (error) {
