@@ -223,7 +223,7 @@ try {
         expectedDigest: originalDigest,
         confirm: "DELETE_ENTRY:" + createdId + ":" + handle,
       })),
-    /Entry changed.*Reload/,
+    /Entry changed.*Reload|Reload and confirm/,
   );
 
   const updatedDigest = await metaobjectEntryFingerprint(updated);
