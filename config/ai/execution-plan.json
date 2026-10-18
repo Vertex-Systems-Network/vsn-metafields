@@ -14,7 +14,14 @@
       "rollback_readiness",
       "legal_and_provider_requirements"
     ],
-    "failed_gate_action": "block_and_repair_before_promotion"
+    "failed_gate_action": "block_and_repair_before_promotion",
+    "routine_human_prompts": false,
+    "progress_reporting": {
+      "required_after_each_update": true,
+      "show_total_active_and_pending_tasks": true,
+      "include_status_progress_blockers_next_action": true,
+      "exclude_completed_tasks_from_pending_count": true
+    }
   },
   "phases": [
     {
