@@ -248,7 +248,8 @@ try {
   // Deletion is already confirmed by metaobjectDelete. Do not attempt a
   // second delete if the subsequent readback fails or is delayed.
   const removedId = createdId;
-  createdId = null;
+  // Keep createdId until final cleanup: a delayed Shopify handle index must
+  // not hide an entry that remains readable by its immutable Shopify ID.
   assert.equal((await graph(admin,
     "#graphql\nquery Meta007Gone($id: ID!) { metaobject(id:$id) { id } }",
     { id: removedId })).metaobject, null);
