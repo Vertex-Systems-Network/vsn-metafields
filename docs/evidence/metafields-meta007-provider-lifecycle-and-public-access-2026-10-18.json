@@ -1,0 +1,94 @@
+{
+  "schema_version": 1,
+  "as_of": "2026-10-18",
+  "task": "META-007",
+  "environment": "Shopify Staging",
+  "source": "Connected staging Shopify Admin GraphQL API",
+  "method": "Actual provider mutations and independent readbacks; NOT installed app Worker execution",
+  "development_sha_at_execution": "1c9745e384d0102503efe39a95250ae57507f6ca",
+  "tests": [
+    {
+      "name": "disposable_existing_definition_lifecycle",
+      "definition_type": "vsn_qa_20261004",
+      "temporary_handle": "vsn-meta007-lifecycle-20261018-qa1",
+      "temporary_object_id": "gid://shopify/Metaobject/377164267892",
+      "checks": [
+        {
+          "operation": "metaobjectUpsert",
+          "result": "PASS",
+          "userErrors": []
+        },
+        {
+          "operation": "independent node readback title + optional note",
+          "result": "PASS"
+        },
+        {
+          "operation": "metaobjectUpdate optional note",
+          "result": "PASS",
+          "userErrors": []
+        },
+        {
+          "operation": "metaobjectDelete by exact returned ID",
+          "result": "PASS",
+          "userErrors": []
+        },
+        {
+          "operation": "metaobjectByHandle after delete",
+          "result": "null",
+          "userErrors": []
+        }
+      ],
+      "cleanup": "Verified deleted; previous QA entry retained"
+    },
+    {
+      "name": "disposable_definition_public_access_transition",
+      "temporary_type": "vsn_stage_access_20261018",
+      "temporary_definition_id": "gid://shopify/MetaobjectDefinition/25500189044",
+      "initial": "NONE",
+      "temporary_public": "PUBLIC_READ",
+      "final": "NONE",
+      "checks": [
+        {
+          "operation": "metaobjectDefinitionCreate private with publishable.enabled true",
+          "result": "PASS",
+          "userErrors": []
+        },
+        {
+          "operation": "metaobjectDefinitionUpdate storefront PUBLIC_READ",
+          "result": "PASS",
+          "userErrors": []
+        },
+        {
+          "operation": "metaobjectDefinitionUpdate storefront NONE",
+          "result": "PASS",
+          "userErrors": []
+        },
+        {
+          "operation": "metaobjectDefinitionDelete exact temporary ID",
+          "result": "PASS",
+          "userErrors": []
+        },
+        {
+          "operation": "independent metaobjectDefinitions listing after cleanup",
+          "result": "PASS: 1 original definition remains; temporary type absent",
+          "userErrors": []
+        }
+      ],
+      "cleanup": "Verified definition deleted; original QA definition and single entry preserved"
+    }
+  ],
+  "result": "Shopify staging provider API CRUD and definition access updates passed, both disposable resources verified removed",
+  "existing_definition_after_cleanup": {
+    "type": "vsn_qa_20261004",
+    "object_count": 1,
+    "storefront_access": "NONE"
+  },
+  "limitations": [
+    "Does not certify META-007 installed Cloudflare Worker save/delete concurrency or revision correctness",
+    "Does not confirm Pro subscription tier enforcement or Shopify storefront public rendering",
+    "Shopify staging Worker still deployed at older SHA ee13cae8cbb721710ee3469b7d4155ab01d3a2de",
+    "Staging storefront is password protected, so public render acceptance remains blocked"
+  ],
+  "acceptance_ledger_unchanged": true,
+  "live_touched": false
+}
