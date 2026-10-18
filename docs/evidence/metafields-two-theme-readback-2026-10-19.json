@@ -1,0 +1,95 @@
+{
+  "schema_version": 1,
+  "observed_on": "2026-10-19",
+  "environment": "isolated Shopify staging store",
+  "source": "Read-only, schema-validated Shopify Admin GraphQL theme/product queries through the connected staging-store Shopify resource. The connector app identity was not the deployed VSN staging app and must not be treated as a VSN app authorization or tier check.",
+  "code_baseline": {
+    "development_sha": "5bb416a3f7a3da63d26f124f51ac11dfc41a6e8a",
+    "staging_worker_reported_sha": "ee13cae8cbb721710ee3469b7d4155ab01d3a2de",
+    "same_sha": false
+  },
+  "source_operations": [
+    "QueryRoot.themes(first:20) { nodes { id name role processing processingFailed updatedAt } }",
+    "OnlineStoreTheme.files(filenames:[\"config/settings_data.json\",\"templates/product*.json\"]) { nodes { filename body } }",
+    "QueryRoot.products(first:30) { nodes { id handle status metafield(namespace:\"vsn_theme_smoke_20261009\",key:\"material\") { id type value } } }"
+  ],
+  "unpublished_themes": [
+    {
+      "name": "Horizon",
+      "id": "gid://shopify/OnlineStoreTheme/194100724084",
+      "role": "UNPUBLISHED",
+      "processing": false,
+      "processing_failed": false,
+      "template": "templates/product.json",
+      "installed_enabled_blocks": [
+        {
+          "name": "vsn-single-field",
+          "source": "product",
+          "namespace": "vsn_theme_smoke_20261009",
+          "key": "material",
+          "label": "Details"
+        },
+        {
+          "name": "vsn-specifications",
+          "source": "auto",
+          "namespace": "vsn_theme_smoke_20261009",
+          "key": "material",
+          "label": "Material",
+          "layout": "rows"
+        }
+      ],
+      "disabled": false
+    },
+    {
+      "name": "Tinker",
+      "id": "gid://shopify/OnlineStoreTheme/194546532724",
+      "role": "UNPUBLISHED",
+      "processing": false,
+      "processing_failed": false,
+      "template": "templates/product.json",
+      "installed_enabled_blocks": [
+        {
+          "name": "vsn-single-field",
+          "source": "product",
+          "namespace": "vsn_theme_smoke_20261009",
+          "key": "material",
+          "label": "Details"
+        },
+        {
+          "name": "vsn-specifications",
+          "source": "product",
+          "namespace": "vsn_theme_smoke_20261009",
+          "key": "material",
+          "label": "Material",
+          "layout": "rows"
+        }
+      ],
+      "disabled": false
+    }
+  ],
+  "source_fixture": {
+    "product_id": "gid://shopify/Product/15327310348660",
+    "handle": "the-complete-snowboard",
+    "product_status": "ACTIVE",
+    "namespace": "vsn_theme_smoke_20261009",
+    "key": "material",
+    "type": "single_line_text_field",
+    "value": "Staging theme smoke: stainless steel, 500 g",
+    "readback": true
+  },
+  "pass": [
+    "Both selected themes remain unpublished and are not processing",
+    "Both product.json templates contain enabled staging Single Field and Specifications app blocks",
+    "Both theme blocks point to the same populated product metafield fixture",
+    "Shopify staging Admin GraphQL returned the expected fixture's exact type and value"
+  ],
+  "not_verified": [
+    "Authenticated browser storefront preview render of either unpublished theme in this run",
+    "Accessibility, mobile zoom, performance, variant refresh and media/reference/FAQ rendering",
+    "Deployed VSN staging app identity, plan entitlements or exact source SHA acceptance",
+    "Installed browser E2E and two-theme public-render acceptance"
+  ],
+  "mutation_or_publication_performed": false,
+  "production_or_live_touched": false,
+  "acceptance_bookkeeping": "META-009 two_theme_draft_persist remains verified as previously recorded; no new acceptance subcheck or percentage is claimed from this configuration-only readback."
+}
