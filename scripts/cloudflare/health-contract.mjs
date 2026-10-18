@@ -6,7 +6,7 @@ import { PRO_PLAN } from "../../app/billing-config.js";
 export function validHealthPayload(payload, expectedCommitSha = null) {
   if (!payload || typeof payload !== "object" ||
       payload.ok !== true || payload.service !== "vsn-metafields" ||
-      !payload.displayName?.startsWith(APP_NAME) ||
+      (typeof payload.displayName !== "string" || !payload.displayName.startsWith(APP_NAME)) ||
       payload.appVersion !== APP_VERSION ||
       (expectedCommitSha && payload.commitSha !== expectedCommitSha)) return false;
   const expected = {
@@ -16,6 +16,6 @@ export function validHealthPayload(payload, expectedCommitSha = null) {
     interval: PRO_PLAN.interval,
     trialDays: PRO_PLAN.trialDays,
   };
-  return payload.plan && typeof payload.plan === "object" &&
+  return Boolean(payload.plan) && typeof payload.plan === "object" &&
     Object.entries(expected).every(([field, value]) => payload.plan[field] === value);
 }
