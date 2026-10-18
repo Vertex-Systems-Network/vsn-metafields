@@ -43,6 +43,7 @@ let createdId = null;
 let success = false;
 let cleanupConfirmed = false;
 let creationAttempted = false;
+let deletionAlreadyConfirmed = false;
 const pendingWriters = [];
 let firstMutationReached;
 let releaseFirstMutation;
@@ -245,6 +246,7 @@ try {
       expectedDigest: freshDigest,
       confirm: "DELETE_ENTRY:" + createdId + ":" + handle,
     }));
+  deletionAlreadyConfirmed = true;
   // Deletion is already confirmed by metaobjectDelete. Do not attempt a
   // second delete if the subsequent readback fails or is delayed.
   const removedId = createdId;
@@ -289,6 +291,7 @@ try {
         const cleanup = await confirmDisposableMetaobjectAbsent({
           graph, admin: cleanupAdmin, type: TYPE, handle, createdId,
           creationOutcomeUncertain: createdId === null || createdId === undefined,
+          deletionAlreadyConfirmed,
         });
         cleanupConfirmed = cleanup.confirmedAbsent;
       } catch (error) {
