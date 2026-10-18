@@ -240,9 +240,15 @@ export async function saveMetaobjectEntry(admin, definition, input) {
     if (raw === "") {
       if (field.required) throw new RangeError(`${field.name} is required.`);
       if (input.id) {
+        // Clear support is specific to the edited field's type, not to
+        // unrelated omitted siblings (e.g. JSON/reference fields).
+        if (!["single_line_text_field", "multi_line_text_field"].includes(field.type.name))
+          throw new RangeError(
+            "Clear optional non-text fields in Shopify’s native editor.",
+          );
         cleared.push(field.key);
-        // Shopify 2026-07 fields patch clears optional text on empty string,
-        // without full-replacing untouched keys in a concurrent native edit.
+        // The fields patch clears this optional text while preserving all
+        // omitted sibling values, including non-text fields.
         fields.push({ key: field.key, value: "" });
       }
       continue;
@@ -274,18 +280,6 @@ export async function saveMetaobjectEntry(admin, definition, input) {
     // An explicit blank for an optional text field is a patch of that key.
     // Never switch to the full-replacement values input: it could erase
     // simultaneously updated siblings that were omitted by this client.
-    if (
-      cleared.length &&
-      definition.fieldDefinitions.some(
-        (field) =>
-          !["single_line_text_field", "multi_line_text_field"].includes(
-            field.type.name,
-          ),
-      )
-    )
-      throw new RangeError(
-        "Clear optional fields in Shopify’s native editor when this definition contains other value types.",
-      );
     const data = await graph(
       admin,
       `#graphql
