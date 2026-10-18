@@ -237,3 +237,60 @@ test("META-007 create response without object ID remains an uncertain cleanup, n
   }), /create outcome unknown/);
   assert.deepEqual(f.calls, Array(3).fill("read:" + handle));
 });
+
+test("META-007 acknowledged delete never submits a second Shopify delete during stale readback", async () => {
+  let visible = 0;
+  const calls = [];
+  const graph = async (_admin, operation) => {
+    if (operation.includes("Meta007DisposableByHandle")) {
+      visible++;
+      calls.push("handle");
+      return { metaobjectByHandle: visible < 3 ? { id, type, handle } : null };
+    }
+    if (operation.includes("Meta007DisposableById")) {
+      calls.push("id");
+      return { metaobject: visible < 3 ? { id, type, handle } : null };
+    }
+    calls.push("delete");
+    throw Error("A second delete must never be issued");
+  };
+  const result = await confirmDisposableMetaobjectAbsent({
+    graph, admin: {}, type, handle, createdId: id,
+    deletionAlreadyConfirmed: true, sleep: async () => {},
+  });
+  assert.deepEqual(result, { confirmedAbsent: true, deleted: false });
+  assert.deepEqual(calls, ["handle", "id", "handle", "id", "handle", "id"]);
+});
+
+test("META-007 acknowledged delete still visible after retries fails closed without duplicate mutation", async () => {
+  const x = fixture({ failedReadback: true });
+  await assert.rejects(confirmDisposableMetaobjectAbsent({
+    graph: x.graph, admin: {}, type, handle, createdId: id,
+    deletionAlreadyConfirmed: true, sleep: async () => {},
+  }), /confirmed delete still visible/);
+  assert.equal(x.calls.includes("delete"), false);
+  assert.equal(x.calls.filter(call => call === "readId:" + id).length, 4);
+});
+
+test("META-007 acknowledged deletion requires a known ID and unambiguous create outcome", async () => {
+  const x = fixture();
+  for (const invalid of [
+    { createdId: null, deletionAlreadyConfirmed: true },
+    { createdId: id, creationOutcomeUncertain: true, deletionAlreadyConfirmed: true },
+  ]) {
+    await assert.rejects(confirmDisposableMetaobjectAbsent({
+      graph: x.graph, admin: {}, type, handle, sleep: async () => {}, ...invalid,
+    }), /identity was not verified/);
+  }
+  assert.equal(x.calls.length, 0);
+});
+
+test("META-007 race runner records deletion confirmation before final cleanup", async () => {
+  const source = await readFile(
+    new URL("../scripts/metafields/staging-metaobject-race.mjs", import.meta.url),
+    "utf8",
+  );
+  assert.match(source, /let deletionAlreadyConfirmed = false;/);
+  assert.match(source, /deletionAlreadyConfirmed = true;/);
+  assert.match(source, /confirmDisposableMetaobjectAbsent\(\{[\s\S]*?deletionAlreadyConfirmed,/);
+});
