@@ -102,7 +102,7 @@ try {
     },
   });
   assert.deepEqual(created.metaobjectCreate?.userErrors || [], []);
-  createdId = created.metaobjectCreate?.metaobject?.id;
+  createdId = created.metaobjectCreate?.metaobject?.id ?? null;
   assert.match(createdId || "", /^gid:\/\/shopify\/Metaobject\/[0-9]+$/);
   assert.equal(created.metaobjectCreate.metaobject.handle, handle);
 
@@ -288,7 +288,7 @@ try {
         };
         const cleanup = await confirmDisposableMetaobjectAbsent({
           graph, admin: cleanupAdmin, type: TYPE, handle, createdId,
-          creationOutcomeUncertain: createdId === null,
+          creationOutcomeUncertain: createdId === null || createdId === undefined,
         });
         cleanupConfirmed = cleanup.confirmedAbsent;
       } catch (error) {
