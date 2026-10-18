@@ -130,9 +130,12 @@ export function Workspace({ children, appName = APP_NAME, environment = "develop
           to={{ pathname: "/app", search }}
           aria-label={`${appName} home`}
         >
-          <span className="vsn-mark" aria-hidden="true">
-            V
-          </span>
+          <img
+            className="vsn-mark"
+            src="/vsn-mark.png"
+            alt=""
+            aria-hidden="true"
+          />
           <span>{appName}</span>
           {isLive ? (
             <span className="vsn-version" aria-label={`App version ${LIVE_APP_VERSION}`}>
