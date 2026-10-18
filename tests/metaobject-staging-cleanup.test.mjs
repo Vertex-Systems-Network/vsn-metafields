@@ -225,5 +225,15 @@ test("META-007 staging race runner marks unknown create responses for fail-close
     new URL("../scripts/metafields/staging-metaobject-race.mjs", import.meta.url),
     "utf8",
   );
-  assert.match(source, /creationOutcomeUncertain:\s*createdId === null/);
+  assert.match(source, /createdId = created\.metaobjectCreate\?\.metaobject\?\.id \?\? null/);
+  assert.match(source, /creationOutcomeUncertain:\s*createdId == null/);
+});
+
+test("META-007 create response without object ID remains an uncertain cleanup, not PASS", async () => {
+  const f = fixture({ existingId: null });
+  await assert.rejects(confirmDisposableMetaobjectAbsent({
+    graph: f.graph, admin: {}, type, handle, createdId: undefined,
+    creationOutcomeUncertain: true, sleep: async () => {},
+  }), /create outcome unknown/);
+  assert.deepEqual(f.calls, Array(3).fill("read:" + handle));
 });
