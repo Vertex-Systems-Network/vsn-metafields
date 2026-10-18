@@ -11,11 +11,14 @@ const READBACK_DELAY_MS = 350;
 export async function confirmDisposableMetaobjectAbsent({
   graph, admin, type, handle, createdId = null, sleep = pause,
   creationOutcomeUncertain = false,
+  deletionAlreadyConfirmed = false,
 }) {
   if (type !== TYPE || !NONCE_HANDLE.test(handle) ||
       (createdId !== null && !OBJECT_ID.test(createdId)) ||
       typeof graph !== "function" || typeof sleep !== "function" || !admin ||
-      typeof creationOutcomeUncertain !== "boolean")
+      typeof creationOutcomeUncertain !== "boolean" ||
+      typeof deletionAlreadyConfirmed !== "boolean" ||
+      (deletionAlreadyConfirmed && (!createdId || creationOutcomeUncertain)))
     throw new RangeError("META-007 cleanup identity was not verified.");
 
   // Both independent lookup paths must validate the exact disposable identity.
@@ -47,6 +50,20 @@ export async function confirmDisposableMetaobjectAbsent({
       throw new Error("META-007 cleanup ID lookup was not confirmed.");
     return verifyCandidate(data.metaobject, id);
   };
+  if (deletionAlreadyConfirmed) {
+    // Shopify already acknowledged deletion of this exact immutable ID.
+    // A temporarily stale handle index must never trigger a second delete.
+    // Verify independently by ID and handle, failing closed on stale reads.
+    for (let attempt = 0; attempt < 4; attempt++) {
+      const remainingHandle = await lookup();
+      const remainingById = await lookupById(createdId);
+      if (!remainingHandle && !remainingById)
+        return { confirmedAbsent: true, deleted: false };
+      if (attempt < 3) await sleep(READBACK_DELAY_MS);
+    }
+    throw new Error("META-007 confirmed delete still visible; review required.");
+  }
+
   // A committed create can be absent from the first read when its HTTP
   // reply is lost. Require THREE independently observed nulls and keep
   // looking for a late-visible disposable object before declaring absence.
