@@ -1,6 +1,6 @@
 {
   "schema_version": 1,
-  "as_of": "2026-10-18",
+  "as_of": "2026-10-19",
   "scope": "VSN Metafields META-001..META-012",
   "methodology": "Per-unit percentage is count of explicitly verified acceptance checks divided by all defined checks, rounded to nearest whole number; not code-completion or release readiness. No passed check without a repo evidence path. Completed work units are intentionally excluded. Live held.",
   "overall_verified_complete": 6,
@@ -40,14 +40,18 @@
         {
           "id": "current_worker_deployment",
           "label": "Deploy exact latest development SHA to isolated staging using authorized workflow_dispatch",
-          "verified": false,
-          "evidence": []
+          "verified": true,
+          "evidence": [
+            "docs/evidence/metafields-staging-acceptance-2026-10-19.json"
+          ]
         },
         {
           "id": "real_staging_db_shopify_race",
           "label": "Execute disposable Neon+Shopify staging contention probe and verify cleanup",
-          "verified": false,
-          "evidence": []
+          "verified": true,
+          "evidence": [
+            "docs/evidence/metafields-staging-acceptance-2026-10-19.json"
+          ]
         },
         {
           "id": "cross_worker_e2e",
@@ -223,8 +227,10 @@
         {
           "id": "exact_sha_deployed",
           "label": "Current development SHA deployed with health/session/billing checks",
-          "verified": false,
-          "evidence": []
+          "verified": true,
+          "evidence": [
+            "docs/evidence/metafields-staging-acceptance-2026-10-19.json"
+          ]
         },
         {
           "id": "full_installed_e2e",
