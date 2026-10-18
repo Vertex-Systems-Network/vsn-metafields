@@ -123,7 +123,7 @@ export function ConnectionPanel({
           {permissionMessage && (
             <div
               className={`vsn-notice ${permissionMessage.tone || ""}`}
-              role="status"
+              role={permissionMessage.tone === "error" ? "alert" : "status"}
             >
               {permissionMessage.text}
             </div>
