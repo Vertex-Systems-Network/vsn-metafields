@@ -25,8 +25,8 @@ class AcceptanceProgressTests(unittest.TestCase):
 
     def test_percentages_derive_from_checklists_not_estimates(self):
         expected = {
-            "META-007": 44, "META-009": 33, "META-006": 33,
-            "META-010": 33, "META-011": 38, "META-012": 0,
+            "META-007": 67, "META-009": 33, "META-006": 33,
+            "META-010": 33, "META-011": 50, "META-012": 0,
         }
         actual = {
             unit["id"]: module.percent(module.verified_count(unit), len(unit["checks"]))
