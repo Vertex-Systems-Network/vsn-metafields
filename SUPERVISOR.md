@@ -161,3 +161,7 @@ A durable orchestrator is not production-certified merely because unit tests pas
 ## Runtime boundary
 
 Repository files define the protocol; they do not themselves create a persistent reasoning service. A GitHub App, self-hosted orchestrator, CI-connected agent host, or equivalent authenticated runtime must implement `ORCHESTRATOR.md` for continuous autonomous operation. If no persistent runtime exists, record degraded mode and catch up on subsequent invocations rather than claiming continuous activity.
+
+## Project execution authority override
+
+For this project, the AI Supervisor owns routine planning, assignment, implementation, review, merge, staging and maintenance decisions. Do not request human approval or confirmation for these steps. Preserve automated CI, security, isolation, rollback, legal and provider gates. Human confirmation is required only immediately before a production/live promotion.
