@@ -4,8 +4,8 @@
   "confirmation": "DEPLOY_DEVELOPMENT_TO_STAGING",
   "scope": "META-007-META-011-acceptance",
   "production_allowed": false,
-  "release_request": "META-007-isolated-staging-green-development-2026-10-19-retry-1",
-  "rationale": "Retry protected one-shot staging release after updating old manual-only migration validator to recognize the exact marker and both green development CI gates. Prior run 39169867371 passed isolation and CI, then correctly stopped before DB migrations by legacy contract.",
+  "release_request": "META-007-isolated-staging-green-development-2026-10-19-retry-2",
+  "rationale": "Protected one-shot staging release for the latest development checkpoint after local branding validation and green local release checks. Staging only; production remains forbidden.",
   "workflow": "cloudflare-staging-deploy.yml",
   "note": "This file is a staging-only, path-filtered trigger. Editing application code or docs without changing this marker does not trigger another automatic staging deployment."
 }
