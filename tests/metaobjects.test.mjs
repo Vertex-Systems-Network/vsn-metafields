@@ -451,6 +451,34 @@ test("entry edit sends only changed fields and preserves intentional clears", ()
 });
 
 
+test("META-007 omits blank optional fields absent from the loaded Shopify entry", () => {
+  const entry = {
+    fields: [{ key: "title", value: "Original" }],
+  };
+  // Existing entries created before a new optional JSON/reference/text field
+  // may have no corresponding field in Shopify's response at all.
+  assert.deepEqual(entryValuesForSave(entry, {
+    title: "Updated", optional_json: "",
+  }), { title: "Updated" });
+  assert.deepEqual(entryValuesForSave(entry, {
+    title: "Original", optional_json: "",
+  }), {});
+  assert.deepEqual(entryValuesForSave(entry, {
+    title: "Original", optional_json: "{\"ready\":true}",
+  }), { optional_json: "{\"ready\":true}" });
+  // Explicit clears of fields with previously nonempty data still survive.
+  assert.deepEqual(entryValuesForSave({
+    fields: [
+      { key: "title", value: "Original" },
+      { key: "note", value: "Preserve me" },
+    ],
+  }, { title: "Original", note: "" }), { note: "" });
+  // Shopify explicitly returning null is equivalent to an absent/blank field.
+  assert.deepEqual(entryValuesForSave({
+    fields: [{ key: "optional_json", value: null }],
+  }, { optional_json: "" }), {});
+});
+
 test("META-007: raw edited-field payload patches one key and preserves omitted sibling after Shopify readback", async () => {
   const id = "gid://shopify/Metaobject/1007";
   const savedState = {
