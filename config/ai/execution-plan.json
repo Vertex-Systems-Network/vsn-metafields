@@ -1,5 +1,21 @@
 {
   "schema_version": 1,
+  "autonomous_execution_policy": {
+    "ai_owns_next_action": true,
+    "human_consent_required_between_environments": false,
+    "production_live_promotion": "autonomous_after_all_machine_gates_pass",
+    "human_assistance_required": false,
+    "non_bypassable_gates": [
+      "exact_immutable_source_sha",
+      "green_ci_and_security_checks",
+      "environment_identity_and_isolation",
+      "migration_invariants",
+      "runtime_health_and_acceptance",
+      "rollback_readiness",
+      "legal_and_provider_requirements"
+    ],
+    "failed_gate_action": "block_and_repair_before_promotion"
+  },
   "phases": [
     {
       "id": "META-PHASE-01",
