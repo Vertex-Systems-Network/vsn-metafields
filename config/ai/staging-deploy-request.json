@@ -1,0 +1,11 @@
+{
+  "schema_version": 1,
+  "environment": "cloudflare-staging",
+  "confirmation": "DEPLOY_DEVELOPMENT_TO_STAGING",
+  "scope": "META-007-META-011-acceptance",
+  "production_allowed": false,
+  "release_request": "META-007-isolated-staging-green-development-2026-10-19",
+  "rationale": "One-time staging deployment after exact-source successful App Validation and AI Native Quality Gates, retaining Neon, Shopify app identity, authenticated session, billing, and QA cleanup checks.",
+  "workflow": "cloudflare-staging-deploy.yml",
+  "note": "This file is a staging-only, path-filtered trigger. Editing application code or docs without changing this marker does not trigger another automatic staging deployment."
+}
