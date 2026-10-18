@@ -250,25 +250,39 @@ test("metadata entry edits preserve omitted fields and reject stale timestamps",
     { key: "answer", value: "" },
   ]);
   assert.equal(mutation.values, undefined);
+  // An omitted JSON sibling cannot prevent a safe optional text clear.
+  // The mutation is a patch of only the two edited text fields.
+  const mixedDefinition = {
+    ...definition,
+    fieldDefinitions: [
+      ...definition.fieldDefinitions,
+      { key: "details", name: "Details", type: { name: "json" }, required: false },
+    ],
+  };
+  await saveMetaobjectEntry(admin, mixedDefinition, {
+    id,
+    updatedAt: "new",
+    handle: "one",
+    values: { question: "Q", answer: "" },
+  });
+  assert.deepEqual(mutation.fields, [
+    { key: "question", value: "Q" },
+    { key: "answer", value: "" },
+  ]);
+  assert.equal(mutation.fields.some((f) => f.key === "details"), false);
+  assert.equal(mutation.values, undefined);
+  // Clearing JSON itself remains unsupported, with no Shopify mutation.
+  const previousMutation = mutation;
   await assert.rejects(
-    saveMetaobjectEntry(
-      admin,
-      {
-        ...definition,
-        fieldDefinitions: [
-          ...definition.fieldDefinitions,
-          { key: "details", name: "Details", type: { name: "json" } },
-        ],
-      },
-      {
-        id,
-        updatedAt: "new",
-        handle: "one",
-        values: { question: "Q", answer: "" },
-      },
-    ),
-    /native editor/,
+    saveMetaobjectEntry(admin, mixedDefinition, {
+      id,
+      updatedAt: "new",
+      handle: "one",
+      values: { details: "" },
+    }),
+    /non-text fields in Shopify.*native editor/,
   );
+  assert.equal(mutation, previousMutation);
   await assert.rejects(
     saveMetaobjectEntry(admin, definition, {
       id,
