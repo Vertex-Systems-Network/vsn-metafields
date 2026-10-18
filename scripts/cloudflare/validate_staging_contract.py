@@ -57,6 +57,7 @@ def main() -> int:
     staging_bindings = load_json(STAGING_BINDINGS)
     gitignore = read(GITIGNORE)
     staging_deploy = read(STAGING_DEPLOY_WORKFLOW)
+    request = load_json(ROOT / "config" / "ai" / "staging-deploy-request.json")
     worker_entry = read(WORKER_ENTRY)
 
     require(inv.get("schema_version") == 1, "unsupported migration invariant schema")
@@ -169,19 +170,31 @@ def main() -> int:
         "staging binding contract worker name drifted",
     )
     require(
-        staging_bindings.get("deploy_mode") == "manual_development_to_staging",
-        "staging deploy mode must remain manual development-to-staging",
+        staging_bindings.get("deploy_mode") == "explicit_marker_or_manual_development_to_staging",
+        "staging deploy mode must require an explicit one-shot marker or manual dispatch",
     )
     auto_deploy = staging_bindings.get("auto_deploy")
     require(isinstance(auto_deploy, dict), "staging auto-deploy contract missing")
     require(auto_deploy.get("branch") == "development", "staging source branch must remain development")
-    require(auto_deploy.get("automatic") is False, "staging deployment must remain manual")
+    require(auto_deploy.get("automatic") is True, "staging deployment must use guarded marker release mode")
+    require(
+        auto_deploy.get("trigger_path") == "config/ai/staging-deploy-request.json",
+        "staging auto-trigger must be restricted to the explicit release request marker",
+    )
+    require(auto_deploy.get("requires_exact_sha_green_ci") is True, "exact-SHA green CI gate is mandatory")
     require(auto_deploy.get("environment") == "cloudflare-staging", "staging auto-deploy environment drifted")
     require(auto_deploy.get("production_routes_allowed") is False, "staging auto-deploy must forbid production routes")
     require(auto_deploy.get("manual_dispatch_fallback") is True, "staging manual deploy fallback must remain available")
     require(
         staging_bindings.get("production_routes_allowed") is False,
         "staging contract must forbid production routes",
+    )
+    require(
+        request.get("environment") == "cloudflare-staging"
+        and request.get("confirmation") == "DEPLOY_DEVELOPMENT_TO_STAGING"
+        and request.get("scope") == "META-007-META-011-acceptance"
+        and request.get("production_allowed") is False,
+        "staging release request must explicitly reject production",
     )
 
     secret_entries = staging_bindings.get("required_secrets")
@@ -197,7 +210,21 @@ def main() -> int:
     require(".dev.vars*" in gitignore, ".dev.vars* must be ignored")
 
     require("workflow_dispatch:" in staging_deploy, "staging manual deploy trigger missing")
-    require("push:" not in staging_deploy, "development push must not auto-deploy staging")
+    require(
+        '  push:\n    branches:\n      - development\n    paths:\n'
+        '      - "config/ai/staging-deploy-request.json"\n  workflow_dispatch:' in staging_deploy,
+        "only the explicit development staging marker push may trigger automated staging",
+    )
+    require(staging_deploy.count("  push:") == 1, "extra staging push triggers are forbidden")
+    require(
+        "python scripts/cloudflare/verify-staging-release-intent.py" in staging_deploy,
+        "staging release must require explicit intent and exact-SHA green CI",
+    )
+    require(
+        staging_deploy.index("verify-staging-release-intent.py") <
+        staging_deploy.index("Apply staging database migrations"),
+        "staging CI intent must be verified before database mutations",
+    )
     require("ref: development" in staging_deploy, "staging deploy must checkout development")
     require("environment: cloudflare-staging" in staging_deploy, "staging deploy environment missing")
     require("DEPLOY_DEVELOPMENT_TO_STAGING" in staging_deploy, "staging manual confirmation gate missing")
@@ -237,7 +264,7 @@ def main() -> int:
     print("database_migration_authorized=false")
     print("prisma_worker_adapter=PrismaPg")
     print("prisma_engine_type=client")
-    print("cloudflare_staging_deploy=manual_development_to_staging")
+    print("cloudflare_staging_deploy=explicit_marker_or_manual_development_to_staging")
     print("cloudflare_staging_secrets=external_only")
     print("railway_rollback_required=true")
     return 0
