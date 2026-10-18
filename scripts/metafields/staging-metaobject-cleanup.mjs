@@ -10,10 +10,12 @@ const READBACK_DELAY_MS = 350;
 
 export async function confirmDisposableMetaobjectAbsent({
   graph, admin, type, handle, createdId = null, sleep = pause,
+  creationOutcomeUncertain = false,
 }) {
   if (type !== TYPE || !NONCE_HANDLE.test(handle) ||
       (createdId !== null && !OBJECT_ID.test(createdId)) ||
-      typeof graph !== "function" || typeof sleep !== "function" || !admin)
+      typeof graph !== "function" || typeof sleep !== "function" || !admin ||
+      typeof creationOutcomeUncertain !== "boolean")
     throw new RangeError("META-007 cleanup identity was not verified.");
 
   // Both independent lookup paths must validate the exact disposable identity.
@@ -64,7 +66,16 @@ export async function confirmDisposableMetaobjectAbsent({
         if (attempt < 2) await sleep(READBACK_DELAY_MS);
       }
     }
-    if (!id) return { confirmedAbsent: true, deleted: false };
+    if (!id) {
+      // A lost create response cannot prove whether Shopify committed the
+      // mutation. Three null lookups do not exclude delayed eventual indexing.
+      // Preserve a failure for explicit follow-up instead of reporting PASS.
+      if (creationOutcomeUncertain)
+        throw new Error(
+          "META-007 create outcome unknown; manual Shopify nonce-handle review required.",
+        );
+      return { confirmedAbsent: true, deleted: false };
+    }
   }
 
   const removed = await graph(admin, `#graphql

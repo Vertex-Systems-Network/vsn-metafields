@@ -199,3 +199,31 @@ test("META-007 staging runner retains its known Shopify ID through finally clean
   assert.doesNotMatch(source, /^\s+createdId\s*=\s*null;/m);
   assert.match(source, /confirmDisposableMetaobjectAbsent\(\{[\s\S]*?createdId,/);
 });
+
+test("META-007 unknown create outcome does not treat three null handle reads as proof of cleanup", async () => {
+  const x = fixture({ existingId: null });
+  await assert.rejects(confirmDisposableMetaobjectAbsent({
+    graph: x.graph, admin: {}, type, handle,
+    createdId: null, creationOutcomeUncertain: true, sleep: async () => {},
+  }), /create outcome unknown.*manual Shopify nonce-handle review/);
+  assert.deepEqual(x.calls, Array(3).fill("read:" + handle));
+  assert.equal(x.calls.includes("delete"), false);
+});
+
+test("META-007 unknown create result still cleans a late-discovered exact nonce handle", async () => {
+  const x = fixture();
+  const result = await confirmDisposableMetaobjectAbsent({
+    graph: x.graph, admin: {}, type, handle,
+    createdId: null, creationOutcomeUncertain: true, sleep: async () => {},
+  });
+  assert.deepEqual(result, { confirmedAbsent: true, deleted: true });
+  assert.deepEqual(x.calls, ["read:" + handle, "delete", "read:" + handle, "readId:" + id]);
+});
+
+test("META-007 staging race runner marks unknown create responses for fail-closed cleanup", async () => {
+  const source = await readFile(
+    new URL("../scripts/metafields/staging-metaobject-race.mjs", import.meta.url),
+    "utf8",
+  );
+  assert.match(source, /creationOutcomeUncertain:\s*createdId === null/);
+});
