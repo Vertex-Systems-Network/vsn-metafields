@@ -125,6 +125,9 @@ jobs:
       - name: Verify staging database migration status
         run: npx prisma migrate status
 
+      - name: Refresh and verify isolated staging Shopify offline token
+        run: node scripts/cloudflare/staging-offline-token-preflight.mjs
+
       - name: Build staging Worker
         run: npm run build
 
