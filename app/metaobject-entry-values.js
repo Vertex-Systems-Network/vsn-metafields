@@ -6,7 +6,12 @@ export function entryValuesForSave(editing, values) {
     editing.fields.map(({ key, value }) => [key, value ?? ""]),
   );
   const changed = Object.fromEntries(
-    Object.entries(values).filter(([key, value]) => value !== previous[key]),
+    // Shopify may omit entirely unset optional fields from an entry response.
+    // The editor still displays those inputs as blank; blank versus missing
+    // is NOT a user edit and must never become an implicit clear mutation.
+    Object.entries(values).filter(
+      ([key, value]) => value !== (previous[key] ?? ""),
+    ),
   );
   return changed;
 }
