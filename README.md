@@ -1,6 +1,6 @@
 # Shopify Metafields Builder
 
-## Current engineering checkpoint — 2026-10-18
+## Current engineering checkpoint — 2026-10-19
 
 **Verified work-unit completion: 6/12 (50%).** Source of truth: [execution plan](config/ai/execution-plan.json) and [project state](config/ai/project-state.json). Completed work units are excluded from the active queue. **Live remains held.**
 
@@ -29,6 +29,8 @@ Each percentage = **verified acceptance checks / defined checks**, rounded to th
 
 Full gate definitions and evidence references: [pending acceptance progress](config/ai/pending-acceptance-progress.json).
 <!-- META_PENDING_ACCEPTANCE_PROGRESS_END -->
+
+**Checkpoint — 19 October 2026:** META-007 is **6/9 (67%)** and META-011 is **4/8 (50%)**. Their 18–19 October run evidence is recorded in [the work-unit continuation report](docs/ai/WORK-UNITS-CONTINUATION-2026-10-19.md). Earlier dated paragraphs below are historical snapshots and do not replace the current table. Overall fully verified completion remains **6/12 (50%)** because no pending work unit has met every acceptance gate.
 
 **META-007 disposable staging QA cleanup hardening (18 October):** [PR #401](https://github.com/Vertex-Systems-Network/vsn-metafields/pull/401) merged as `122b61d` after [App Validation](https://github.com/Vertex-Systems-Network/vsn-metafields/actions/runs/39072096034) and [Quality Gates](https://github.com/Vertex-Systems-Network/vsn-metafields/actions/runs/39072096038) PASS. A Shopify create can commit even when its response is lost: the staging race probe now flags creation as attempted before sending, finds a possible disposable QA entry by the exact 10-hex nonce handle via `metaobjectByHandle`, validates type/known ID, deletes only that candidate and verifies absence by a second query. It emits PASS only after cleanup, and fails closed on ambiguous Shopify responses. [Isolated staging Shopify read-only schema/query](docs/evidence/metafields-meta007-qa-cleanup-2026-10-18.json) confirmed the handle lookup operation works and a synthetic nonexistent QA handle returned null. **The updated race probe itself has not run on the current staging Worker** (last read Worker source `ee13cae8`, deployed 16 October UTC). META-007 remains **4/9 (44%)**, overall closed **6/12 (50%)**; no Live changes.
 
