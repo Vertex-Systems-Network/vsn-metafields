@@ -226,7 +226,7 @@ test("META-007 staging race runner marks unknown create responses for fail-close
     "utf8",
   );
   assert.match(source, /createdId = created\.metaobjectCreate\?\.metaobject\?\.id \?\? null/);
-  assert.match(source, /creationOutcomeUncertain:\s*createdId == null/);
+  assert.match(source, /creationOutcomeUncertain:\s*createdId === null \|\| createdId === undefined/);
 });
 
 test("META-007 create response without object ID remains an uncertain cleanup, not PASS", async () => {
