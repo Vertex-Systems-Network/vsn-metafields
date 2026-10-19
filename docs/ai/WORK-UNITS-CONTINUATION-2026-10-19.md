@@ -88,3 +88,8 @@ The authenticated Tinker editor currently shows the populated Specifications and
 | META-010 | verification_required | 2/6 (33%) | Separate installed Development app access; denial/recovery and accessibility |
 | META-011 | in_progress | 4/8 (50%) | Full E2E, native CSV transport, accessibility/performance, privacy, backup/recovery and independent release assurance |
 | META-012 | not_started / HELD | 0/5 (0%) | META-011, independent rollback/release gates and explicit Live confirmation |
+
+
+## META-006 draft setting roundtrip — 2026-10-19
+
+On the authenticated unpublished Tinker Info Draft (theme `194546532724`), the Specifications `Hide empty rows` toggle changed from `true` to `false`, saved with Shopify's `Changes saved.` confirmation, remained `false` after browser reload, then was restored to `true`, saved, and still read `true` after a second browser reload. The theme was not published. This proves one reversible setting persistence path only; it does not meet the 45-setting, order/format, responsive/zoom, keyboard or screen-reader gate. META-006 remains 3/6. Evidence: `docs/evidence/metafields-specifications-setting-roundtrip-2026-10-19.json`.
