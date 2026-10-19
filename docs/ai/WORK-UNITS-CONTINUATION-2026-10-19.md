@@ -40,16 +40,33 @@ On both the unpublished Tinker (`194546532724`) and Horizon (`194100724084`) the
 
 The app's staging home showed Starter and Shopify subscription verified. A transient loading state resolved after read-only Refresh capabilities; Shopify returned 9 definitions and granted scopes `read_products`, `write_products`, `read_metaobjects`, `write_metaobjects`, `read_metaobject_definitions`, `write_metaobject_definitions`, `read_orders`, `read_files`, and `read_content`. This does not verify the separate Development app or permission-denial recovery. The plans page continued to show a subscription-check loading state with plan buttons disabled; no tier/public transition was attempted.
 
+The authenticated staging Metaobjects page states that Starter includes private Draft metaobjects and Pro unlocks public access and saving Active public entries. The existing Size guide QA entry remains Draft, so it cannot support public typed block acceptance under the current entitlement. See `docs/evidence/metafields-meta009-starter-public-gating-2026-10-19.json`. No subscription or billing change was made.
+
 The CSV page exposes a CSV content textarea and a native CSV file button. This browser adapter did not expose a file-chooser/download event interface, so real file transport could not be verified. No import was applied. The staging app screen also showed existing billing as a $19/month test charge; no billing or subscription change was made.
 
 | Task | Status | Progress | Blocker |
 | --- | --- | ---: | --- |
 | META-006 | verification_required | 3/6 (50%) | 45 settings; complete responsive/zoom, keyboard and screen-reader checks |
-| META-007 | verification_required | 6/9 (67%) | App-mediated cross-worker race and request capture; provider-verified Pro/public transition |
-| META-009 | verification_required | 2/6 (33%) | Specialized Media/Reference Cards/FAQ real render, variant-owned refresh and accessibility/performance |
-| META-010 | verification_required | 2/6 (33%) | Installed Development app onboarding and denial/recovery; staging plan status remains unresolved |
-| META-011 | in_progress | 4/8 (50%) | Full E2E; CSV file chooser/download; accessibility/performance; signed privacy, recovery and independent assurance |
+| META-007 | verification_required | 6/9 (67%) | App-mediated cross-worker race and raw request capture; provider-verified Pro/public transition |
+| META-009 | verification_required | 2/6 (33%) | Starter plan blocks public/Active fixture; Media/Reference Cards/FAQ render, variant refresh and accessibility/performance |
+| META-010 | verification_required | 2/6 (33%) | Separate Development app onboarding and denial/recovery; accessibility checks |
+| META-011 | in_progress | 4/8 (50%) | Full E2E; native CSV chooser/download; accessibility/performance; signed privacy, recovery and independent assurance |
 | META-012 | HELD | 0/5 | Explicit Live confirmation after release and rollback gates |
+
+## Continuation reconciliation — 2026-10-19
+
+Local checkout returned to `development` at `b2bd6ede2aac5e7cafabfb47267d73f838c7bc01`, matching `origin/development`. The evidence and progress update is isolated on `docs/meta-006-staging-render-evidence` and PR [#439](https://github.com/Vertex-Systems-Network/vsn-metafields/pull/439), head `553598ccb25cd88b041d2d5acc4fc3dd762e0946`. App Validation run `39180086252` and AI Native Quality Gates run `39180086144` both passed on that head. PR #439 has no independent review; the only verified collaborator from the connected GitHub identity is `wpessential`, also the PR author. It remains unmerged per the reviewed-release requirement.
+
+The current local runtime is Node `v24.19.0` while `.nvmrc` pins `22.13.0`, and `node_modules` is absent, so `npm run check:release` could not be repeated in this checkout. Previously recorded release validation passed lint, typecheck, DB contract, 286 contract tests and build. This distinction is retained. Current development local validators passed: `python scripts/check_meta_acceptance_progress.py --check`, `python scripts/validate_ai_native_repo.py`, `python -m unittest tests.test_meta_acceptance_progress` (6 tests), and `git diff --check`.
+
+| Task | Status | Progress | Blocker |
+| --- | --- | ---: | --- |
+| META-006 | verification_required | 3/6 (50%) | Full 45-setting matrix; 320px/200–400% zoom/reflow; keyboard and screen reader |
+| META-007 | verification_required | 6/9 (67%) | Installed VSN app cross-worker race/raw request capture; provider-authorized Pro/public transition |
+| META-009 | verification_required | 2/6 (33%) | Starter plan blocks public/Active metaobject render; typed render, variant refresh, accessibility/performance |
+| META-010 | verification_required | 2/6 (33%) | Separate installed Development app access; denial/recovery and accessibility |
+| META-011 | in_progress | 4/8 (50%) | Full E2E, native CSV transport, accessibility/performance, privacy, backup/recovery and independent release assurance |
+| META-012 | not_started / HELD | 0/5 (0%) | META-011, independent rollback/release gates and explicit Live confirmation |
 
 
 ## META-009 entitlement blocker clarification — 2026-10-19
