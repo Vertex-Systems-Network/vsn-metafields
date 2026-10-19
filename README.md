@@ -20,7 +20,7 @@ Each percentage = **verified acceptance checks / defined checks**, rounded to th
 | --- | ---: | --- | ---: | --- |
 | META-007 — Metaobject lifecycle | 6/9 | `███████░░░` | **67%** | Authenticated installed Cloudflare Worker overlapping save/delete race |
 | META-009 — Specialized storefront blocks | 2/6 | `███░░░░░░░` | **33%** | Two-theme real populated public storefront render acceptance |
-| META-006 — Specifications block | 2/6 | `███░░░░░░░` | **33%** | Two themes populated Specifications real storefront acceptance |
+| META-006 — Specifications block | 3/6 | `█████░░░░░` | **50%** | All 45 settings, ordering, formatting, multiple instances and persistence |
 | META-010 — Onboarding, permissions and diagnostics | 2/6 | `███░░░░░░░` | **33%** | Installed existing Development/local Shopify app complete merchant onboarding |
 | META-011 — Staging E2E and release assurance | 4/8 | `█████░░░░░` | **50%** | Full installed staging merchant and two-theme E2E |
 | META-012 — Production/Live rollout (held) | 0/5 | `░░░░░░░░░░` | **0%** | META-011 complete and exact staging release certified |
