@@ -35,6 +35,20 @@
       "details": "The embedded page exposes an enabled input[type=file] accepting .csv,text/csv, but the browser automation filechooser event timed out after clicking both the CSV file control and the file input. No file was selected or uploaded."
     }
   ],
+  "latest_transport_retry": {
+    "observed_at": "2026-10-19T08:34:03Z",
+    "method": "Installed Shopify staging app through browser Playwright download/filechooser events",
+    "file_input": {
+      "present": true,
+      "enabled": true,
+      "accept": ".csv,text/csv"
+    },
+    "filechooser_event": "blocked: clicking CSV file control did not emit a chooser event within 10 seconds",
+    "template_download_event": "blocked: clicking Download CSV template did not emit a download event within 10 seconds",
+    "file_selected_or_uploaded": false,
+    "apply_clicked": false,
+    "shopify_write": false
+  },
   "safety": {
     "apply_or_resume_clicked": false,
     "shopify_metafield_changed": false,
@@ -42,5 +56,5 @@
     "billing_or_subscription_changed": false
   },
   "acceptance_effect": "This is partial installed-app CSV preview evidence only. It does not satisfy META-011 csv_file_transport, which still requires real file chooser/import and export download events. META-011 remains 4/8.",
-  "blocker": "The currently exposed browser automation session does not deliver a download event for the template control or a filechooser event for the embedded Shopify app input. Native file transfer acceptance remains unverified."
+  "blocker": "The embedded file input is enabled, but the current browser runtime did not deliver a filechooser event for the app control or a download event for the template control, even with explicit Playwright event listeners. Native file transfer acceptance remains unverified."
 }
