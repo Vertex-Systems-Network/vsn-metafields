@@ -138,8 +138,10 @@
         {
           "id": "two_theme_populated",
           "label": "Two themes populated Specifications real storefront acceptance",
-          "verified": false,
-          "evidence": []
+          "verified": true,
+          "evidence": [
+            "docs/evidence/metafields-two-theme-populated-render-2026-10-19.json"
+          ]
         },
         {
           "id": "settings_45",
