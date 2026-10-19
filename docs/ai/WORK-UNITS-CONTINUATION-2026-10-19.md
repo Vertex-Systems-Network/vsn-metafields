@@ -31,3 +31,44 @@ No work unit is marked complete based on source tests or configuration-only evid
 | META-010 | verification_required | 33% | Existing Development app browser access and authorized tier/permission flow |
 | META-011 | in_progress | 50% | Browser transport, accessibility/performance, signed privacy and operational/release evidence |
 | META-012 | HELD | 0% | Explicit Live confirmation required after META-011 and rollback gates |
+
+## Authenticated staging browser follow-up — 2026-10-19
+
+The session later exposed the existing signed-in Shopify staging store. Cloudflare `/healthz` reported app version 1.2.4 and source SHA `5fd8efcc000a1921f4abe97dbbe30b9e5e754fe2`; that SHA is an ancestor of current `development` (`b2bd6ede2aac5e7cafabfb47267d73f838c7bc01`). The intervening commits change repository documentation, AI state and acceptance validators, not app source or Worker configuration.
+
+On both the unpublished Tinker (`194546532724`) and Horizon (`194100724084`) themes, the authenticated theme editor rendered Specifications and Single Field using the pre-existing public-read synthetic `vsn_theme_smoke_20261009.material` value on The Complete Snowboard. Theme-editor mobile preview showed wrapped text without visible horizontal clipping. No theme settings were saved or published. This closes META-006 `two_theme_populated`, moving the unit to 3/6 (50%); it does not close the 45-setting, full responsive/zoom, keyboard or screen-reader gates. Details: `docs/evidence/metafields-two-theme-populated-render-2026-10-19.json`.
+
+The app's staging home showed Starter and Shopify subscription verified. A transient loading state resolved after read-only Refresh capabilities; Shopify returned 9 definitions and granted scopes `read_products`, `write_products`, `read_metaobjects`, `write_metaobjects`, `read_metaobject_definitions`, `write_metaobject_definitions`, `read_orders`, `read_files`, and `read_content`. This does not verify the separate Development app or permission-denial recovery. The plans page continued to show a subscription-check loading state with plan buttons disabled; no tier/public transition was attempted.
+
+The authenticated staging Metaobjects page states that Starter includes private Draft metaobjects and Pro unlocks public access and saving Active public entries. The existing Size guide QA entry remains Draft, so it cannot support public typed block acceptance under the current entitlement. See `docs/evidence/metafields-meta009-starter-public-gating-2026-10-19.json`. No subscription or billing change was made.
+
+The CSV page exposes a CSV content textarea and a native CSV file button. This browser adapter did not expose a file-chooser/download event interface, so real file transport could not be verified. No import was applied. The staging app screen also showed existing billing as a $19/month test charge; no billing or subscription change was made.
+
+| Task | Status | Progress | Blocker |
+| --- | --- | ---: | --- |
+| META-006 | verification_required | 3/6 (50%) | 45 settings; complete responsive/zoom, keyboard and screen-reader checks |
+| META-007 | verification_required | 6/9 (67%) | App-mediated cross-worker race and raw request capture; provider-verified Pro/public transition |
+| META-009 | verification_required | 2/6 (33%) | Starter plan blocks public/Active fixture; Media/Reference Cards/FAQ render, variant refresh and accessibility/performance |
+| META-010 | verification_required | 2/6 (33%) | Separate Development app onboarding and denial/recovery; accessibility checks |
+| META-011 | in_progress | 4/8 (50%) | Full E2E; native CSV chooser/download; accessibility/performance; signed privacy, recovery and independent assurance |
+| META-012 | HELD | 0/5 | Explicit Live confirmation after release and rollback gates |
+
+## Continuation reconciliation — 2026-10-19
+
+Local checkout returned to `development` at `b2bd6ede2aac5e7cafabfb47267d73f838c7bc01`, matching `origin/development`. The evidence and progress update is isolated on `docs/meta-006-staging-render-evidence` and PR [#439](https://github.com/Vertex-Systems-Network/vsn-metafields/pull/439), head `553598ccb25cd88b041d2d5acc4fc3dd762e0946`. App Validation run `39180086252` and AI Native Quality Gates run `39180086144` both passed on that head. PR #439 has no independent review; the only verified collaborator from the connected GitHub identity is `wpessential`, also the PR author. It remains unmerged per the reviewed-release requirement.
+
+The current local runtime is Node `v24.19.0` while `.nvmrc` pins `22.13.0`, and `node_modules` is absent, so `npm run check:release` could not be repeated in this checkout. Previously recorded release validation passed lint, typecheck, DB contract, 286 contract tests and build. This distinction is retained. Current development local validators passed: `python scripts/check_meta_acceptance_progress.py --check`, `python scripts/validate_ai_native_repo.py`, `python -m unittest tests.test_meta_acceptance_progress` (6 tests), and `git diff --check`.
+
+| Task | Status | Progress | Blocker |
+| --- | --- | ---: | --- |
+| META-006 | verification_required | 3/6 (50%) | Full 45-setting matrix; 320px/200–400% zoom/reflow; keyboard and screen reader |
+| META-007 | verification_required | 6/9 (67%) | Installed VSN app cross-worker race/raw request capture; provider-authorized Pro/public transition |
+| META-009 | verification_required | 2/6 (33%) | Starter plan blocks public/Active metaobject render; typed render, variant refresh, accessibility/performance |
+| META-010 | verification_required | 2/6 (33%) | Separate installed Development app access; denial/recovery and accessibility |
+| META-011 | in_progress | 4/8 (50%) | Full E2E, native CSV transport, accessibility/performance, privacy, backup/recovery and independent release assurance |
+| META-012 | not_started / HELD | 0/5 (0%) | META-011, independent rollback/release gates and explicit Live confirmation |
+
+
+## META-009 entitlement blocker clarification — 2026-10-19
+
+The authenticated staging Metaobjects page confirms the app is operating on Starter: the page states that Starter supports private Draft metaobjects and Pro unlocks public access and saving Active public entries. The existing `Size guide (QA)` (`vsn_qa_20261004`) definition has one `Qa Guide` entry in Draft. The FAQ/Media/Reference cards app blocks are available to add in the unpublished theme editor, but public typed rendering cannot be established from this private Draft fixture. A temporary FAQ block added in the Tinker editor was undone; Save was disabled afterward. No definition, entry, theme, or subscription was changed. This is blocker evidence only; META-009 remains 2/6. See `docs/evidence/metafields-meta009-starter-public-gating-2026-10-19.json`.

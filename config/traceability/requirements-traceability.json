@@ -470,10 +470,12 @@
         "docs/evidence/metafields-sidebar-help-2026-10-03.json",
         "docs/evidence/metafields-sidebar-collapse-2026-10-03.json",
         "docs/evidence/metafields-environment-titles-2026-10-03.json",
-        "docs/evidence/metafields-authenticated-ui-2026-10-03.json"
+        "docs/evidence/metafields-authenticated-ui-2026-10-03.json",
+        "docs/evidence/metafields-two-theme-populated-render-2026-10-19.json"
       ],
       "visual_evidence_refs": [
-        "docs/evidence/metafields-authenticated-ui-2026-10-03.json"
+        "docs/evidence/metafields-authenticated-ui-2026-10-03.json",
+        "docs/evidence/metafields-two-theme-populated-render-2026-10-19.json"
       ],
       "accessibility_evidence_refs": [],
       "security_evidence_refs": [
@@ -703,7 +705,8 @@
         "docs/evidence/metafields-sidebar-collapse-2026-10-03.json",
         "docs/evidence/metafields-dashboard-navigation-2026-10-03.json",
         "docs/evidence/metafields-environment-titles-2026-10-03.json",
-        "docs/evidence/metafields-authenticated-ui-2026-10-03.json"
+        "docs/evidence/metafields-authenticated-ui-2026-10-03.json",
+        "docs/evidence/metafields-meta009-starter-public-gating-2026-10-19.json"
       ],
       "visual_evidence_refs": [
         "docs/evidence/metafields-authenticated-ui-2026-10-03.json"
