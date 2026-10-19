@@ -1,6 +1,3 @@
-Warning: truncated output (original token count: 15790)
-Total output lines: 1221
-
 import test from "node:test";
 import assert from "node:assert/strict";
 import fs from "node:fs";
@@ -410,7 +407,421 @@ test("active Shopify test subscriptions remain valid app entitlements in product
     /isProductionBilling\(\)[\s\S]{0,160}filter\(\(subscription\) => !subscription\.test\)/
   );
 
-  // New production charges remain real; only e…5790 tokens truncated…TABASE_URL DIRECT_URL/);
+  // New production charges remain real; only existing active test/demo charges
+  // are accepted as entitlement evidence.
+  assert.match(status, /test:\s*testBilling/);
+  assert.match(packages, /s\.status === "ACTIVE"/);
+  assert.match(packages, /Test subscription/);
+});
+
+test("metafield mutations stay namespace-scoped and destructive reset keeps values", () => {
+  const fields = read("app/routes/app.api.fields.jsx");
+  const pinFields = read("app/routes/app.api.pin-fields.jsx");
+
+  assert.match(fields, /const NAMESPACE = "vsn_metafields"/);
+  assert.match(fields, /RESET_VSN_METAFIELDS:\$\{ownerType\}/);
+  assert.match(read("app/definition-removal.server.js"), /deleteAllAssociatedMetafields:\s*false/);
+  assert.match(fields, /requireOwnerType\(form\.get\("ownerType"\)\)/);
+  assert.match(read("app/definitions.server.js"), /metafieldDefinitions\(first: 100, after: \$after, ownerType: \$ownerType\)/);
+  assert.match(fields, /request\.method\.toUpperCase\(\) !== "POST"/);
+
+  assert.match(pinFields, /const NAMESPACE = "vsn_metafields"/);
+  assert.match(pinFields, /field\.namespace === NAMESPACE/);
+  assert.match(pinFields, /request\.method\.toUpperCase\(\) !== "POST"/);
+  assert.match(pinFields, /metafieldDefinitionUpdate/);
+  assert.match(pinFields, /hasActivePlan\(admin\)/);
+  assert.doesNotMatch(pinFields, /PUBLIC_READ/);
+});
+
+test("development pushes run validation but never deployment workflows", () => {
+  const appValidation = read(".github/workflows/app-validation.yml");
+  const readiness = read(".github/workflows/cloudflare-staging-readiness.yml");
+  const quality = read(".github/workflows/repository-quality.yml");
+  const audit = read(".github/workflows/dependency-audit.yml");
+  const stagingDeploy = read(".github/workflows/cloudflare-staging-deploy.yml");
+  const productionDeploy = read(".github/workflows/cloudflare-production-deploy.yml");
+
+  for (const workflow of [appValidation, readiness, quality, audit]) {
+    assert.match(workflow, /push:[\s\S]*- main[\s\S]*- development/);
+  }
+
+  assert.doesNotMatch(stagingDeploy, /\npush:/);
+  assert.doesNotMatch(productionDeploy, /\npush:/);
+});
+
+test("development flow keeps local and staging changes away from live production", () => {
+  const flow = JSON.parse(read("config/development-flow.json"));
+  const staging = read(".github/workflows/cloudflare-staging-deploy.yml");
+  const production = read(".github/workflows/cloudflare-production-deploy.yml");
+
+  assert.equal(flow.development_branch, "development");
+  assert.equal(flow.release_branch, "main");
+  assert.equal(flow.staging.source_branch, "development");
+  assert.equal(flow.staging.auto_deploy_runtime_changes, false);
+  assert.equal(flow.staging.deploy_mode, "manual_dispatch_from_development");
+  assert.equal(flow.live.source_branch, "main");
+  assert.equal(flow.live.auto_deploy, false);
+  assert.equal(flow.live.deploy_mode, "manual_dispatch");
+  assert.equal(flow.live.shopify_cutover_mode, "explicit_authorization_only");
+
+  assert.match(staging, /workflow_dispatch:/);
+  assert.match(staging, /ref: development/);
+  assert.doesNotMatch(staging, /\npush:/);
+
+  assert.match(production, /workflow_dispatch:/);
+  assert.doesNotMatch(production, /\npush:/);
+  assert.doesNotMatch(production, /github\.event_name == 'push'/);
+});
+
+test("production cutover certification performs build and Worker dry-run without executing release", () => {
+  const workflow = read(".github/workflows/production-cutover-contract.yml");
+
+  assert.match(workflow, /npm ci/);
+  assert.match(workflow, /npm run build/);
+  assert.match(workflow, /wrangler@4\.141\.0 deploy/);
+  assert.match(workflow, /--config wrangler\.production\.jsonc/);
+  assert.match(workflow, /--dry-run/);
+  assert.match(workflow, /production_worker_dry_run=pass/);
+  assert.match(workflow, /production_release_authorized=/);
+  assert.match(workflow, /production_release_state=/);
+  assert.match(workflow, /released_post_cutover_verified/);
+  assert.match(workflow, /production_shopify_cutover_performed=/);
+  assert.doesNotMatch(workflow, /shopify app release/);
+  assert.doesNotMatch(workflow, /prisma migrate deploy/);
+});
+
+test("production cutover package preserves Shopify identity, billing, database, and Railway rollback", () => {
+  const current = read("shopify.app.toml");
+  const target = read("shopify.app.cloudflare-production.toml");
+  const wrangler = JSON.parse(read("wrangler.production.jsonc"));
+  const policy = JSON.parse(read("config/cloudflare/production-cutover.json"));
+  const validator = read("scripts/cloudflare/validate_production_cutover_contract.py");
+  const deploy = read(".github/workflows/cloudflare-production-deploy.yml");
+  const acceptance = read(".github/workflows/cloudflare-production-acceptance.yml");
+  const candidate = read(".github/workflows/shopify-production-cutover-version.yml");
+  const release = read(".github/workflows/shopify-production-cutover-release.yml");
+  const rollback = read(".github/workflows/cloudflare-production-version-rollback.yml");
+  const subscriptionAudit = read("scripts/cloudflare/audit-production-subscriptions.mjs");
+
+  assert.match(current, /client_id = "f5266ba8dba403005deb695fedad053a"/);
+  assert.ok(current.includes('application_url = "https://vsn-metafields-production.up.railway.app"'));
+  assert.match(target, /client_id = "f5266ba8dba403005deb695fedad053a"/);
+  assert.ok(target.includes('application_url = "https://vsn-metafields-production.vertexsystemsnetwork.workers.dev"'));
+
+  assert.equal(wrangler.name, "vsn-metafields-production");
+  assert.equal(wrangler.main, "./workers/app.js");
+  assert.equal(Object.hasOwn(wrangler, "routes"), false);
+
+  assert.equal(policy.status, "released_post_cutover_verified");
+  assert.equal(policy.release_authorized, false);
+  assert.equal(
+    policy.production_worker.certified_source_sha,
+    "e706ce3cdbcc8998f4686ee039e0e59aeaa6574b"
+  );
+  assert.equal(
+    policy.authorized_version,
+    "cloudflare-production-cutover-8d201357d738-4"
+  );
+  assert.equal(
+    policy.authorized_source_ref,
+    "8d201357d738bb715dd4e53fc09d841685126aef"
+  );
+  assert.equal(policy.authorization_record, "github-issue-4-comment-5902461299");
+  assert.equal(policy.candidate.version, policy.authorized_version);
+  assert.equal(policy.candidate.source_ref, policy.authorized_source_ref);
+  assert.equal(
+    policy.candidate.subscription_snapshot_digest,
+    "af26a6fe5b407c4ca07f05a65c6c332cad54649739961013705d0f56ebd81c76"
+  );
+  assert.equal(policy.candidate.subscription_shop_count, 2);
+  assert.equal(policy.candidate.active_subscription_count, 2);
+  assert.equal(policy.candidate.released, true);
+  assert.equal(policy.shopify.live_target, "cloudflare");
+  assert.equal(
+    policy.shopify.live_url,
+    "https://vsn-metafields-production.vertexsystemsnetwork.workers.dev"
+  );
+  assert.equal(policy.release.workflow_run_id, 36657352966);
+  assert.equal(policy.release.version, policy.authorized_version);
+  assert.equal(policy.release.source_ref, policy.authorized_source_ref);
+  assert.equal(
+    policy.release.pre_subscription_snapshot_digest,
+    policy.candidate.subscription_snapshot_digest
+  );
+  assert.equal(
+    policy.release.post_subscription_snapshot_digest,
+    policy.candidate.subscription_snapshot_digest
+  );
+  assert.equal(policy.release.subscription_shop_count, 2);
+  assert.equal(policy.release.active_subscription_count, 2);
+  assert.equal(policy.release.pre_release_worker_health, true);
+  assert.equal(policy.release.post_release_worker_health, true);
+  assert.equal(policy.release.subscriptions_preserved, true);
+  assert.equal(policy.release.compliance_webhooks_enqueued, 3);
+  assert.equal(policy.release.railway_rollback_preserved, true);
+  assert.equal(policy.shopify.preserve_app_identity, true);
+  assert.equal(policy.shopify.merchant_reinstall_allowed, false);
+  assert.equal(policy.billing.mutate_during_cutover, false);
+  assert.equal(policy.database.provider, "neon_postgresql");
+  assert.equal(policy.database.source_provider, "supabase_postgresql");
+  assert.equal(policy.database.migrate_during_cutover, false);
+  assert.equal(policy.database.session_migration_required, true);
+  assert.equal(policy.database.session_migration_completed, true);
+  assert.equal(policy.database.expected_source_session_count, 4);
+  assert.equal(policy.database.session_migration_method, "direct_connector_transaction");
+  assert.equal(policy.database.session_migration_source_session_count, 4);
+  assert.equal(policy.database.session_migration_target_session_count, 4);
+  assert.equal(policy.database.session_migration_access_token_count, 4);
+  assert.equal(policy.database.session_migration_source_id_sha256, "cd2b7f872a359ea49cce397a1879c1cc4053d359b15674caa09d036d2fdb2e46");
+  assert.equal(policy.database.session_migration_id_md5, "27e17f3195d48e3050d62c86c3dd17f2");
+  assert.equal(policy.database.session_migration_full_row_verified, true);
+  assert.equal(policy.database.runtime_connection, "pooled");
+  assert.equal(policy.database.migration_connection, "direct");
+  assert.equal(policy.database.staging_project_current_name, "vsn-metafields");
+  assert.equal(policy.database.staging_project_canonical_name, "vsn-metafields-staging");
+  assert.equal(policy.database.staging_project_rename_pending, true);
+  assert.equal(policy.database.staging_endpoint_id, "ep-snowy-surf-b3gxl2wf");
+  assert.equal(policy.database.production_project_name, "vsn-metafields-production");
+  assert.equal(policy.database.production_project_id, "nameless-breeze-35836648");
+  assert.equal(policy.database.production_project_provisioned, true);
+  assert.equal(policy.database.production_endpoint_id, "ep-flat-mouse-b5z1wu54");
+  assert.equal(policy.database.provisioning_workflow, "production-neon-provisioning.yml");
+  assert.equal(policy.database.production_schema_provisioned, true);
+  assert.equal(policy.database.production_schema_provisioning_run_id, 36635943764);
+  assert.equal(policy.database.production_schema_session_count, 0);
+  assert.equal(policy.database.production_schema_completed_migrations, 1);
+  assert.equal(policy.database.require_empty_session_store_before_migration, true);
+  assert.equal(policy.database.require_distinct_neon_projects, true);
+  assert.equal(policy.rollback.keep_railway_available, false);
+  assert.equal(policy.rollback.strategy, "cloudflare_worker_version");
+  assert.equal(
+    policy.rollback.prepared_workflow,
+    "cloudflare-production-version-rollback.yml"
+  );
+  assert.equal(
+    policy.rollback.cloudflare_rollback_version_id,
+    "8a0d51eb-74d4-4041-8216-89aef63e1a52"
+  );
+  assert.equal(
+    policy.rollback.cloudflare_rollback_source_sha,
+    "c184b25628fc5c59a1110c6fe9ec49e11ce31b05"
+  );
+  assert.equal(policy.rollback.railway_endpoint_status, "unreachable_http_404");
+  assert.equal(policy.production_worker.deployment_completed, true);
+  assert.equal(policy.production_worker.acceptance_completed, true);
+  assert.equal(
+    policy.production_worker.accepted_source_sha,
+    policy.production_worker.certified_source_sha
+  );
+
+  assert.match(validator, /authorized_not_released/);
+  assert.match(validator, /released_post_cutover_verified/);
+  assert.match(validator, /production_release_authorized=/);
+  assert.match(deploy, /DEPLOY_PRODUCTION_WORKER_ONLY/);
+  assert.match(deploy, /source_sha:/);
+  assert.match(deploy, /EXPECTED_SOURCE_SHA/);
+  assert.match(deploy, /git rev-parse HEAD/);
+  assert.match(deploy, /fetch-depth: 0/);
+  assert.match(deploy, /production_worker/);
+  assert.match(deploy, /certified_source_sha/);
+  assert.match(deploy, /git merge-base --is-ancestor/);
+  assert.match(deploy, /git checkout --detach "\$EXPECTED_SOURCE_SHA"/);
+  assert.match(deploy, /APP_COMMIT_SHA:\$EXPECTED_SOURCE_SHA/);
+  assert.match(deploy, /payload\.get\("commitSha"\) != expected_source_sha/);
+  assert.match(deploy, /environment: cloudflare-production/);
+  assert.match(deploy, /CLOUDFLARE_ACCOUNT_ID: f63cf3af0868a5c8a0b26ebee5dd039f/);
+  assert.match(deploy, /SHOPIFY_API_KEY: f5266ba8dba403005deb695fedad053a/);
+  assert.match(deploy, /SHOPIFY_APP_URL: https:\/\/vsn-metafields-production\.vertexsystemsnetwork\.workers\.dev/);
+  assert.match(deploy, /SCOPES: read_products,write_metaobject_definitions,write_metaobjects,write_products,read_orders/);
+  assert.match(deploy, /resolve-production-neon-urls\.py/);
+  assert.match(deploy, /for name in CLOUDFLARE_API_TOKEN DATABASE_URL SHOPIFY_API_SECRET/);
+  assert.doesNotMatch(deploy, /for name in CLOUDFLARE_API_TOKEN DATABASE_URL DIRECT_URL SHOPIFY_API_SECRET/);
+  assert.doesNotMatch(deploy, /secrets\.CLOUDFLARE_ACCOUNT_ID/);
+  assert.doesNotMatch(deploy, /secrets\.SHOPIFY_API_KEY/);
+  assert.doesNotMatch(deploy, /secrets\.SHOPIFY_APP_URL/);
+  assert.doesNotMatch(deploy, /secrets\.SCOPES/);
+  assert.match(deploy, /prisma migrate status/);
+  assert.doesNotMatch(deploy, /prisma migrate deploy/);
+  assert.match(deploy, /--config wrangler\.production\.jsonc/);
+  assert.match(deploy, /production_shopify_cutover_performed=false/);
+  assert.match(deploy, /vsn-metafields-production-smoke\/1\.0/);
+  assert.match(deploy, /for attempt in range\(1, 7\)/);
+  assert.match(acceptance, /vsn-metafields-production-smoke\/1\.0/);
+  assert.match(acceptance, /for attempt in range\(1, 7\)/);
+
+  assert.match(candidate, /CREATE_PRODUCTION_CUTOVER_VERSION/);
+  assert.match(candidate, /--config cloudflare-production/);
+  assert.match(candidate, /--no-release/);
+  assert.match(candidate, /SOURCE_PREFIX="\$\{GITHUB_SHA:0:12\}"/);
+  assert.match(candidate, /candidate_source_ref=\$GITHUB_SHA/);
+  assert.match(candidate, /Require accepted production Worker evidence/);
+  assert.match(candidate, /audit-production-subscriptions\.mjs/);
+  assert.match(candidate, /candidate_subscription_digest=/);
+  assert.match(candidate, /candidate_subscription_shop_count=/);
+  assert.match(candidate, /candidate_active_subscription_count=/);
+  assert.match(candidate, /DATABASE_URL/);
+  assert.doesNotMatch(candidate, /app release/);
+
+  assert.match(release, /RELEASE_PRODUCTION_CUTOVER/);
+  assert.match(release, /release_authorized/);
+  assert.match(release, /authorized_version/);
+  assert.match(release, /authorized_source_ref/);
+  assert.match(release, /authorization_record/);
+  assert.match(release, /cloudflare-production-cutover-/);
+  assert.match(release, /--allow-updates/);
+  assert.match(release, /subscription_snapshot_digest:/);
+  assert.match(release, /subscription_shop_count:/);
+  assert.match(release, /subscription_active_count:/);
+  assert.match(release, /audit-production-subscriptions\.mjs/);
+  assert.match(release, /EXPECTED_SUBSCRIPTION_SNAPSHOT_DIGEST/);
+  assert.match(release, /authorized_not_released/);
+  assert.match(release, /candidate\.get\("subscription_snapshot_digest"\)/);
+  assert.match(release, /candidate\.get\("subscription_shop_count"\)/);
+  assert.match(release, /candidate\.get\("active_subscription_count"\)/);
+  assert.match(release, /production_existing_subscriptions_preserved=pass/);
+  assert.match(release, /vsn-metafields-production-release-smoke\/1\.0/);
+  assert.match(release, /vsn-metafields-production-post-release-smoke\/1\.0/);
+  assert.match(release, /for attempt in range\(1, 7\)/);
+  assert.doesNotMatch(release, /--allow-deletes/);
+
+  assert.match(subscriptionAudit, /currentAppInstallation/);
+  assert.match(subscriptionAudit, /activeSubscriptions/);
+  assert.match(subscriptionAudit, /"isOnline" = false/);
+  assert.match(subscriptionAudit, /X-Shopify-Access-Token/);
+  assert.match(subscriptionAudit, /createHash\("sha256"\)/);
+  assert.match(subscriptionAudit, /EXPECTED_SUBSCRIPTION_SNAPSHOT_DIGEST/);
+  assert.match(subscriptionAudit, /production_existing_subscriptions_preserved=pass/);
+  assert.match(subscriptionAudit, /production_subscription_credentials_logged=false/);
+  assert.doesNotMatch(subscriptionAudit, /appSubscriptionCreate|appSubscriptionCancel/);
+
+  assert.match(rollback, /ROLLBACK_CLOUDFLARE_PRODUCTION_VERSION/);
+  assert.match(rollback, /REQUESTED_ROLLBACK_VERSION_ID/);
+  assert.match(rollback, /wrangler@4\.141\.0 rollback/);
+  assert.match(rollback, /production_cloudflare_version_rollback=pass/);
+  assert.match(rollback, /production_shopify_config_mutation_performed=false/);
+  assert.match(rollback, /production_billing_mutation_performed=false/);
+  assert.match(rollback, /production_database_mutation_performed=false/);
+
+  for (const workflow of [deploy, candidate, release, rollback]) {
+    assert.doesNotMatch(workflow, /appSubscriptionCreate/);
+    assert.doesNotMatch(workflow, /appSubscriptionCancel/);
+  }
+});
+
+test("production Neon pooled URL safely derives the direct URL", () => {
+  const resolver = read("scripts/database/resolve-production-neon-urls.py");
+
+  assert.match(resolver, /DATABASE_URL/);
+  assert.match(resolver, /DIRECT_URL/);
+  assert.match(resolver, /TARGET_DIRECT_URL/);
+  assert.match(resolver, /EXPECTED_PRODUCTION_ENDPOINT_ID/);
+  assert.match(resolver, /removesuffix\("-pooler"\)/);
+  assert.match(resolver, /replace\("-pooler\.", "\.", 1\)/);
+  assert.match(resolver, /::add-mask::/);
+  assert.match(resolver, /GITHUB_ENV/);
+  assert.match(resolver, /Production|Neon|production_neon_endpoint_id/);
+});
+
+test("production Neon provisioning is manual, isolated, and schema-only", () => {
+  const workflow = read(".github/workflows/production-neon-provisioning.yml");
+
+  assert.match(workflow, /workflow_dispatch:/);
+  assert.doesNotMatch(workflow, /\npush:/);
+  assert.match(workflow, /PROVISION_ISOLATED_NEON_PRODUCTION/);
+  assert.match(workflow, /github\.ref == 'refs\/heads\/main'/);
+  assert.match(workflow, /ref: main/);
+  assert.match(workflow, /environment: cloudflare-production/);
+  assert.match(workflow, /resolve-production-neon-urls\.py/);
+  assert.match(workflow, /for name in DATABASE_URL/);
+  assert.doesNotMatch(workflow, /for name in DATABASE_URL DIRECT_URL/);
+  assert.match(workflow, /EXPECTED_PRODUCTION_ENDPOINT_ID/);
+  assert.match(workflow, /production_project_provisioned/);
+  assert.match(workflow, /production_endpoint_id/);
+  assert.match(workflow, /Requested production endpoint does not match repository policy/);
+  assert.match(workflow, /STAGING_NEON_ENDPOINT_ID: ep-snowy-surf-b3gxl2wf/);
+  assert.match(workflow, /PRODUCTION_NEON_PROJECT_NAME: vsn-metafields-production/);
+  assert.match(workflow, /Production Neon endpoint must differ from staging/);
+  assert.match(workflow, /Production DATABASE_URL must use the pooled Neon endpoint/);
+  assert.match(workflow, /Production DIRECT_URL must use the direct Neon endpoint/);
+  assert.match(workflow, /production_neon_preexisting_sessions=0/);
+  assert.match(workflow, /npx prisma migrate deploy/);
+  assert.match(workflow, /npx prisma migrate status/);
+  assert.match(workflow, /production_neon_schema=pass/);
+  assert.match(workflow, /production_session_rows_before_migration=0/);
+  assert.match(workflow, /production_shopify_cutover_performed=false/);
+  assert.match(workflow, /production_billing_mutation_performed=false/);
+  assert.doesNotMatch(workflow, /appSubscriptionCreate|appSubscriptionCancel|shopify app release/);
+});
+
+test("Neon staging and production identities stay isolated", () => {
+  const staging = read(".github/workflows/cloudflare-staging-deploy.yml");
+  const migration = read(".github/workflows/production-session-migration.yml");
+  const deploy = read(".github/workflows/cloudflare-production-deploy.yml");
+  const acceptance = read(".github/workflows/cloudflare-production-acceptance.yml");
+
+  assert.match(staging, /STAGING_NEON_ENDPOINT_ID: ep-snowy-surf-b3gxl2wf/);
+  assert.match(staging, /staging_neon_identity=pass/);
+  assert.match(staging, /pooled_id != expected or direct_id != expected/);
+  assert.match(staging, /Staging DATABASE_URL must use the pooled Neon endpoint/);
+  assert.match(staging, /Staging DIRECT_URL must use the direct Neon endpoint/);
+
+  for (const workflow of [migration, deploy, acceptance]) {
+    assert.match(workflow, /STAGING_NEON_ENDPOINT_ID: ep-snowy-surf-b3gxl2wf/);
+    assert.match(workflow, /PRODUCTION_NEON_PROJECT_NAME: vsn-metafields-production/);
+    assert.match(workflow, /production_project_provisioned/);
+    assert.match(workflow, /production_endpoint_id/);
+    assert.match(workflow, /pooled_id == staging_id/);
+    assert.match(workflow, /pooled_id != production_id/);
+    assert.match(workflow, /production_neon_identity=certified_and_distinct/);
+    assert.match(workflow, /Production DATABASE_URL must use the pooled Neon endpoint/);
+    assert.match(workflow, /Production DIRECT_URL must use the direct Neon endpoint/);
+  }
+});
+
+test("production Supabase source requires the exact Connect-dialog pooler URL", () => {
+  const workflow = read(".github/workflows/production-session-migration.yml");
+  const resolver = read("scripts/database/resolve-production-supabase-source.py");
+
+  assert.match(workflow, /EXPECTED_SUPABASE_PROJECT_REF: kqwlohmfyobsdsdekjzl/);
+  assert.match(workflow, /EXPECTED_SUPABASE_REGION: ap-southeast-2/);
+  assert.match(resolver, /EXPECTED_PROJECT_REF = "kqwlohmfyobsdsdekjzl"/);
+  assert.match(resolver, /host\.endsWith|host\.endswith/);
+  assert.match(resolver, /\.pooler\.supabase\.com/);
+  assert.match(resolver, /aws-\\d\+-\[a-z0-9-\]\+\\\.pooler\\\.supabase\\\.com/);
+  assert.match(resolver, /expected_username = f"postgres\.\{EXPECTED_PROJECT_REF\}"/);
+  assert.match(resolver, /ALLOWED_POOLER_PORTS = \{5432, 6543\}/);
+  assert.match(resolver, /sslmode=require&uselibpqcompat=true/);
+  assert.match(resolver, /remainder\.rsplit\("@", 1\)/);
+  assert.match(resolver, /raw_userinfo\.split\(":", 1\)/);
+  assert.match(resolver, /password_candidates = \[\("raw_literal", raw_password\)\]/);
+  assert.match(resolver, /decoded_password = unquote\(raw_password\)/);
+  assert.match(resolver, /percent_decoded/);
+  assert.match(resolver, /quote\(password, safe=""\)/);
+  assert.match(resolver, /SOURCE_DATABASE_URL_CANDIDATE_/);
+  assert.match(resolver, /SOURCE_DATABASE_URL_CANDIDATE_COUNT=/);
+  assert.match(resolver, /exact_supabase_connect_pooler_/);
+  assert.match(resolver, /production_supabase_password_interpretations=/);
+  assert.match(resolver, /::add-mask::/);
+  assert.doesNotMatch(resolver, /aws-0-ap-southeast-2\.pooler\.supabase\.com/);
+  assert.doesNotMatch(resolver, /sslmode=disable/);
+  assert.doesNotMatch(resolver, /print\(.*password/i);
+});
+
+test("production session migration is guarded, transactional, and preserves secret session fields", () => {
+  const workflow = read(".github/workflows/production-session-migration.yml");
+  const script = read("scripts/database/migrate-production-sessions.mjs");
+  const deploy = read(".github/workflows/cloudflare-production-deploy.yml");
+
+  assert.match(workflow, /workflow_dispatch:/);
+  assert.doesNotMatch(workflow, /\npush:/);
+  assert.match(workflow, /MIGRATE_SUPABASE_SESSIONS_TO_NEON/);
+  assert.match(workflow, /github\.ref == 'refs\/heads\/main'/);
+  assert.match(workflow, /ref: main/);
+  assert.match(workflow, /environment: cloudflare-production/);
+  assert.match(workflow, /SUPABASE_SOURCE_DATABASE_URL/);
+  assert.match(workflow, /resolve-production-neon-urls\.py/);
+  assert.match(workflow, /TARGET_DIRECT_URL/);
+  assert.doesNotMatch(workflow, /SUPABASE_SOURCE_DATABASE_URL DATABASE_URL DIRECT_URL/);
   assert.match(workflow, /EXPECTED_SOURCE_SESSION_COUNT/);
   assert.match(workflow, /EXPECTED_SUPABASE_PROJECT_REF: kqwlohmfyobsdsdekjzl/);
   assert.match(workflow, /EXPECTED_SOURCE_ID_DIGEST: cd2b7f872a359ea49cce397a1879c1cc4053d359b15674caa09d036d2fdb2e46/);
