@@ -72,3 +72,19 @@ The current local runtime is Node `v24.19.0` while `.nvmrc` pins `22.13.0`, and 
 ## META-009 entitlement blocker clarification — 2026-10-19
 
 The authenticated staging Metaobjects page confirms the app is operating on Starter: the page states that Starter supports private Draft metaobjects and Pro unlocks public access and saving Active public entries. The existing `Size guide (QA)` (`vsn_qa_20261004`) definition has one `Qa Guide` entry in Draft. The FAQ/Media/Reference cards app blocks are available to add in the unpublished theme editor, but public typed rendering cannot be established from this private Draft fixture. A temporary FAQ block added in the Tinker editor was undone; Save was disabled afterward. No definition, entry, theme, or subscription was changed. This is blocker evidence only; META-009 remains 2/6. See `docs/evidence/metafields-meta009-starter-public-gating-2026-10-19.json`.
+
+
+## Post-merge reconciliation — 2026-10-19
+
+PR #439 was merged to `development` at `0d30832b9ccfef1a8bb2e818f611c6e8e9755df9`. Both exact-head PR checks passed, and the post-merge `repository-integrity` and `validate` check-runs passed on the development SHA. The earlier statement above that PR #439 remained unmerged records the state at that point in the chronology and is superseded here. The connected GitHub identity is the PR author; GitHub rejected author self-approval, and no independent reviewer was available through the connected account. The merge followed the standing owner authorization and passed CI gates.
+
+The authenticated Tinker editor currently shows the populated Specifications and Single Field output on the existing product in an unpublished theme preview; Save is disabled and no theme mutation occurred. This is a duplicate observation of the already recorded two-theme populated-render check, so progress remains META-006 3/6, META-007 6/9, META-009 2/6, META-010 2/6 and META-011 4/8.
+
+| Task | Status | Progress | Blocker |
+| --- | --- | ---: | --- |
+| META-006 | verification_required | 3/6 (50%) | Full 45-setting matrix; 320px/200–400% zoom/reflow; keyboard and screen reader |
+| META-007 | verification_required | 6/9 (67%) | Installed VSN app cross-worker race/raw request capture; provider-authorized Pro/public transition |
+| META-009 | verification_required | 2/6 (33%) | Starter plan blocks public/Active fixture; typed render, variant refresh, accessibility/performance |
+| META-010 | verification_required | 2/6 (33%) | Separate installed Development app access; denial/recovery and accessibility |
+| META-011 | in_progress | 4/8 (50%) | Full E2E, native CSV transport, accessibility/performance, privacy, backup/recovery and independent release assurance |
+| META-012 | not_started / HELD | 0/5 (0%) | META-011, independent rollback/release gates and explicit Live confirmation |
