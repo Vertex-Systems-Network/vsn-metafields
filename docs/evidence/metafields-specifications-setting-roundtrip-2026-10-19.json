@@ -18,7 +18,8 @@
     "save_confirmation": "Changes saved.",
     "browser_reload_readback": false,
     "restored_value": true,
-    "restore_save_confirmation": "Save returned disabled after saving restored value."
+    "restore_save_confirmation": "After save completed, browser reload showed Hide empty rows true and Save disabled.",
+    "restore_browser_reload_readback": true
   },
   "safety": {
     "published_theme_changed": false,
@@ -27,7 +28,7 @@
     "production_data_changed": false,
     "setting_restored_to_baseline": true
   },
-  "result": "One reversible Specifications setting persisted across browser reload and was restored to its original value. This is a narrow interaction check only; it does not satisfy the full 45-setting acceptance matrix.",
+  "result": "One reversible Specifications setting persisted across browser reload, and its restored original value also persisted across reload.",
   "acceptance_effect": "No progress check is marked verified from this single-setting probe; META-006 remains 3/6 (50%).",
   "limitations": [
     "Only the Hide empty rows toggle was changed and restored.",
