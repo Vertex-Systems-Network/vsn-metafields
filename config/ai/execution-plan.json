@@ -1,6 +1,3 @@
-Warning: truncated output (original token count: 13817)
-Total output lines: 659
-
 {
   "schema_version": 1,
   "autonomous_execution_policy": {
@@ -319,7 +316,150 @@ Total output lines: 659
         "docs/evidence/metafields-storefront-qa-2026-10-03.json",
         "docs/evidence/metafields-brand-ui-plans-2026-10-03.json",
         "docs/evidence/metafields-guided-workspace-2026-10-03.json",
-        "docs/evidence/metafields-search-workspace-2026-10-03.js…4817 tokens truncated…a, Reference Cards and FAQ blocks were not present/configured, so no META-009 check was advanced. Variant-owned refresh and typed media/reference/FAQ browser acceptance remain pending; see docs/evidence/metafields-two-theme-populated-render-2026-10-19.json.",
+        "docs/evidence/metafields-search-workspace-2026-10-03.json",
+        "docs/evidence/metafields-popover-validation-2026-10-03.json",
+        "docs/evidence/metafields-sidebar-help-2026-10-03.json",
+        "docs/evidence/metafields-sidebar-collapse-2026-10-03.json",
+        "docs/evidence/metafields-dashboard-navigation-2026-10-03.json",
+        "docs/evidence/metafields-authenticated-ui-2026-10-03.json",
+        "docs/evidence/metafields-theme-preview-2026-10-10.json",
+        "docs/evidence/metafields-tinker-theme-preview-2026-10-10.json",
+        "docs/evidence/metafields-staging-reconcile-2026-10-16.json",
+        "docs/evidence/metafields-specifications-multiple-instances-2026-10-16.json",
+        "docs/evidence/metafields-specifications-row-order-2026-10-16.json",
+        "docs/evidence/metafields-specifications-malformed-staging-2026-10-16.json",
+        "docs/evidence/metafields-tinker-specifications-layout-2026-10-16.json",
+        "docs/evidence/metafields-specifications-empty-comment-2026-10-16.json",
+        "docs/evidence/metafields-specifications-mixed-types-2026-10-16.json",
+        "docs/evidence/metafields-two-theme-populated-render-2026-10-19.json"
+      ]
+    },
+    {
+      "id": "META-007",
+      "phase_id": "META-PHASE-03",
+      "module_id": "MOD-META-METAOBJECTS",
+      "title": "Metaobject lifecycle",
+      "objective": "Metaobject lifecycle",
+      "dependencies": [
+        "META-001",
+        "META-004"
+      ],
+      "priority": 7,
+      "status": "verification_required",
+      "blockers": [
+        "Private QA definition saved/reopened; min-length error and valid Draft save/readback verified. Public-access confirmation, field-preservation and conflict flows remain required.",
+        "2026-10-14: min/max title rejection, saved private QA readback, cancel/re-edit/definition-change feedback recovery and Starter2-field/public-access controls verified on Staging100/PR312. Two-tab stale timestamp rejection and entry Reload recovery verified on Staging101/PR315. Real public-access, tier transitions, omitted-field browser preservation and timestamp read-to-mutation race still pending.",
+        "2026-10-15: PR318 optional text-field clear contract, Staging103 service and actual private QA browser/Shopify readback passed; required Title preserved and optional field null. Mixed-type clear remains native. Full public/tier/omitted-field and race gates remain.",
+        "2026-10-16: installed Staging private QA Title-only edit retained optional note after Shopify reload; optional note then cleared and original Title restored. Raw omitted-field browser request, public/tier transitions and read-to-mutation race still pending.",
+        "2026-10-16: PR342 metadata-only update merged and Staging #112 passed. Private QA handle-only save/reopen retained Title and optional note. Shopify Admin Staging readback found the attempted restoration had not persisted; the disposable QA entry was restored through metaobjectUpdate and independently read back as handle qa-guide, Title Cotton size guide, optional note null and Draft. Raw browser request, public/tier transitions and read-to-mutation race remain; see docs/evidence/metafields-metaobject-restoration-2026-10-16.json.",
+        "2026-10-17: installed staging private QA definition with one entry rejected removal ('Definition still contains entries'). Starter public access control remained disabled. Entry switched Draft→Active→Draft, then Title edit preserved the optional QA note after re-edit; clearing the note and restoring Title read back as qa-guide, Cotton size guide, empty optional note, Draft. Public/tier transition, raw omitted-field request and read-to-mutation race remain unverified; see docs/evidence/metafields-metaobject-lifecycle-2026-10-17.json.",
+        "2026-10-17: PR #352 merged (omitted-field and stale-editor contracts), PR #353 merged at 7f87dcb (Neon transaction advisory lock around authenticated app metaobject read-before-update; simulated parallel race CI green); staging Neon advisory-lock capability SQL probe passed. Connected Shopify staging Admin GraphQL created disposable QA entry gid://shopify/Metaobject/376898683252; a title-only fields patch omitted optional_qa_note and independent Shopify readback preserved its exact value; QA entry delete confirmed and final readback null. See docs/evidence/metafields-meta007-staging-readback-2026-10-17.json (PR #354 merged). Remaining acceptance: authenticated VSN app raw browser request capture, deploy exact development to staging and cross-Worker race E2E; VSN-app-authorized Pro public/tier transitions, and external native Shopify editor race exclusion cannot be claimed. META-007 stays verification_required.",
+        "2026-10-17: PR #356 merged into development (edit/delete now use the same per-shop+entry Neon advisory lock; simulated overlapping edit invalidates stale delete, CI passed). PR #357 merged (optional text clear now patches only explicit key, never whole values object; Shopify 2026-07 direct staging QA confirmed empty optional note readback null, unchanged required Title, disposable cleanup). Evidence: docs/evidence/metafields-meta007-optional-clear-patch-2026-10-17.json. Still pending: updated Worker staging deployment, installed cross-Worker race and raw authenticated VSN UI request, provider-verified Pro/public tier tests. Native Shopify writes remain outside app lock; META-007 must stay verification_required.",
+        "2026-10-17: PR #361 merged to development ccbae62: original-entry SHA-256 digest includes all typed fields (including null), handle and publish state; authenticated UI submits original digest and route requires it on update/delete; service checks latest Shopify readback under existing per-entry Neon lock. Simulated same-second two-editor stale update/delete rejected; App Validation and Quality Gates PASS. PR #362 merged to development 4ac9607: staging-only disposable real Shopify/Neon two-transaction race + omitted sibling + clear + cleanup probe added to existing manual Cloudflare Staging Deploy, syntax CI PASS, but NOT YET EXECUTED. Latest staging Worker still Oct 16 2026. PR #359 auto-push attempt failed repository safety policy before deploy, reverted PR #360; workflow_dispatch-only restored. Remaining: authorized manual staging deployment of exact development SHA, acceptance script runtime PASS, authenticated installed-app browser request and cross-Worker race, VSN-app Pro/public tier transition. Native Shopify editor writes lack true Shopify CAS. META-007 verification_required.",
+        "2026-10-17: PR #364 merged at da13662. App Validation run 39023085470 PASS with REAL isolated PostgreSQL-16 integration tests (two independent PrismaPg connections: same-key advisory lock serialization, different-key concurrency, error rollback + lock release); AI Native Quality Gates run 39023085412 PASS. The manual staging acceptance probe cleanup was hardened to wait for pending Shopify writers, avoid duplicate post-delete cleanup, and always disconnect Prisma. This is real CI PostgreSQL evidence, NOT installed Cloudflare Worker or authenticated Shopify staging race evidence. Staging remains manual-only workflow_dispatch, unexecuted for new SHA; provider-verified public/Pro transitions and browser payload capture remain pending; keep META-007 verification_required.",
+        "2026-10-17: PR #366 merged into development e49874f: Cloudflare staging deploy SSL pin step previously wrote literal backslash-n into GITHUB_ENV, potentially concatenating DATABASE_URL and DIRECT_URL; replaced with validated single-line Neon URL helper writing two actual newline-separated environment assignments. App Validation 39023752499 (four regression tests, real PostgreSQL lock integration, lint, typecheck/build) and AI Native Quality Gates 39023752497 PASS. Existing manual workflow_dispatch-only trigger, staging environment and production protections unchanged. This fixes a deployment preflight defect, NOT evidence of new staging Worker deployment. META-007 still verification_required.",
+        "2026-10-19: Cloudflare Staging run 39173681580 passed exact tested development SHA 25331c2e6df40bbdf614c281b22b7fb5111da2ce, including staging identity, migrations, session/subscription reads, metaobject lifecycle, Neon/Shopify same-second race, and disposable QA cleanup. Evidence: docs/evidence/metafields-staging-acceptance-2026-10-19.json. Acceptance is 6/9; installed authenticated VSN app cross-worker race, raw omitted-field payload capture, and provider-verified Pro/public transitions remain pending.",
+        "2026-10-19: No signed-in browser tab was available in this session; authenticated VSN app UI acceptance cannot be recorded. Do not substitute connected Shopify Admin API provider mutations for VSN app authorization evidence.",
+        "2026-10-19 authenticated staging VSN app and Shopify scope list were visible, but the current browser adapter does not expose network-request capture or concurrent-worker controls. Cross-worker race and raw omitted-field request evidence remain pending; the plan page subscription check remained loading and no Pro/public transition was attempted.",
+        "2026-10-19: Authenticated staging browser confirms the Staging VSN app is available. The browser adapter has no network payload capture or controlled multi-worker request interface, so installed-app raw omitted-field and cross-worker race acceptance remain blocked. The Metaobjects UI says Pro unlocks public access and Active public entries; provider-authorized tier-transition proof is also outstanding. No subscription change occurred. Evidence: docs/evidence/metafields-meta009-starter-public-gating-2026-10-19.json.",
+        "2026-10-19: Remaining installed-app race and raw omitted-field request capture need browser network inspection; the current CUA API exposes no network request capture. Provider-authorized Pro/public transition remains blocked by verified Starter entitlement; do not change subscription without authorization."
+      ],
+      "acceptance_criteria": [
+        "Metaobject lifecycle verified against representative staging data",
+        "Existing product data and billing invariants preserved"
+      ],
+      "required_checks": [
+        "ANPOS schema integrity",
+        "Module-specific contract and end-to-end evidence"
+      ],
+      "completion_evidence": [
+        "docs/ai/METAFIELDS-BATCH-356-REPORT.md",
+        "docs/evidence/metafields-batch356-staging-2026-10-02.json",
+        "docs/ai/METAFIELDS-MERCHANT-THEME-ACCEPTANCE.md",
+        "docs/evidence/metafields-storefront-qa-2026-10-03.json",
+        "docs/evidence/metafields-brand-ui-plans-2026-10-03.json",
+        "docs/evidence/metafields-guided-workspace-2026-10-03.json",
+        "docs/evidence/metafields-search-workspace-2026-10-03.json",
+        "docs/evidence/metafields-popover-validation-2026-10-03.json",
+        "docs/evidence/metafields-sidebar-help-2026-10-03.json",
+        "docs/evidence/metafields-sidebar-collapse-2026-10-03.json",
+        "docs/evidence/metafields-dashboard-navigation-2026-10-03.json",
+        "docs/evidence/metafields-environment-titles-2026-10-03.json",
+        "docs/evidence/metafields-authenticated-ui-2026-10-03.json",
+        "docs/evidence/metafields-metaobject-feedback-2026-10-14.json",
+        "docs/evidence/metafields-metaobject-entry-reload-2026-10-14.json",
+        "docs/evidence/metafields-metaobject-optional-clear-2026-10-15.json",
+        "docs/evidence/metafields-staging-reconcile-2026-10-16.json",
+        "docs/evidence/metafields-metaobject-metadata-only-2026-10-16.json",
+        "docs/evidence/metafields-metaobject-restoration-2026-10-16.json",
+        "docs/evidence/metafields-metaobject-lifecycle-2026-10-17.json",
+        "docs/evidence/metafields-meta007-staging-readback-2026-10-17.json",
+        "docs/evidence/metafields-meta007-optional-clear-patch-2026-10-17.json"
+      ]
+    },
+    {
+      "id": "META-008",
+      "phase_id": "META-PHASE-03",
+      "module_id": "MOD-META-BULK",
+      "title": "Previewed bulk value operations",
+      "objective": "Previewed bulk value operations",
+      "dependencies": [
+        "META-004"
+      ],
+      "priority": 8,
+      "status": "complete",
+      "blockers": [],
+      "acceptance_criteria": [
+        "Previewed bulk value operations verified against representative staging data",
+        "Existing product data and billing invariants preserved"
+      ],
+      "required_checks": [
+        "ANPOS schema integrity",
+        "Module-specific contract and end-to-end evidence"
+      ],
+      "completion_evidence": [
+        "docs/ai/METAFIELDS-BATCH-356-REPORT.md",
+        "docs/evidence/metafields-batch356-staging-2026-10-02.json",
+        "docs/ai/METAFIELDS-MERCHANT-THEME-ACCEPTANCE.md",
+        "docs/evidence/metafields-storefront-qa-2026-10-03.json",
+        "docs/evidence/metafields-brand-ui-plans-2026-10-03.json",
+        "docs/evidence/metafields-guided-workspace-2026-10-03.json",
+        "docs/evidence/metafields-search-workspace-2026-10-03.json",
+        "docs/evidence/metafields-popover-validation-2026-10-03.json",
+        "docs/evidence/metafields-sidebar-help-2026-10-03.json",
+        "docs/evidence/metafields-sidebar-collapse-2026-10-03.json",
+        "docs/evidence/metafields-dashboard-navigation-2026-10-03.json",
+        "docs/evidence/metafields-environment-titles-2026-10-03.json",
+        "docs/evidence/metafields-authenticated-ui-2026-10-03.json",
+        "docs/evidence/metafields-staging-batch-2026-10-14.json",
+        "docs/ai/STAGING-BATCH-REPORT-2026-10-14.md",
+        "docs/evidence/metafields-bulk-browser-export-2026-10-16.json",
+        "docs/evidence/metafields-bulk-mixed-apply-2026-10-17.json",
+        "docs/evidence/metafields-bulk-write-restore-2026-10-17.json"
+      ]
+    },
+    {
+      "id": "META-009",
+      "phase_id": "META-PHASE-03",
+      "module_id": "MOD-META-THEME",
+      "title": "Specialized typed storefront blocks",
+      "objective": "Specialized typed storefront blocks",
+      "dependencies": [
+        "META-005",
+        "META-007"
+      ],
+      "priority": 9,
+      "status": "verification_required",
+      "blockers": [
+        "All typed blocks registered and retained after Horizon draft save/reload; empty-source editor guidance observed. Real public Shopify filters/variant refresh/recovery in two themes remain required.",
+        "2026-10-17: PR #369 merged at e4608d9 after App Validation 39028585183 and AI Native Quality Gates 39028585110 PASS. Shipped variant refresh no longer uses a single global debounce timer; independent product blocks cannot cancel each other's queued variant updates. Unscoped ambiguous multi-product events fail closed, while single-product events still work. Three new deterministic shipped-JS DOM/network regression tests cover separate product forms, in-flight stale responses and ambiguous events. These are development/CI contracts only; no authenticated Horizon/Tinker two-theme populated storefront browser acceptance performed, so META-009 remains verification_required and its evidence-check coverage remains 2/6 (33%).",
+        "2026-10-17: PR #371 merged at 42ae26c2 with App Validation #39030292709 and AI Native Quality Gates #39030292678 PASS. Specialized FAQ block now opens first actually-rendered valid answer (instead of first raw list entry) when merchant enables 'Open first answer', preserving keyboard-native details/summary and hiding incomplete entries. Three-state Liquid contract asserts invalid-first plus two valid answers, enabled and disabled. Specifications 45 editable settings regression also passed. These are shipped Liquid/contract tests only; authenticated Horizon/Tinker two-theme render/accessibility remain pending; META-009 stays verification_required 2/6=33%.",
+        "2026-10-17: Connected staging Shopify Admin GraphQL read-only inspected existing Horizon and Tinker UNPUBLISHED themes; templates/product.json includes VSN Single Field and Specifications blocks on both; identical QA namespace/key vsn_theme_smoke_20261009.material. Details/checksums in docs/evidence/metafields-meta009-horizon-tinker-draft-readback-2026-10-17.json. This is draft config persistence, NOT populated public render, variant, typed media, accessibility, or performance. META-009 stays verification_required; 2/6=33%.",
+        "2026-10-17: PR #381 merged at 2113fd4a after exact-head App Validation #39037581849 PASS and AI Native Quality Gates #39037581730 PASS. Shipped storefront JS explicitly handles unavailable Shopify variant:null and invalid variant ID events: aborts in-flight request, cancels per-block debounce, hides stale previous variant, scopes product updates and recovers on later valid selection. Deterministic VM/DOM regression tests PASS. Real Horizon/Tinker staging storefront/browser acceptance remains unverified. META-009 stays verification_required 2/6 (33%).",
+        "2026-10-17: PR #388 merged at 8a632a4e85798bc5e70acdaf3ea535d1bbf3df7e after exact-head App Validation #39048889506 and AI Native Quality Gates #39048889511 PASS. Every shipped VSN extension block (Single Field, Specifications, Reference Cards, FAQ, Media) now uses data-vsn-track=true ONLY for actual selected-variant resource on the current product page. Auto/product/shop/collection/page metafield blocks no longer trigger unnecessary Shopify AJAX section refetches or hide static content during variant selection; overrides pointing at other products are not refreshed. LiquidJS regression rendered all five extension blocks with variant/nonvariant cases and preserved valid variant tracking. Development/CI contract only, not real populated Horizon/Tinker storefront browser or performance acceptance; META-009 remains 2/6=33%, META-006 2/6=33%, overall closed 6/12=50%. Live held.",
+        "2026-10-17: PR #390 merged at 5be09baee31c88b03e485edd0f34cd84dca6fc52 after exact-head App Validation #39049703171 and AI Native Quality Gates #39049703130 PASS. Five existing VSN blocks continue using the same storefront extension; Specifications rows/cards and Reference Cards responsive inner grid now use CSS container queries based on actual Shopify block content width rather than viewport alone. Reference Cards 3-column desktop layouts reduce to 2 in sub-800px blocks and 1 in sub-560px blocks without overriding 1-column merchant settings. LiquidJS rendered 1/2/3-column saved card content and CSS contract assertions passed. This remains source/CI testing, NOT real authenticated Horizon/Tinker browser zoom, keyboard, responsive or performance acceptance. META-006 stays verification_required 2/6=33%, META-009 2/6=33%, overall 6/12=50%; production held.",
+        "2026-10-19: Read-only Horizon/Tinker draft configuration readback confirms enabled Single Field and Specifications blocks reference the populated staging fixture, but connector identity was not the deployed VSN app and development SHA differed from staging Worker SHA. Public storefront render, media/reference/FAQ, variant, accessibility and performance gates remain unverified. Evidence: docs/evidence/metafields-two-theme-readback-2026-10-19.json.",
+        "2026-10-19 authenticated staging theme previews rendered only the existing Specifications and Single Field blocks. The specialized Media, Reference Cards and FAQ blocks were not present/configured, so no META-009 check was advanced. Variant-owned refresh and typed media/reference/FAQ browser acceptance remain pending; see docs/evidence/metafields-two-theme-populated-render-2026-10-19.json.",
         "2026-10-19 authenticated staging blocker check: the VSN Staging app is Starter. Its Metaobjects workspace states that private Draft entries are included and Pro unlocks public access and saving Active public entries. Existing Size guide (QA) / vsn_qa_20261004 has one Qa Guide Draft entry, but public/Active typed block render cannot be tested under the current entitlement. Changing subscription is outside this run authorization. No data/theme/billing mutation was made; META-009 remains 2/6. Evidence: docs/evidence/metafields-meta009-starter-public-gating-2026-10-19.json.",
         "2026-10-19: Authenticated staging VSN app Metaobjects page confirms Starter permits private Draft metaobjects and states Pro unlocks public access and saving Active public entries. Existing Size guide QA entry is Draft. Public Media/Reference Cards/FAQ render cannot be established with this private fixture; no subscription, entry, definition or theme change occurred. META-009 remains 2/6. Evidence: docs/evidence/metafields-meta009-starter-public-gating-2026-10-19.json.",
         "2026-10-19: Public typed Media/Reference Cards/FAQ rendering cannot be verified with the existing private Draft fixture; staging UI confirms Pro unlocks public/Active metaobjects. No subscription mutation authorized. Variant refresh, real two-theme renders, responsive accessibility and performance remain unverified."
