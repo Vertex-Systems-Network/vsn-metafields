@@ -50,3 +50,8 @@ The CSV page exposes a CSV content textarea and a native CSV file button. This b
 | META-010 | verification_required | 2/6 (33%) | Installed Development app onboarding and denial/recovery; staging plan status remains unresolved |
 | META-011 | in_progress | 4/8 (50%) | Full E2E; CSV file chooser/download; accessibility/performance; signed privacy, recovery and independent assurance |
 | META-012 | HELD | 0/5 | Explicit Live confirmation after release and rollback gates |
+
+
+## META-009 entitlement blocker clarification — 2026-10-19
+
+The authenticated staging Metaobjects page confirms the app is operating on Starter: the page states that Starter supports private Draft metaobjects and Pro unlocks public access and saving Active public entries. The existing `Size guide (QA)` (`vsn_qa_20261004`) definition has one `Qa Guide` entry in Draft. The FAQ/Media/Reference cards app blocks are available to add in the unpublished theme editor, but public typed rendering cannot be established from this private Draft fixture. A temporary FAQ block added in the Tinker editor was undone; Save was disabled afterward. No definition, entry, theme, or subscription was changed. This is blocker evidence only; META-009 remains 2/6. See `docs/evidence/metafields-meta009-starter-public-gating-2026-10-19.json`.
