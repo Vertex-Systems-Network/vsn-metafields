@@ -1,0 +1,52 @@
+{
+  "schema_version": 1,
+  "observed_at": "2026-10-19",
+  "work_unit": "META-007",
+  "environment": "Shopify staging",
+  "app": "VSN | Metafields (Staging)",
+  "definition": {
+    "name": "Size guide (QA)",
+    "type": "vsn_qa_20261004"
+  },
+  "entry": {
+    "title_before": "Cotton size guide",
+    "optional_qa_note_before": null,
+    "status": "Draft"
+  },
+  "procedure_and_observations": [
+    {
+      "step": "Two authenticated staging app tabs loaded the same existing private Draft entry with the same original title and blank optional QA note.",
+      "result": "observed"
+    },
+    {
+      "step": "The first tab saved optional_qa_note=VSN final race first.",
+      "result": "UI confirmed Metaobject action confirmed."
+    },
+    {
+      "step": "The second tab submitted its stale form with optional_qa_note=VSN final race second.",
+      "result": "UI rejected the stale edit with Entry changed. Reload before editing."
+    },
+    {
+      "step": "The first tab cleared the optional QA note and saved; a separate full-page reload in the second tab reopened the entry.",
+      "result": "Title remained Cotton size guide and optional QA note was blank. Baseline restoration confirmed."
+    }
+  ],
+  "limitations": [
+    "This sequential stale-editor conflict check is not the required overlapping save/delete race across separately observed Cloudflare Workers.",
+    "No raw authenticated browser request payload was captured.",
+    "An earlier simultaneous UI attempt returned inconsistent in-page reload reads and is excluded from the result.",
+    "The full-page reload was used as the authoritative cleanup readback."
+  ],
+  "safety": {
+    "public_access_or_status_changed": false,
+    "billing_or_subscription_changed": false,
+    "production_or_live_touched": false,
+    "entry_deleted": false,
+    "fixture_restored_to_baseline": true
+  },
+  "acceptance_effect": "Partial installed-app stale-save evidence only. META-007 cross_worker_e2e remains unverified and progress remains 6/9 (67%).",
+  "blockers": [
+    "Authenticated overlapping save/delete race across distinct Workers and raw request capture remain required.",
+    "Provider-verified VSN app Pro/public transition remains unavailable; no subscription change was authorized."
+  ]
+}
