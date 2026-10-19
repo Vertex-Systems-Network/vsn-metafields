@@ -17,6 +17,8 @@ on:
       - "extensions/**"
       - "scripts/metafields/**"
       - "scripts/cloudflare/**"
+      - "docs/ai/METAFIELDS-WORK-UNITS.md"
+      - "docs/ai/WORK-UNITS-CONTINUATION-*.md"
       - "config/ai/staging-deploy-request.json"
       - ".github/workflows/cloudflare-staging-deploy.yml"
   push:
@@ -35,6 +37,8 @@ on:
       - "extensions/**"
       - "scripts/metafields/**"
       - "scripts/cloudflare/**"
+      - "docs/ai/METAFIELDS-WORK-UNITS.md"
+      - "docs/ai/WORK-UNITS-CONTINUATION-*.md"
       - "config/ai/staging-deploy-request.json"
       - ".github/workflows/cloudflare-staging-deploy.yml"
   workflow_dispatch:
