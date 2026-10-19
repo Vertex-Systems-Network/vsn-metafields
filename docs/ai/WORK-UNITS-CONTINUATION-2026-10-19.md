@@ -31,3 +31,22 @@ No work unit is marked complete based on source tests or configuration-only evid
 | META-010 | verification_required | 33% | Existing Development app browser access and authorized tier/permission flow |
 | META-011 | in_progress | 50% | Browser transport, accessibility/performance, signed privacy and operational/release evidence |
 | META-012 | HELD | 0% | Explicit Live confirmation required after META-011 and rollback gates |
+
+## Authenticated staging browser follow-up — 2026-10-19
+
+The session later exposed the existing signed-in Shopify staging store. Cloudflare `/healthz` reported app version 1.2.4 and source SHA `5fd8efcc000a1921f4abe97dbbe30b9e5e754fe2`; that SHA is an ancestor of current `development` (`b2bd6ede2aac5e7cafabfb47267d73f838c7bc01`). The intervening commits change repository documentation, AI state and acceptance validators, not app source or Worker configuration.
+
+On both the unpublished Tinker (`194546532724`) and Horizon (`194100724084`) themes, the authenticated theme editor rendered Specifications and Single Field using the pre-existing public-read synthetic `vsn_theme_smoke_20261009.material` value on The Complete Snowboard. Theme-editor mobile preview showed wrapped text without visible horizontal clipping. No theme settings were saved or published. This closes META-006 `two_theme_populated`, moving the unit to 3/6 (50%); it does not close the 45-setting, full responsive/zoom, keyboard or screen-reader gates. Details: `docs/evidence/metafields-two-theme-populated-render-2026-10-19.json`.
+
+The app's staging home showed Starter and Shopify subscription verified. A transient loading state resolved after read-only Refresh capabilities; Shopify returned 9 definitions and granted scopes `read_products`, `write_products`, `read_metaobjects`, `write_metaobjects`, `read_metaobject_definitions`, `write_metaobject_definitions`, `read_orders`, `read_files`, and `read_content`. This does not verify the separate Development app or permission-denial recovery. The plans page continued to show a subscription-check loading state with plan buttons disabled; no tier/public transition was attempted.
+
+The CSV page exposes a CSV content textarea and a native CSV file button. This browser adapter did not expose a file-chooser/download event interface, so real file transport could not be verified. No import was applied. The staging app screen also showed existing billing as a $19/month test charge; no billing or subscription change was made.
+
+| Task | Status | Progress | Blocker |
+| --- | --- | ---: | --- |
+| META-006 | verification_required | 3/6 (50%) | 45 settings; complete responsive/zoom, keyboard and screen-reader checks |
+| META-007 | verification_required | 6/9 (67%) | App-mediated cross-worker race and request capture; provider-verified Pro/public transition |
+| META-009 | verification_required | 2/6 (33%) | Specialized Media/Reference Cards/FAQ real render, variant-owned refresh and accessibility/performance |
+| META-010 | verification_required | 2/6 (33%) | Installed Development app onboarding and denial/recovery; staging plan status remains unresolved |
+| META-011 | in_progress | 4/8 (50%) | Full E2E; CSV file chooser/download; accessibility/performance; signed privacy, recovery and independent assurance |
+| META-012 | HELD | 0/5 | Explicit Live confirmation after release and rollback gates |
