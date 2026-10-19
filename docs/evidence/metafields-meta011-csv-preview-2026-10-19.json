@@ -1,0 +1,46 @@
+{
+  "schema_version": 1,
+  "observed_at": "2026-10-19T01:03:45Z",
+  "work_unit": "META-011",
+  "environment": "Shopify staging",
+  "shop": "staging-oath3rth.myshopify.com",
+  "app": "VSN | Metafields (Staging)",
+  "flow": "authenticated installed-app CSV content preview; no apply",
+  "preview": {
+    "job_id": "dc3357c40063",
+    "status": "preview",
+    "processed_rows": 0,
+    "total_rows": 1,
+    "revision": 0,
+    "row_result": "valid",
+    "before": "Staging theme smoke: stainless steel, 500 g",
+    "proposed": "CSV preview only; do not apply",
+    "apply_button": "disabled",
+    "shopify_metafield_write": false
+  },
+  "verified": [
+    "Authenticated embedded app accepted CSV content in the CSV content field.",
+    "Server-side preview showed the existing value and proposed value for the staging-only product fixture.",
+    "The row was valid and the saved job remained at 0/1 processed with the Apply button disabled."
+  ],
+  "blocked_transport_checks": [
+    {
+      "check": "CSV template export download event",
+      "result": "blocked",
+      "details": "Clicking Download CSV template did not produce an observable browser download event before the 10-second wait expired. The inline sample template remained readable."
+    },
+    {
+      "check": "native CSV file chooser and file readback",
+      "result": "blocked",
+      "details": "The embedded page exposes an enabled input[type=file] accepting .csv,text/csv, but the browser automation filechooser event timed out after clicking both the CSV file control and the file input. No file was selected or uploaded."
+    }
+  ],
+  "safety": {
+    "apply_or_resume_clicked": false,
+    "shopify_metafield_changed": false,
+    "production_or_live_touched": false,
+    "billing_or_subscription_changed": false
+  },
+  "acceptance_effect": "This is partial installed-app CSV preview evidence only. It does not satisfy META-011 csv_file_transport, which still requires real file chooser/import and export download events. META-011 remains 4/8.",
+  "blocker": "The currently exposed browser automation session does not deliver a download event for the template control or a filechooser event for the embedded Shopify app input. Native file transfer acceptance remains unverified."
+}

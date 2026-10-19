@@ -1,0 +1,49 @@
+{
+  "schema_version": 1,
+  "observed_on": "2026-10-19",
+  "work_unit": "META-006",
+  "environment": "Shopify staging",
+  "shop": "staging-oath3rth.myshopify.com",
+  "theme": {
+    "name": "Tinker Info Draft",
+    "id": "194546532724",
+    "state": "unpublished draft"
+  },
+  "preview_product": "The Complete Snowboard",
+  "fixture": {
+    "namespace": "vsn_theme_smoke_20261009",
+    "key": "material",
+    "value": "Staging theme smoke: stainless steel, 500 g"
+  },
+  "checks": [
+    {
+      "name": "second_instance_preview",
+      "result": "pass",
+      "details": "Added a second Specifications app block to the Product information > Details section. The authenticated theme preview exposed two Specifications headings, each rendering the expected Material fixture value."
+    },
+    {
+      "name": "draft_save_and_reload",
+      "result": "pass",
+      "details": "Saved the unpublished Tinker draft, reloaded the editor, and verified two Specifications blocks remained in the editor and both populated instances rendered."
+    },
+    {
+      "name": "restore_baseline",
+      "result": "pass",
+      "details": "Removed the temporary second block, saved, and reloaded. The draft returned to its original single Specifications plus Single field configuration; Save was disabled and the original populated values rendered."
+    }
+  ],
+  "safety": {
+    "published_theme_changed": false,
+    "live_touched": false,
+    "billing_or_subscription_changed": false,
+    "product_data_changed": false,
+    "temporary_block_removed": true,
+    "draft_baseline_restored": true
+  },
+  "acceptance_effect": "This verifies one Tinker multiple-instance persistence and cleanup slice. It does not close the composite settings_45 gate or change META-006's formal 3/6 progress.",
+  "limitations": [
+    "Only Tinker was exercised in this follow-up; two-theme settings acceptance remains incomplete.",
+    "The full 45-setting, ordering and formatting matrix remains incomplete.",
+    "320px/200-400% reflow, keyboard, screen-reader and WCAG acceptance were not tested."
+  ]
+}
