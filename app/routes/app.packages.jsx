@@ -300,7 +300,14 @@ export default function PackagesPage() {
           );
         })}
       </div>
-      <div className="vsn-table-wrap">
+      <div
+        className="vsn-table-wrap"
+        role="region"
+        aria-label="Compare every plan (scrolls sideways on small screens)"
+        // A scrollable region must be focusable so keyboard users can scroll it (WCAG 2.1.1).
+        // eslint-disable-next-line jsx-a11y/no-noninteractive-tabindex
+        tabIndex={0}
+      >
         <table className="vsn-comparison">
           <caption>Compare every plan</caption>
           <thead>

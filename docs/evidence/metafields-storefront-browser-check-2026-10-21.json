@@ -1,0 +1,100 @@
+{
+  "schema_version": 1,
+  "work_units": [
+    "META-005",
+    "META-006",
+    "META-009",
+    "META-010",
+    "META-011"
+  ],
+  "date": "2026-10-21",
+  "environment": "local Chromium 1194 (headless) with the repository's real Liquid block sources and vsn-metafields.css",
+  "source_sha": "aba36349809834a39e8d6019d605a9f709938ebb",
+  "method": "Rendered all five storefront blocks (Single field, Specifications, FAQ, Media, Reference cards) with liquidjs from extensions/vsn-storefront and populated product fixtures, opened them in Chromium at 1280px and 375px, ran axe-core WCAG 2.0 A/AA + 2.1 AA, measured horizontal overflow and opened a FAQ answer with the keyboard.",
+  "results": {
+    "desktop": {
+      "width": 1280,
+      "horizontalOverflowPx": 0,
+      "axeViolations": [],
+      "rendered": {
+        "blocks": 5,
+        "faqItems": 2,
+        "images": 4,
+        "cards": 2
+      },
+      "keyboardOpens": true
+    },
+    "mobile": {
+      "width": 375,
+      "horizontalOverflowPx": 0,
+      "axeViolations": [],
+      "rendered": {
+        "blocks": 5,
+        "faqItems": 2,
+        "images": 4,
+        "cards": 2
+      },
+      "keyboardOpens": true
+    }
+  },
+  "screenshots": [
+    "docs/evidence/metafields-storefront-blocks-desktop-2026-10-21.png",
+    "docs/evidence/metafields-storefront-blocks-mobile-2026-10-21.png"
+  ],
+  "verified": [
+    "All five blocks render populated content at desktop and mobile widths",
+    "0 axe-core WCAG A/AA violations at both widths",
+    "No horizontal overflow at 375px",
+    "FAQ disclosure opens with Enter",
+    "Reference cards render 2 columns on desktop and 1 on mobile"
+  ],
+  "not_verified": [
+    "Rendering inside a real Shopify theme (Horizon/Tinker) and Shopify-only filters image_url/image_tag/video_tag, which were stubbed",
+    "Theme editor block settings UI",
+    "Variant switching refresh in a live storefront"
+  ],
+  "live_touched": false,
+  "theme_writes_performed": false,
+  "admin_pages": {
+    "method": "Plans, Import, Metaobjects and Help server-rendered as in tests/workspace-ui.test.mjs with workspace.css, audited in Chromium at 1280px and 375px with axe-core WCAG 2.0 A/AA + 2.1 AA.",
+    "found_and_fixed": "Plans at 375px overflowed by 47px (absolute hidden current-plan label escaped the scrolling comparison table) and the scrollable table was not keyboard reachable (axe scrollable-region-focusable, serious). Fixed by a focusable labelled region and position: relative on .vsn-table-wrap.",
+    "results_after_fix": {
+      "plans-desktop": {
+        "horizontalOverflowPx": 0,
+        "violations": []
+      },
+      "plans-mobile": {
+        "horizontalOverflowPx": 0,
+        "violations": []
+      },
+      "import-desktop": {
+        "horizontalOverflowPx": 0,
+        "violations": []
+      },
+      "import-mobile": {
+        "horizontalOverflowPx": 0,
+        "violations": []
+      },
+      "metaobjects-desktop": {
+        "horizontalOverflowPx": 0,
+        "violations": []
+      },
+      "metaobjects-mobile": {
+        "horizontalOverflowPx": 0,
+        "violations": []
+      },
+      "guide-desktop": {
+        "horizontalOverflowPx": 0,
+        "violations": []
+      },
+      "guide-mobile": {
+        "horizontalOverflowPx": 0,
+        "violations": []
+      }
+    },
+    "not_verified": [
+      "Polaris web components inside Shopify admin (s-page, s-section) render unstyled outside Shopify",
+      "Privacy page (server database imports) not rendered in this harness"
+    ]
+  }
+}

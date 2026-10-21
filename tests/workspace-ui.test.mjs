@@ -435,3 +435,12 @@ test("META-010 failed Shopify permission modal refreshes server diagnostics and 
   assert.match(onRequest, /finally \{[\s\S]*?load\(`\/app\/api\/diagnostics\$\{location\.search\}`\)/);
   assert.match(panel, /role=\{permissionMessage\.tone === "error" \? "alert" : "status"\}/);
 });
+
+test("plan comparison scroll region is keyboard reachable and contains its hidden label", async () => {
+  const html = await renderRoute("app.packages.jsx", [
+    { data: { ok: true, subscriptions: [{ status: "ACTIVE", name: "growth-plan" }] } },
+  ]);
+  assert.match(html, /class="vsn-table-wrap" role="region" aria-label="[^"]+" tabindex="0"/);
+  assert.match(html, /vsn-visually-hidden"> \(current plan\)/);
+  assert.match(readFileSync("app/styles/workspace.css", "utf8"), /\.vsn-table-wrap \{ position: relative; \}/);
+});
