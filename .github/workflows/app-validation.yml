@@ -4,6 +4,7 @@ on:
   pull_request:
     branches:
       - main
+      - development
     paths:
       - "app/**"
       - "prisma/**"
@@ -12,7 +13,14 @@ on:
       - ".graphqlrc.js"
       - "react-router.config.js"
       - ".github/workflows/app-validation.yml"
-      - "tests/app-contracts.test.mjs"
+      - "tests/**"
+      - "extensions/**"
+      - "scripts/metafields/**"
+      - "scripts/cloudflare/**"
+      - "docs/ai/METAFIELDS-WORK-UNITS.md"
+      - "docs/ai/WORK-UNITS-CONTINUATION-*.md"
+      - "config/ai/staging-deploy-request.json"
+      - ".github/workflows/cloudflare-staging-deploy.yml"
   push:
     branches:
       - main
@@ -25,7 +33,14 @@ on:
       - ".graphqlrc.js"
       - "react-router.config.js"
       - ".github/workflows/app-validation.yml"
-      - "tests/app-contracts.test.mjs"
+      - "tests/**"
+      - "extensions/**"
+      - "scripts/metafields/**"
+      - "scripts/cloudflare/**"
+      - "docs/ai/METAFIELDS-WORK-UNITS.md"
+      - "docs/ai/WORK-UNITS-CONTINUATION-*.md"
+      - "config/ai/staging-deploy-request.json"
+      - ".github/workflows/cloudflare-staging-deploy.yml"
   workflow_dispatch:
 
 permissions:
@@ -63,7 +78,7 @@ jobs:
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
 
       - name: Setup Node 22
-        uses: actions/setup-node@820762786026740c76f36085b0efc47a31fe5020 # v7.0.0
+        uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
         with:
           node-version: "22.13.0"
           cache: npm
@@ -73,6 +88,15 @@ jobs:
 
       - name: Validate Prisma schema
         run: npx prisma validate
+
+      - name: Verify staging Neon GitHub environment formatting
+        run: python -m unittest discover -s tests -p 'test_staging_neon_env.py'
+
+      - name: Verify guarded staging CI gate tests
+        run: python -m unittest discover -s tests -p 'test_staging_ci_gate.py'
+
+      - name: Validate protected Cloudflare staging release contract
+        run: python scripts/cloudflare/validate_staging_contract.py
 
       - name: Validate migrations
         run: npx prisma migrate deploy
@@ -88,6 +112,15 @@ jobs:
 
       - name: Contract smoke tests
         run: npm run test:contracts
+
+      - name: Real PostgreSQL metaobject entry lock integration
+        run: node --test tests/metaobject-postgres-lock.integration.mjs
+
+      - name: Verify staging META-007 acceptance script syntax
+        run: node --check scripts/metafields/staging-metaobject-race.mjs
+
+      - name: Build Shopify theme extension
+        run: npx --yes @shopify/cli@4.8.2 app build --config cloudflare-staging
 
       - name: Build
         run: npm run build

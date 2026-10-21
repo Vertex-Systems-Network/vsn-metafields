@@ -1,0 +1,572 @@
+import test, { before, after } from "node:test";
+import assert from "node:assert/strict";
+import { mkdtempSync, readFileSync, rmSync, readdirSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join, resolve } from "node:path";
+import { execFileSync } from "node:child_process";
+import { createRequire } from "node:module";
+import { parseImportCsv, exportValueCsv } from "../app/bulk-csv.js";
+import { PLAN_BY_ID } from "../app/billing-config.js";
+import {
+  previewImport,
+  validatePreviewChunk,
+  PREVIEW_CHUNK,
+  runImportChunk,
+  retryImport,
+  readJob,
+  redactCustomerJobs,
+  purgeExpiredJobs,
+} from "../app/bulk-values.server.js";
+const folder = mkdtempSync(join(tmpdir(), "vsn-bulk-tests-"));
+let db;
+before(async () => {
+  execFileSync(
+    process.execPath,
+    [
+      "node_modules/prisma/build/index.js",
+      "generate",
+      "--schema",
+      "prisma/local/schema.prisma",
+    ],
+    {
+      env: { ...process.env, DATABASE_URL: `file:${folder}/test.db` },
+      stdio: "pipe",
+    },
+  );
+  const { PrismaClient } = createRequire(import.meta.url)(
+    resolve("prisma/generated/sqlite-client/index.js"),
+  );
+  db = new PrismaClient({
+    datasources: { db: { url: `file:${folder}/test.db` } },
+  });
+  for (const name of readdirSync("prisma/local/migrations")
+    .filter((n) => !n.endsWith(".toml"))
+    .sort()) {
+    if (name === "20261002092000_metafield_jobs")
+      await db.session.create({
+        data: {
+          id: "existing",
+          shop: "keep.myshopify.com",
+          state: "preserved",
+          accessToken: "test-placeholder",
+        },
+      });
+    const sql = readFileSync(
+      `prisma/local/migrations/${name}/migration.sql`,
+      "utf8",
+    );
+    for (const statement of sql
+      .split(";")
+      .map((s) => s.trim())
+      .filter(Boolean))
+      await db.$executeRawUnsafe(statement);
+  }
+});
+after(async () => {
+  await db?.$disconnect();
+  rmSync(folder, { recursive: true, force: true });
+});
+const shop = "bulk-test.myshopify.com";
+const row = (id, value = "after") => ({
+  ownerType: "PRODUCT",
+  ownerId: `gid://shopify/Product/${id}`,
+  namespace: "vsn_test",
+  key: "care",
+  type: "single_line_text_field",
+  value,
+});
+function api() {
+  const state = new Map();
+  let writes = 0,
+    fail = false;
+  return {
+    state,
+    get writes() {
+      return writes;
+    },
+    set fail(v) {
+      fail = v;
+    },
+    graphql: async (query, { variables } = {}) => ({
+      json: async () => {
+        if (query.includes("DefinitionManager"))
+          return {
+            data: {
+              metafieldDefinitions: {
+                nodes: [
+                  {
+                    id: "gid://shopify/MetafieldDefinition/1",
+                    name: "Care",
+                    namespace: "vsn_test",
+                    key: "care",
+                    ownerType: "PRODUCT",
+                    type: { name: "single_line_text_field" },
+                    validations: [],
+                  },
+                ],
+                pageInfo: { hasNextPage: false },
+              },
+            },
+          };
+        if (query.includes("TypedResourceValue"))
+          return {
+            data: {
+              node: {
+                id: variables.id,
+                __typename: "Product",
+                metafield: state.get(variables.id) || null,
+              },
+            },
+          };
+        if (query.includes("SetVsnValue")) {
+          const item = variables.metafields[0],
+            current = state.get(item.ownerId);
+          if (fail) {
+            fail = false;
+            throw new Error("temporary failure");
+          }
+          if ((current?.compareDigest ?? null) !== item.compareDigest)
+            return {
+              data: {
+                metafieldsSet: {
+                  userErrors: [
+                    { message: "Conflict", code: "INVALID_COMPARE_DIGEST" },
+                  ],
+                },
+              },
+            };
+          const saved = {
+            ...item,
+            id: "gid://shopify/Metafield/1",
+            owner: { id: item.ownerId },
+            compareDigest: `digest-${++writes}`,
+          };
+          state.set(item.ownerId, saved);
+          return {
+            data: { metafieldsSet: { metafields: [saved], userErrors: [] } },
+          };
+        }
+        throw new Error("Unexpected query");
+      },
+    }),
+  };
+}
+const apply = (job) => ({
+  id: job.id,
+  revision: job.revision,
+  confirm: `APPLY:${job.id}:${job.inputHash}`,
+});
+test("CSV preserves quoted commas/newlines and spreadsheet formula strings as data", () => {
+  const source = exportValueCsv([row(1, '=IMPORTXML("a","b")\nline, two')]);
+  assert.equal(
+    parseImportCsv(source)[0].value,
+    '=IMPORTXML("a","b")\nline, two',
+  );
+  assert.throws(() => parseImportCsv(source + '"unfinished'), /quote/);
+  assert.throws(
+    () =>
+      parseImportCsv(
+        exportValueCsv(Array.from({ length: 101 }, (_, i) => row(i))),
+      ),
+    /100/,
+  );
+});
+test("additive SQLite ledger migration preserves pre-existing session data", async () => {
+  assert.equal(
+    (await db.session.findUnique({ where: { id: "existing" } })).state,
+    "preserved",
+  );
+});
+test("mixed preview skips invalid duplicates and is isolated from other shops", async () => {
+  const admin = api(),
+    job = await previewImport(
+      admin,
+      db,
+      shop,
+      exportValueCsv([row(1), row(1)]),
+    );
+  assert.equal(job.rows[0].valid, true);
+  assert.equal(job.rows[1].valid, false);
+  assert.deepEqual(Object.keys(job.rows[1]).sort(), ["error", "row", "valid"]);
+  assert.equal(admin.writes, 0);
+  await assert.rejects(readJob(db, "other.myshopify.com", job.id), /not found/);
+  const done = await runImportChunk(admin, db, shop, apply(job));
+  assert.deepEqual(
+    done.results.map((r) => r.status),
+    ["saved", "invalid"],
+  );
+});
+test("bounded chunks resume after reopening the database-backed job; stale revision and unconfirmed apply fail", async () => {
+  const admin = api(),
+    preview = await previewImport(
+      admin,
+      db,
+      shop,
+      exportValueCsv(Array.from({ length: 11 }, (_, i) => row(100 + i))),
+    );
+  await assert.rejects(
+    runImportChunk(admin, db, shop, { ...apply(preview), confirm: "YES" }),
+    /confirm/,
+  );
+  const first = await runImportChunk(admin, db, shop, apply(preview));
+  assert.equal(first.cursor, 10);
+  assert.equal(first.status, "paused");
+  await assert.rejects(
+    runImportChunk(admin, db, shop, apply(preview)),
+    /confirm/,
+  );
+  const resumed = await runImportChunk(admin, db, shop, apply(first));
+  assert.equal(resumed.status, "complete");
+  assert.equal(admin.writes, 11);
+});
+test("post-preview concurrent changes remain conflicts and same-value resume makes no extra write", async () => {
+  const admin = api(),
+    preview = await previewImport(
+      admin,
+      db,
+      shop,
+      exportValueCsv([row(201), row(202)]),
+    );
+  admin.state.set(row(201).ownerId, {
+    value: "another editor",
+    type: "single_line_text_field",
+    compareDigest: "changed",
+  });
+  admin.state.set(row(202).ownerId, {
+    value: "after",
+    type: "single_line_text_field",
+    compareDigest: "reconciled",
+  });
+  const done = await runImportChunk(admin, db, shop, apply(preview));
+  assert.deepEqual(
+    done.results.map((r) => r.status),
+    ["conflict", "unchanged"],
+  );
+  assert.equal(admin.writes, 0);
+});
+test("atomic Shopify digest races remain conflicts and cannot enter failed-row retry", async () => {
+  for (const code of ["STALE_OBJECT", "INVALID_COMPARE_DIGEST"]) {
+    const admin = api();
+    const preview = await previewImport(admin, db, shop, exportValueCsv([row(250)]));
+    const original = admin.graphql;
+    admin.graphql = async (query, options) => {
+      if (query.includes("SetVsnValue")) {
+        admin.state.set(row(250).ownerId, {
+          value: "another editor", type: "single_line_text_field",
+          compareDigest: "changed-after-precheck",
+        });
+        return { json: async () => ({ data: { metafieldsSet: {
+          userErrors: [{ message: "Value changed", code }],
+        } } }) };
+      }
+      return original(query, options);
+    };
+    const done = await runImportChunk(admin, db, shop, apply(preview));
+    assert.equal(done.results[0].status, "conflict");
+    assert.equal(done.results[0].code, code);
+    assert.equal(admin.writes, 0);
+    assert.equal(admin.state.get(row(250).ownerId).value, "another editor");
+    await assert.rejects(retryImport(db, shop, {
+      id: done.id, revision: done.revision,
+      confirm: `RETRY:${done.id}:${done.inputHash}`,
+    }), /failed rows/i);
+  }
+});
+test("failed rows can retry while successful rows remain untouched", async () => {
+  const admin = api(),
+    preview = await previewImport(
+      admin,
+      db,
+      shop,
+      exportValueCsv([row(301), row(302)]),
+    );
+  admin.fail = true;
+  const first = await runImportChunk(admin, db, shop, apply(preview));
+  assert.deepEqual(
+    first.results.map((r) => r.status),
+    ["failed", "saved"],
+  );
+  const retry = await retryImport(db, shop, {
+    id: first.id,
+    revision: first.revision,
+    confirm: `RETRY:${first.id}:${first.inputHash}`,
+  });
+  const final = await runImportChunk(admin, db, shop, apply(retry));
+  assert.deepEqual(
+    final.results.map((r) => r.status),
+    ["saved", "saved"],
+  );
+  assert.equal(admin.writes, 2);
+});
+test("a lost ledger persistence after Shopify write reconciles safely on resume", async () => {
+  const admin = api(),
+    preview = await previewImport(admin, db, shop, exportValueCsv([row(401)]));
+  let thrown = false;
+  const failing = {
+    metafieldJob: {
+      ...db.metafieldJob,
+      findFirst: (...args) => db.metafieldJob.findFirst(...args),
+      updateMany: async (args) => {
+        if (!thrown && args.data.resultsJson) {
+          thrown = true;
+          throw new Error("lost connection");
+        }
+        return db.metafieldJob.updateMany(args);
+      },
+    },
+  };
+  await assert.rejects(
+    runImportChunk(admin, failing, shop, apply(preview)),
+    /lost connection/,
+  );
+  const stored = await readJob(db, shop, preview.id);
+  const final = await runImportChunk(admin, db, shop, {
+    id: stored.id,
+    revision: stored.revision,
+    confirm: `APPLY:${stored.id}:${stored.inputHash}`,
+  });
+  assert.equal(final.results[0].status, "unchanged");
+  assert.equal(admin.writes, 1);
+});
+
+test("customer redaction removes only matching legacy jobs for the authenticated shop", async () => {
+  const otherShop = "unrelated.myshopify.com";
+  const rowsJson = JSON.stringify([{
+    ownerType: "CUSTOMER", ownerId: "gid://shopify/Customer/42",
+    value: "legacy preview", valid: false,
+  }]);
+  for (const [id, jobShop, rows] of [
+    ["redact-match", shop, rowsJson],
+    ["redact-other-shop", otherShop, rowsJson],
+    ["redact-unrelated", shop, JSON.stringify([row(999)])],
+  ]) await db.metafieldJob.create({ data: {
+    id, shop: jobShop, rowsJson: rows, inputHash: "legacy",
+    expiresAt: new Date(Date.now() + 60000),
+  } });
+  assert.equal(await redactCustomerJobs(db, shop, {
+    customer: { id: 42 }, orders_to_redact: [],
+  }), 1);
+  assert.equal(await db.metafieldJob.findUnique({ where: { id: "redact-match" } }), null);
+  assert.ok(await db.metafieldJob.findUnique({ where: { id: "redact-other-shop" } }));
+  assert.ok(await db.metafieldJob.findUnique({ where: { id: "redact-unrelated" } }));
+});
+
+test("email-only customer redaction removes matching snapshots without touching other shops", async () => {
+  const match = JSON.stringify([{
+    ownerType: "PRODUCT", ownerId: "gid://shopify/Product/900",
+    value: "Contact NAME@example.com", valid: true,
+  }]);
+  const unrelated = JSON.stringify([{
+    ownerType: "PRODUCT", ownerId: "gid://shopify/Product/901",
+    value: "No personal contact", valid: true,
+  }]);
+  for (const [id, jobShop, rowsJson] of [
+    ["email-match", shop, match],
+    ["email-other-shop", "unrelated.myshopify.com", match],
+    ["email-unrelated", shop, unrelated],
+  ]) await db.metafieldJob.create({ data: {
+    id, shop: jobShop, rowsJson, inputHash: "legacy",
+    expiresAt: new Date(Date.now() + 60000),
+  } });
+  assert.equal(await redactCustomerJobs(db, shop, {
+    customer: { email: "name@example.com" }, orders_to_redact: [],
+  }), 1);
+  assert.equal(await db.metafieldJob.findUnique({ where: { id: "email-match" } }), null);
+  assert.ok(await db.metafieldJob.findUnique({ where: { id: "email-other-shop" } }));
+  assert.ok(await db.metafieldJob.findUnique({ where: { id: "email-unrelated" } }));
+});
+
+test("scheduled retention physically removes expired jobs across shops and preserves live jobs", async () => {
+  const now = new Date();
+  for (const [id, jobShop, expiresAt] of [
+    ["expired-a", shop, new Date(now.getTime() - 1000)],
+    ["expired-b", "unrelated.myshopify.com", now],
+    ["not-expired", shop, new Date(now.getTime() + 60000)],
+  ]) await db.metafieldJob.create({ data: {
+    id, shop: jobShop, rowsJson: "[]", inputHash: "test", expiresAt,
+  } });
+  assert.equal(await purgeExpiredJobs(db, now), 2);
+  assert.equal(await db.metafieldJob.findUnique({ where: { id: "expired-a" } }), null);
+  assert.equal(await db.metafieldJob.findUnique({ where: { id: "expired-b" } }), null);
+  assert.ok(await db.metafieldJob.findUnique({ where: { id: "not-expired" } }));
+});
+
+test("customer redaction also removes matching legacy result snapshots", async () => {
+  await db.metafieldJob.create({ data: {
+    id: "result-snapshot", shop, rowsJson: JSON.stringify([row(987)]),
+    resultsJson: JSON.stringify([{ row: 1, error: "Contact NAME@example.com" }]),
+    inputHash: "legacy", expiresAt: new Date(Date.now() + 60000),
+  } });
+  assert.equal(await redactCustomerJobs(db, shop, {
+    customer: { email: "name@example.com" }, orders_to_redact: [],
+  }), 1);
+  assert.equal(await db.metafieldJob.findUnique({ where: { id: "result-snapshot" } }), null);
+});
+
+test("META-011 verified customer redaction removes malformed same-shop snapshots without blocking valid jobs", async () => {
+  const target = "privacy-redaction-recovery.myshopify.com";
+  const unrelatedShop = "privacy-redaction-unrelated.myshopify.com";
+  const expiry = new Date(Date.now() + 60000);
+  const fixtures = [
+    ["privacy-corrupt-json", target, "{unclosed", "[]"],
+    ["privacy-corrupt-result", target, "[]", "{unclosed"],
+    ["privacy-corrupt-shape", target, "null", "[]"],
+    ["privacy-corrupt-row", target, "[null]", "[]"],
+    ["privacy-customer-match", target, JSON.stringify([
+      { ownerType: "CUSTOMER", ownerId: "gid://shopify/Customer/42" },
+    ]), "[]"],
+    ["privacy-valid-unrelated", target, JSON.stringify([
+      { ownerType: "PRODUCT", ownerId: "gid://shopify/Product/999", value: "No personal data" },
+    ]), "[]"],
+    ["privacy-corrupt-other-shop", unrelatedShop, "{unclosed", "[]"],
+  ];
+  await db.metafieldJob.createMany({
+    data: fixtures.map(([id, jobShop, rowsJson, resultsJson]) => ({
+      id, shop: jobShop, rowsJson, resultsJson,
+      inputHash: "legacy", expiresAt: expiry,
+    })),
+  });
+  await assert.rejects(
+    redactCustomerJobs(db, target, {
+      customer: { id: 42 }, orders_to_redact: { malformed: true },
+    }),
+    /Invalid redaction order IDs/,
+  );
+  assert.equal(await db.metafieldJob.count({ where: { shop: target } }), 6);
+  const removed = await redactCustomerJobs(db, target, {
+    customer: { id: 42 }, orders_to_redact: [],
+  });
+  assert.equal(removed, 5);
+  assert.ok(await db.metafieldJob.findUnique({
+    where: { id: "privacy-valid-unrelated" },
+  }));
+  assert.ok(await db.metafieldJob.findUnique({
+    where: { id: "privacy-corrupt-other-shop" },
+  }));
+  for (const id of fixtures.slice(0, 5).map(([id]) => id))
+    assert.equal(await db.metafieldJob.findUnique({ where: { id } }), null, id);
+});
+
+test("META-011 malformed redaction order scope fails before reading or deleting retained jobs", async () => {
+  let reads = 0;
+  let deletes = 0;
+  const fake = { metafieldJob: {
+    findMany: async () => { reads++; return [{ id: "unreadable", rowsJson: "{" }]; },
+    deleteMany: async () => { deletes++; return { count: 1 }; },
+  } };
+  const invalid = [
+    { orders_to_redact: ["not-an-id"] },
+    { orders_to_redact: ["gid://shopify/Order/44"] },
+    { orders_to_redact: [{ id: 44 }] },
+    { orders_to_redact: [null] },
+    { orders_to_redact: [true] },
+    { orders_to_redact: Array(1001).fill("42") },
+    { orders_to_redact: "42" },
+  ];
+  for (const bad of invalid) {
+    await assert.rejects(
+      redactCustomerJobs(fake, shop, { customer: {}, ...bad }),
+      /Invalid redaction order IDs/,
+    );
+  }
+  assert.equal(reads, 0);
+  assert.equal(deletes, 0);
+});
+
+test("META-011 a validated order-only redaction can remove its matching job and not other shops", async () => {
+  const isolate = "order-only-redaction.myshopify.com";
+  const second = "order-only-other.myshopify.com";
+  await db.metafieldJob.createMany({ data: [
+    {
+      id: "redact-order-17", shop: isolate, inputHash: "scope",
+      rowsJson: JSON.stringify([{ ownerType: "ORDER", ownerId: "gid://shopify/Order/17", valid: true }]),
+      expiresAt: new Date(Date.now()+60000),
+    },
+    {
+      id: "redact-order-other", shop: second, inputHash: "scope",
+      rowsJson: JSON.stringify([{ ownerType: "ORDER", ownerId: "gid://shopify/Order/17", valid: true }]),
+      expiresAt: new Date(Date.now()+60000),
+    },
+  ]});
+  assert.equal(await redactCustomerJobs(db, isolate, {
+    customer: {}, orders_to_redact: [17],
+  }), 1);
+  assert.equal(await db.metafieldJob.findUnique({where:{id:"redact-order-17"}}),null);
+  assert.ok(await db.metafieldJob.findUnique({where:{id:"redact-order-other"}}));
+});
+
+test("large plans parse bigger CSV files while the default stays at 100 rows", () => {
+  const rows = exportValueCsv(Array.from({ length: 101 }, (_, i) => row(i)));
+  assert.throws(() => parseImportCsv(rows), /100/);
+  assert.equal(parseImportCsv(rows, 500).length, 101);
+  assert.throws(
+    () => parseImportCsv(exportValueCsv(Array.from({ length: 501 }, (_, i) => row(i))), 500),
+    /500/,
+  );
+});
+
+test("large previews validate in chunks, keep whole-file duplicates and block apply until ready", async () => {
+  const admin = api(),
+    business = PLAN_BY_ID["business-plan"],
+    count = PREVIEW_CHUNK * 2 + 7,
+    items = Array.from({ length: count }, (_, i) => row(5000 + i));
+  items.push(row(5000)); // duplicate of the first row, beyond the first chunk
+  let job = await previewImport(admin, db, shop, exportValueCsv(items), business);
+  assert.equal(job.status, "validating");
+  assert.equal(job.cursor, PREVIEW_CHUNK);
+  assert.equal(job.rows[PREVIEW_CHUNK].pending, true);
+  await assert.rejects(
+    runImportChunk(admin, db, shop, apply(job), business),
+    /still validating|finishes validating/,
+  );
+  let calls = 1;
+  while (job.status === "validating") {
+    job = await validatePreviewChunk(admin, db, shop, { id: job.id }, business);
+    calls++;
+  }
+  assert.equal(calls, Math.ceil((count + 1) / PREVIEW_CHUNK));
+  assert.equal(job.status, "preview");
+  assert.equal(job.cursor, 0);
+  assert.equal(job.rows.length, count + 1);
+  assert.ok(job.rows.slice(0, count).every((r) => r.valid && !r.pending));
+  assert.equal(job.rows.at(-1).valid, false);
+  assert.match(job.rows.at(-1).error, /Duplicate/);
+  assert.equal(admin.writes, 0);
+  await db.metafieldJob.delete({ where: { id: job.id } });
+});
+
+test("plan import limits still reject oversized files before any Shopify read", async () => {
+  const admin = api();
+  await assert.rejects(
+    previewImport(
+      admin,
+      db,
+      shop,
+      exportValueCsv(Array.from({ length: 21 }, (_, i) => row(9000 + i))),
+      PLAN_BY_ID["growth-plan"],
+    ),
+    /Growth allows 20/,
+  );
+});
+
+test("re-importing the same file updates in place: no second write and no duplicate value", async () => {
+  const admin = api(),
+    csv = exportValueCsv([row(7001, "first"), row(7002, "second")]);
+  const first = await previewImport(admin, db, shop, csv);
+  const done = await runImportChunk(admin, db, shop, apply(first));
+  assert.deepEqual(done.results.map((r) => r.status), ["saved", "saved"]);
+  assert.equal(admin.writes, 2);
+  // Same file again: values already match, so nothing is written.
+  const again = await previewImport(admin, db, shop, csv);
+  const redo = await runImportChunk(admin, db, shop, apply(again));
+  assert.deepEqual(redo.results.map((r) => r.status), ["unchanged", "unchanged"]);
+  assert.equal(admin.writes, 2);
+  // A changed value replaces the existing one for that product and key.
+  const changed = await previewImport(admin, db, shop, exportValueCsv([row(7001, "updated")]));
+  assert.equal(changed.rows[0].before, "first");
+  await runImportChunk(admin, db, shop, apply(changed));
+  assert.equal(admin.state.get("gid://shopify/Product/7001").value, "updated");
+  assert.equal(admin.writes, 3);
+  for (const job of [first, again, changed])
+    await db.metafieldJob.delete({ where: { id: job.id } });
+});

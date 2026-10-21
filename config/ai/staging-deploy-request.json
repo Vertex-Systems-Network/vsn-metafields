@@ -1,0 +1,11 @@
+{
+  "schema_version": 1,
+  "environment": "cloudflare-staging",
+  "confirmation": "DEPLOY_DEVELOPMENT_TO_STAGING",
+  "scope": "META-007-META-011-acceptance",
+  "production_allowed": false,
+  "release_request": "retry-5",
+  "rationale": "Run isolated staging acceptance for current development after the accepted Specifications mobile evidence update. Production remains held.",
+  "workflow": "cloudflare-staging-deploy.yml",
+  "note": "This file is a staging-only, path-filtered trigger. Editing application code or docs without changing this marker does not trigger another automatic staging deployment."
+}

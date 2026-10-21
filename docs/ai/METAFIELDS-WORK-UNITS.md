@@ -1,6 +1,8 @@
-# Metafields feature work units — planning only
+# Metafields feature work units
 
-Execution stage for every work unit: local/development branch and local verification, then manual development-to-staging dispatch and staging verification, then reviewed development-to-main promotion and guarded live release only where applicable. An unverified local setup is never accepted as staging evidence. See `docs/development-release-flow.md`.\n\nThis queue is a feature proposal; it does not claim a Supervisor lease, Worker claim, agent identity, implementation, test pass or production readiness. It does not replace PHASE-01's rollback certification.
+Execution stage for every work unit: local/development branch and local verification, then manual development-to-staging dispatch and staging verification, then reviewed development-to-main promotion and guarded live release only where applicable. An unverified local setup is never accepted as staging evidence. See `docs/development-release-flow.md`.
+
+This queue records work and acceptance contracts. Entries alone do not prove implementation, tests or production readiness; use the linked actual evidence. No Supervisor lease, Worker claim or persistent agent runtime is claimed. It does not replace PHASE-01's rollback certification.
 
 | ID | Module | Work unit | Dependencies | Acceptance evidence |
 | --- | --- | --- | --- | --- |
@@ -18,3 +20,54 @@ Execution stage for every work unit: local/development branch and local verifica
 | META-012 | MOD-META-OPERATIONS | Progressive production rollout | META-011, independent rollback certification | Unchanged billing/subscriptions, health, stop/rollback evidence |
 
 At work start, map each ID into the canonical coordination/work queue using authenticated project runtime and preserve module/option/requirement links. Do not mark ready/complete from this table alone.
+
+## Batch 1, 2, 4 implementation
+
+Capability, definition lifecycle and Single Field/Specifications code is implemented on a development-derived feature branch. See `docs/ai/METAFIELDS-BATCH-124-REPORT.md`; META-001/002/003 representative staging acceptance is complete; META-005/006 remain `verification_required` until actual theme acceptance exists. The user authorized self-review for this batch; enforced repository/environment gates remain in effect.
+
+## Batch table items 3, 5, 6
+
+The latest conversation table maps 3 to META-004, 5 to META-007/008/009, and 6 to META-010. These are implemented together on a development-derived branch. See `docs/ai/METAFIELDS-BATCH-356-REPORT.md` for exact bounds, failure evidence and pending browser acceptance. This batch does not claim production release or all-type/all-owner mutation verification.
+
+
+## Current completion boundary
+
+| Work | Verified | Still required |
+| --- | --- | --- |
+| META-004 typed values | Complete: representative installed Staging Product, ProductVariant and Collection editor validation/save/reload/cleanup plus product scalar/list/reference/structured and stale conflict; 45 editable codec variants tested locally. See docs/evidence/metafields-value-owner-acceptance-2026-10-17.json. | No META-004 acceptance work remains; broader browser type permutations are in META-011 release preflight. |
+| META-007 metaobjects | 6/9 acceptance checks (67%). Exact-development-SHA staging deployment 39249786643 at `2c8402bb6d7324baa08650ca886a478b43aab575` passed exact-SHA CI, isolated migrations, Shopify session/subscription reads, metaobject lifecycle, and the disposable Neon/Shopify contention probe with cleanup. The probe explicitly does not establish authenticated Cloudflare cross-worker browser E2E; see docs/evidence/metafields-staging-acceptance-2026-10-19.json. A controlled authenticated two-tab stale save was rejected and the private Draft fixture was restored after full-page reload; see docs/evidence/metafields-meta007-authenticated-stale-save-2026-10-19.json. | Overlapping authenticated save/delete across separately observed Workers and raw request capture; provider-verified app Pro/public transition. |
+| META-008 bulk values | Durable SQLite regression coverage and representative Neon preview/apply, mixed outcomes, isolation/resume; staging write/restore readback passed. | Authenticated CSV file chooser and downloaded-file readback remain in META-011. |
+| META-006 Specifications | 3/6 checks (50%); Horizon and Tinker unpublished drafts both render populated Specifications and Single Field blocks in authenticated staging previews. A second Tinker Specifications instance also saved, survived reload, rendered the same populated value, and was removed with the original draft baseline restored. A read-only Tinker mobile preview at 375 CSS px showed both populated values wrapping without visible horizontal clipping. This follow-up also showed the empty/private fallback copy contained within the default Gift Card product column in Tinker mobile and desktop editor previews. See `docs/evidence/metafields-two-theme-populated-render-2026-10-19.json`, `docs/evidence/metafields-specifications-multiinstance-roundtrip-2026-10-19.json`, `docs/evidence/metafields-specifications-mobile-375px-2026-10-19.json`, and `docs/evidence/metafields-specifications-fallback-preview-2026-10-19.json`. | Full 45-setting matrix and two-theme ordering/formatting persistence; responsive acceptance at 320px, tablet, desktop, and 200–400% zoom; keyboard and screen-reader acceptance. The fallback preview is not populated-field evidence and did not yield numeric overflow measurements. |
+| META-009 specialized blocks | 2/6 checks (33%); five block source/build contracts and two-theme draft configuration readback. Staging run 39249786643 read back an ACTIVE test `starter-plan` subscription; the authenticated staging Metaobjects page says Pro unlocks public access and saving Active public entries. Existing Size guide QA fixture is Draft. See `docs/evidence/metafields-meta009-starter-public-gating-2026-10-19.json` and `docs/evidence/metafields-staging-acceptance-2026-10-19.json`. | Provider-authorized Pro/public capability for populated Media/Reference Cards/FAQ render; variant-owned refresh and responsive accessibility/performance. No subscription change authorized. |
+| META-010 operations | 2/6 checks (33%); staging navigation/diagnostics and granted-scope reads. | Installed Development merchant onboarding, real tier changes, denied-scope recovery and remaining accessibility checks. |
+| META-011 assurance | 4/8 checks (50%); local release checks and exact-SHA staging service/lifecycle/race acceptance passed at run 39249786643. Authenticated staging CSV content preview parsed one valid row and left Apply disabled with no Shopify write. A latest retry confirmed the file input is enabled but Playwright received neither a filechooser nor template download event; no file was uploaded and no write was applied. See `docs/evidence/metafields-staging-acceptance-2026-10-19.json` and `docs/evidence/metafields-meta011-csv-preview-2026-10-19.json`. | Full installed E2E, browser-supported CSV file chooser/import and export download events, accessibility/performance, signed privacy delivery/fulfillment, backup/recovery and independent assurance. |
+| META-012 production | Not started; HELD pending explicit Live confirmation. | META-011, independent rollback/release gates and explicit Live confirmation. |
+
+The detailed chronological truth report is `docs/ai/METAFIELDS-BATCH-356-REPORT.md`. `verification_required` means implementation exists but its full acceptance evidence is incomplete. User authorization to self-review does not bypass GitHub required checks or protected production release.
+
+The remaining merchant/theme batch uses `docs/ai/METAFIELDS-MERCHANT-THEME-ACCEPTANCE.md`. It records the shipped-JavaScript race/recovery and safe-link findings, fixes, test boundaries and actual browser tasks. Representative installed-browser evidence closes META-004; the other browser work units remain pending.
+
+## Release prerequisite: open pull requests and issues (2026-10-21)
+
+Before the `development → main` release, every open PR and issue below must be merged, closed or explicitly carried forward with a reason. Dependency PRs target `main`, which the release flow does not allow; safe updates are re-applied on `development` and verified there, then the Dependabot PR is closed. Nothing here changes billing or existing subscriptions.
+
+| Item | Target | Planned outcome | Reason / check before acting |
+| --- | --- | --- | --- |
+| PR #460 public FAQ staging probe | development | Merge | Green CI and staging probe reports public FAQ readback with cleanup. |
+| PR #453 continuation release-record CI | development | Review, then merge or close | Rebase on current development; merge only if the validator still matches current records. |
+| PR #447 prettier 3.9.10 | main | Re-apply on development, close | Minor; run lint/format. |
+| PR #446, #445 typescript-eslint 8.71.2 | main | Re-apply on development, close | Minor; lint + typecheck. |
+| PR #279 actions/setup-node 7.1.0 | main | Re-apply on development, close | Minor; workflow integrity validators. |
+| PR #278 graphql-config 5.1.8 | main | Close as not applicable | `development` no longer lists graphql-config as a direct dependency. |
+| PR #274 Shopify group | main | Re-apply on development, close | Verify auth, billing and session tests plus staging acceptance. |
+| PR #273 vite 6.4.4 | main | Re-apply on development, close | Patch; build. |
+| PR #201 pg 8.23.1 | main | Close for now | `pg` is pinned to 8.23.0 by the Worker-compatibility contract (`validate_staging_contract.py`, app contracts); bump only with that contract and a staging Neon run. |
+| PR #444 @types/node 26 | main | Close | App runs on Node 22 (`engines`); types must stay on 22.x. |
+| PR #277 eslint 10 | main | Close for now | Major; current config is eslint 8 (`.eslintrc.cjs`). Separate flat-config migration later. |
+| PR #198 @prisma/adapter-pg 7 | main | Close for now | Major; must move together with `prisma`/`@prisma/client` 6.19.3. Separate Prisma 7 migration later. |
+| PR #148 draft owner foundation | development | Close as superseded | Product, variant and collection owners shipped through META-003/META-004. Confirm no unique diff first. |
+| PR #124 Supabase source canonicalization | main | Close as obsolete | Production moved to Cloudflare + Neon; Supabase cleanup is a separate recorded decision. |
+| Issue #4 preserve subscriptions in Cloudflare migration | — | Close as completed | Production cutover, entitlement hotfix and rollback-window certification are recorded complete (`config/ai/project-state.json`). |
+| Issue #68 GitHub-managed pull refs follow-up | — | Keep open | Unresolved decision outside the app release; carried forward explicitly. |
+
+Status 2026-10-21: every row above was actioned as planned. #460 merged; #453's App Validation documentation triggers and contract test were ported into the release-record PR and #453 closed; dependency PRs closed after re-application in #461 or with the recorded reason; #148, #124 and issue #4 closed; issue #68 remains open by design.

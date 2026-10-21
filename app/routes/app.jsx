@@ -4,6 +4,12 @@ import { AppProvider } from "@shopify/shopify-app-react-router/react";
 import { NavMenu } from "@shopify/app-bridge-react";
 import { authenticate } from "../shopify.server";
 import { createPrismaClient } from "../db.server";
+import { Workspace } from "../components/Workspace";
+import { APP_NAME } from "../product-config";
+import { requestAppName } from "../product-identity.server";
+import "../styles/workspace.css";
+
+export const meta = ({ data }) => [{ title: data?.appName || APP_NAME }];
 
 function decodeJwtPayload(token) {
   if (!token) return null;
@@ -48,15 +54,29 @@ async function getSessionDiagnostic(shop) {
   }
 }
 
-export const loader = async ({ request }) => {
+export const loader = async ({ request, context }) => {
   // eslint-disable-next-line no-undef
   const env = process.env;
+  const runtimeEnv = context?.cloudflare?.env ?? env;
   const url = new URL(request.url);
   const shop = url.searchParams.get("shop") || "unknown";
 
   try {
     await authenticate.admin(request);
   } catch (error) {
+    // Embedded client-side transitions renew Shopify auth with a redirect.
+    // Keep this expected control flow out of application error diagnostics.
+    if (error instanceof Response && error.status >= 300 && error.status < 400) {
+      console.info(
+        "[vsn-auth-redirect]",
+        JSON.stringify({
+          route: url.pathname,
+          status: error.status,
+          idTokenPresent: Boolean(url.searchParams.get("id_token")),
+        }),
+      );
+      throw error;
+    }
     const idTokenPayload = decodeJwtPayload(url.searchParams.get("id_token"));
     const sessionDiagnostic = await getSessionDiagnostic(shop);
     const audience = idTokenPayload?.aud;
@@ -76,8 +96,7 @@ export const loader = async ({ request }) => {
       idTokenPresent: Boolean(url.searchParams.get("id_token")),
       idTokenDecoded: Boolean(idTokenPayload),
       idTokenAudienceMatchesApiKey: audienceMatchesApiKey,
-      idTokenDestinationMatchesShop:
-        idTokenPayload?.dest === `https://${shop}`,
+      idTokenDestinationMatchesShop: idTokenPayload?.dest === `https://${shop}`,
       errorKind:
         error instanceof Response
           ? "Response"
@@ -85,32 +104,33 @@ export const loader = async ({ request }) => {
             ? "Error"
             : typeof error,
       responseStatus: error instanceof Response ? error.status : undefined,
-      responseStatusText:
-        error instanceof Response ? error.statusText : undefined,
-      errorName: error instanceof Error ? error.name : undefined,
-      errorMessage: error instanceof Error ? error.message : undefined,
       ...sessionDiagnostic,
     };
 
-    console.error(
-      `[vsn-staging-diagnostic] ${JSON.stringify(diagnostic)}`,
-    );
+    console.error(`[vsn-staging-diagnostic] ${JSON.stringify(diagnostic)}`);
     throw error;
   }
 
-  return { apiKey: env.SHOPIFY_API_KEY || "" };
+  return {
+    apiKey: env.SHOPIFY_API_KEY || "",
+    appName: requestAppName(context),
+    environment: runtimeEnv.APP_ENV || runtimeEnv.NODE_ENV || "development",
+  };
 };
 
 export default function App() {
-  const { apiKey } = useLoaderData();
+  const { apiKey, appName, environment } = useLoaderData();
 
   return (
     <AppProvider embedded apiKey={apiKey}>
       <NavMenu>
-        <Link to="/app" rel="home">Options</Link>
-        <Link to="/app/packages">Packages</Link>
+        <Link to="/app" rel="home">
+          Fields & values
+        </Link>
       </NavMenu>
-      <Outlet />
+      <Workspace appName={appName} environment={environment}>
+        <Outlet />
+      </Workspace>
     </AppProvider>
   );
 }

@@ -28,3 +28,41 @@ model Session {
   refreshToken        String?
   refreshTokenExpires DateTime?
 }
+
+// Bounded, shop-isolated import ledger. Valid rows hold merchant-provided values;
+// invalid rows retain only row numbers and errors. Expired jobs clear on preview;
+// shop and customer redaction erase their corresponding jobs.
+model MetafieldJob {
+  id          String   @id
+  shop        String
+  status      String   @default("preview")
+  inputHash   String
+  rowsJson    String
+  resultsJson String   @default("[]")
+  cursor      Int      @default(0)
+  revision    Int      @default(0)
+  lockToken   String?
+  lockUntil   DateTime?
+  expiresAt   DateTime
+  createdAt   DateTime @default(now())
+  updatedAt   DateTime @updatedAt
+
+  @@index([shop, createdAt])
+  @@index([expiresAt])
+}
+
+model PrivacyRequest {
+  id            String    @id
+  shop          String
+  customerId    String?
+  customerEmail String?
+  customerPhone String?
+  ordersJson    String    @default("[]")
+  status        String    @default("pending")
+  createdAt     DateTime  @default(now())
+  completedAt   DateTime?
+  updatedAt     DateTime  @updatedAt
+
+  @@index([shop, createdAt])
+  @@index([status, completedAt])
+}

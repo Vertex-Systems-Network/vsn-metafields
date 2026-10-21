@@ -1,0 +1,53 @@
+{
+  "schema_version": 1,
+  "recorded_at": "2026-10-19T12:12:56Z",
+  "environment": "isolated-staging",
+  "source_sha": "2c8402bb6d7324baa08650ca886a478b43aab575",
+  "cloudflare_staging_deploy_run": 39249786643,
+  "cloudflare_staging_deploy_url": "https://github.com/Vertex-Systems-Network/vsn-metafields/actions/runs/39249786643",
+  "cloudflare_staging_deploy_event": "push",
+  "cloudflare_staging_deploy_conclusion": "success",
+  "exact_sha_ci": {
+    "App Validation": "success",
+    "AI Native Quality Gates": "success"
+  },
+  "checks": {
+    "source_sha_gate": "pass",
+    "staging_only_release_marker": "pass",
+    "staging_identity_and_neon_endpoint": "pass",
+    "neon_migrations": "pass",
+    "shopify_offline_token_preflight": "pass",
+    "worker_build_and_deploy": "pass",
+    "runtime_health_and_source_sha": "pass",
+    "shopify_session_and_subscription_reads": "pass",
+    "metafield_batch_lifecycle_and_cleanup": "pass",
+    "meta007_neon_shopify_contention_probe": "pass",
+    "meta007_disposable_qa_cleanup": "pass"
+  },
+  "meta007_probe": {
+    "result": "PASS",
+    "checks": [
+      "staging_shop_and_app_identity",
+      "dedicated_neon_endpoint",
+      "separate_postgres_transaction_lock_contenders",
+      "first_write_persisted",
+      "stale_second_writer_rejected",
+      "overlapping_stale_delete_rejected",
+      "stale_delete_rejected",
+      "omitted_sibling_preserved",
+      "optional_clear_readback",
+      "disposable_QA_cleanup_by_nonce_handle"
+    ],
+    "cleanup_failures": []
+  },
+  "observed_app_billing_metadata": {
+    "name": "starter-plan",
+    "status": "ACTIVE",
+    "test": true,
+    "trial_days": 0,
+    "recurring_amount": "19.0",
+    "currency": "USD",
+    "interval": "EVERY_30_DAYS"
+  },
+  "qualification": "This records exact-development-SHA staging service acceptance only. The META-007 probe uses separate Neon transactions with direct Shopify staging APIs; it does not demonstrate authenticated Cloudflare cross-instance browser E2E or raw browser payload capture. Provider-verified Pro/public transitions, theme rendering, responsive accessibility and full merchant E2E remain pending. No production, subscription, or billing mutation was performed."
+}

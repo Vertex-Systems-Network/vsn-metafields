@@ -1,0 +1,38 @@
+{
+  "schema_version": 1,
+  "date": "2026-10-19",
+  "work_unit": "META-006",
+  "environment": "Shopify staging",
+  "shop": "staging-oath3rth.myshopify.com",
+  "app": "VSN | Metafields (Staging)",
+  "theme": {
+    "name": "Tinker Info Draft",
+    "id": "194546532724",
+    "state": "unpublished draft"
+  },
+  "block": "Specifications",
+  "setting_roundtrip": {
+    "name": "Hide empty rows",
+    "baseline": true,
+    "temporary_value": false,
+    "save_confirmation": "Changes saved.",
+    "browser_reload_readback": false,
+    "restored_value": true,
+    "restore_save_confirmation": "After save completed, browser reload showed Hide empty rows true and Save disabled.",
+    "restore_browser_reload_readback": true
+  },
+  "safety": {
+    "published_theme_changed": false,
+    "live_touched": false,
+    "billing_or_subscription_changed": false,
+    "production_data_changed": false,
+    "setting_restored_to_baseline": true
+  },
+  "result": "One reversible Specifications setting persisted across browser reload, and its restored original value also persisted across reload.",
+  "acceptance_effect": "No progress check is marked verified from this single-setting probe; META-006 remains 3/6 (50%).",
+  "limitations": [
+    "Only the Hide empty rows toggle was changed and restored.",
+    "No ordering/formatting combinations, multiple-instance interaction, 320px/zoom/reflow, keyboard, screen-reader or WCAG checks were part of this probe.",
+    "Observed through authenticated Shopify staging theme editor; no network payload capture was available."
+  ]
+}

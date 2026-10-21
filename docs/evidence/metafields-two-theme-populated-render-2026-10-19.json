@@ -1,0 +1,67 @@
+{
+  "schema_version": 1,
+  "date": "2026-10-19",
+  "work_units": [
+    "META-006"
+  ],
+  "environment": "Shopify staging",
+  "shop": "staging-oath3rth.myshopify.com",
+  "app": "VSN | Metafields (Staging)",
+  "runtime": {
+    "worker": "vsn-metafields-staging",
+    "health_endpoint": "https://vsn-metafields-staging.vertexsystemsnetwork.workers.dev/healthz",
+    "source_sha": "5fd8efcc000a1921f4abe97dbbe30b9e5e754fe2",
+    "development_head": "b2bd6ede2aac5e7cafabfb47267d73f838c7bc01",
+    "runtime_sha_is_development_ancestor": true,
+    "application_source_and_worker_configuration_changed_after_runtime_sha": false,
+    "note": "The commits after the runtime SHA update repository documentation, AI state and acceptance validators; they do not change the app source or Worker configuration."
+  },
+  "theme_safety": {
+    "published_theme_changed": false,
+    "theme_settings_saved": false,
+    "live_touched": false,
+    "billing_or_subscription_changed": false,
+    "production_data_changed": false
+  },
+  "fixture": {
+    "product": "The Complete Snowboard",
+    "namespace": "vsn_theme_smoke_20261009",
+    "key": "material",
+    "value": "Staging theme smoke: stainless steel, 500 g",
+    "storefront_access": "public read; pre-existing staging QA definition/value"
+  },
+  "themes": [
+    {
+      "name": "Tinker",
+      "id": "194546532724",
+      "state": "unpublished draft",
+      "result": "pass",
+      "observed": [
+        "Selected The Complete Snowboard in the draft editor's Default product preview.",
+        "Specifications rendered Material and the exact existing synthetic value.",
+        "Single Field rendered Details and the exact existing synthetic value.",
+        "The theme editor mobile-preview mode displayed both blocks with wrapped value text and no visible horizontal clipping."
+      ],
+      "variant_probe": "Selected Dawn after Ice. The product-scoped metafield remained unchanged, as expected; this does not verify variant-owned metafield refresh behavior."
+    },
+    {
+      "name": "Horizon",
+      "id": "194100724084",
+      "state": "unpublished draft",
+      "result": "pass",
+      "observed": [
+        "Selected The Complete Snowboard in the draft editor's Default product preview.",
+        "Specifications rendered Material and the exact existing synthetic value.",
+        "Single Field rendered Details and the exact existing synthetic value.",
+        "The theme editor mobile-preview mode displayed both blocks with wrapped value text and no visible horizontal clipping."
+      ]
+    }
+  ],
+  "verified_acceptance_check": "META-006 two_theme_populated: both unpublished staging themes rendered populated Specifications and Single Field blocks for the existing synthetic product metafield.",
+  "limitations": [
+    "This closes only the two-theme populated-render check for META-006; it does not certify all 45 settings, full layout/order combinations, 320px/200-400% zoom, keyboard, screen-reader, or WCAG acceptance.",
+    "This does not verify META-009 specialized Media, Reference Cards or FAQ block rendering, nor variant-owned metafield refresh.",
+    "No screenshot artifact was retained; visual observation was made in the authenticated Shopify theme editor during this session.",
+    "The staging run certifies the app source SHA shown by /healthz, which is an ancestor of current development."
+  ]
+}

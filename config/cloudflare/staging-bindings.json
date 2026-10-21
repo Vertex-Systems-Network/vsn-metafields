@@ -3,7 +3,7 @@
   "issue": 4,
   "environment": "cloudflare-staging",
   "worker_name": "vsn-metafields-staging",
-  "deploy_mode": "manual_development_to_staging",
+  "deploy_mode": "explicit_marker_or_manual_development_to_staging",
   "production_routes_allowed": false,
   "required_secrets": [
     {
@@ -55,7 +55,9 @@
     "environment": "cloudflare-staging",
     "production_routes_allowed": false,
     "manual_dispatch_fallback": true,
-    "automatic": false
+    "automatic": true,
+    "trigger_path": "config/ai/staging-deploy-request.json",
+    "requires_exact_sha_green_ci": true
   },
   "session_resolution": {
     "mode": "database_distinct_shop",

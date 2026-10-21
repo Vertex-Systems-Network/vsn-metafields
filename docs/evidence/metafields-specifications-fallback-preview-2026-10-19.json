@@ -1,0 +1,31 @@
+{
+  "schema_version": 1,
+  "observed_at": "2026-10-19T00:00:00Z",
+  "work_units": [
+    "META-006",
+    "META-011"
+  ],
+  "environment": "authenticated Shopify staging theme editor preview",
+  "shop": "staging-oath3rth.myshopify.com",
+  "theme": {
+    "name": "Tinker",
+    "id": "194546532724",
+    "state": "unpublished draft"
+  },
+  "preview": {
+    "template": "Default product",
+    "product": "Gift Card",
+    "metafield_state": "Specifications block rendered configured empty/private fallback copy",
+    "mobile_mode": "Shopify editor mobile preview enabled; fallback text wrapped within the product column with no visible horizontal spill",
+    "desktop_mode": "Shopify editor desktop preview; fallback text remained within the product information column with no visible horizontal spill",
+    "theme_save_button": "disabled"
+  },
+  "limitations": [
+    "The preview fixture was not populated typed metafield data, so this does not verify populated META-009 renderers or META-006 value formatting.",
+    "Shopify's nested editor preview frame exposed an accessibility tree and screenshots, but its DOM frame locator timed out; no numeric scroll-width measurement was obtained.",
+    "This did not test 320px, tablet, 200%/400% zoom, keyboard, screen reader, contrast, or performance.",
+    "Direct storefront navigation redirected to the staging password page; no store password was entered.",
+    "The editor was used read-only. No draft setting was changed or saved, no theme was published, and no Shopify data or billing state was changed."
+  ],
+  "acceptance_effect": "Partial empty/private fallback visual evidence only. META-006 remains 3/6 and META-011 remains 4/8; no formal acceptance check is newly marked verified."
+}

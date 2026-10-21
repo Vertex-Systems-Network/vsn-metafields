@@ -1,0 +1,214 @@
+import test from "node:test";
+import assert from "node:assert/strict";
+import { featureDiagnostics } from "../app/diagnostics.server.js";
+import { requestReferencePermission } from "../app/permission-client.js";
+test("diagnostics separate granted permissions from paid entitlement and optional scope gaps", async () => {
+  const admin = {
+    graphql: async () => ({
+      json: async () => ({
+        data: {
+          currentAppInstallation: {
+            accessScopes: [
+              { handle: "write_products" },
+              { handle: "write_metaobjects" },
+              { handle: "write_metaobject_definitions" },
+            ],
+          },
+          shop: { primaryDomain: { url: "https://example.com" } },
+        },
+      }),
+    }),
+  };
+  const result = await featureDiagnostics(admin, false, {
+    database: "reachable",
+    environment: "staging",
+  });
+  assert.deepEqual(result.features.values.missing, []);
+  assert.deepEqual(result.features.metaobjects.missing, []);
+  assert.equal(result.features.metaobjects.ready, false);
+  assert.deepEqual(result.features.fileReferences.missing, ["read_files"]);
+  assert.equal(result.steps.find((s) => s.id === "theme").done, false);
+  assert.doesNotMatch(
+    JSON.stringify(result),
+    /accessToken|DATABASE_URL|secret/i,
+  );
+});
+
+test("optional reference requests ask only for the selected configured read scope", async () => {
+  const requested = [];
+  const granted = ["write_products"];
+  const shopify = {
+    scopes: {
+      query: async () => ({
+        granted: [...granted],
+        optional: ["read_content", "read_files"],
+      }),
+      request: async (scopes) => {
+        requested.push(scopes);
+        granted.push(...scopes);
+        return { result: "granted-all" };
+      },
+    },
+  };
+  assert.equal(
+    await requestReferencePermission(shopify, "pageReferences"),
+    "granted",
+  );
+  assert.equal(
+    await requestReferencePermission(shopify, "fileReferences"),
+    "granted",
+  );
+  assert.deepEqual(requested, [["read_content"], ["read_files"]]);
+});
+test("declined, unconfigured, unsupported and already-granted scopes never become false readiness", async () => {
+  let calls = 0;
+  const shopify = {
+    scopes: {
+      query: async () => ({
+        granted: ["read_content"],
+        optional: ["read_files"],
+      }),
+      request: async () => {
+        calls++;
+        return { result: "declined-all" };
+      },
+    },
+  };
+  assert.equal(
+    await requestReferencePermission(shopify, "pageReferences"),
+    "already-granted",
+  );
+  assert.equal(calls, 0);
+  assert.equal(
+    await requestReferencePermission(shopify, "fileReferences"),
+    "declined",
+  );
+  assert.equal(calls, 1);
+  await assert.rejects(
+    requestReferencePermission(shopify, "customers"),
+    /supported reference/,
+  );
+  await assert.rejects(
+    requestReferencePermission({}, "fileReferences"),
+    /inside Shopify Admin/,
+  );
+  shopify.scopes.query = async () => ({ granted: [], optional: [] });
+  await assert.rejects(
+    requestReferencePermission(shopify, "fileReferences"),
+    /not available/,
+  );
+  assert.equal(calls, 1);
+});
+test("verified granted page and file scopes make their pickers ready under an ACTIVE plan", async () => {
+  const admin = {
+    graphql: async () =>
+      Response.json({
+        data: {
+          currentAppInstallation: {
+            accessScopes: [
+              { handle: "read_content" },
+              { handle: "read_files" },
+            ],
+          },
+          shop: {},
+        },
+      }),
+  };
+  const result = await featureDiagnostics(admin, true);
+  assert.equal(result.features.pageReferences.ready, true);
+  assert.equal(result.features.fileReferences.ready, true);
+});
+
+test("META-010 successful scope modal never claims permission until provider readback confirms", async () => {
+  let reads = 0;
+  let prompts = 0;
+  const shopify = {
+    scopes: {
+      query: async () => {
+        reads++;
+        return {
+          granted: reads >= 3 ? ["read_files"] : [],
+          optional: ["read_files"],
+        };
+      },
+      request: async (scopes) => {
+        assert.deepEqual(scopes, ["read_files"]);
+        prompts++;
+        return { result: "granted-all" };
+      },
+    },
+  };
+  assert.equal(await requestReferencePermission(shopify, "fileReferences"), "granted");
+  assert.equal(prompts, 1);
+  assert.equal(reads, 3);
+});
+
+test("META-010 modal granted-all without installed scope readback fails closed", async () => {
+  let requests = 0;
+  let reads = 0;
+  const shopify = {
+    scopes: {
+      query: async () => {
+        reads++;
+        return { granted: [], optional: ["read_files"] };
+      },
+      request: async () => {
+        requests++;
+        return { result: "granted-all" };
+      },
+    },
+  };
+  await assert.rejects(
+    requestReferencePermission(shopify, "fileReferences"),
+    /permission is not active yet/,
+  );
+  assert.equal(requests, 1, "Never prompt for scope twice");
+  assert.equal(reads, 4, "One preflight + three verification reads");
+});
+
+test("META-010 permission request unconfirmed response never becomes granted", async () => {
+  const shopify = {
+    scopes: {
+      query: async () => ({ granted: [], optional: ["read_content"] }),
+      request: async () => ({}),
+    },
+  };
+  await assert.rejects(
+    requestReferencePermission(shopify, "pageReferences"),
+    /did not confirm permission/,
+  );
+});
+
+test("META-010 unavailable or malformed Shopify installation scopes never appear as missing permissions", async () => {
+  for (const scopes of [undefined, null, {}, [null], [{ handle: null }], [{ handle: 8 }], [{ handle: "" }]]) {
+    const admin = {
+      graphql: async () => Response.json({
+        data: {
+          currentAppInstallation: scopes === undefined
+            ? null : { accessScopes: scopes },
+          shop: {},
+        },
+      }),
+    };
+    await assert.rejects(
+      featureDiagnostics(admin, true),
+      /did not confirm the installed app permissions/,
+    );
+  }
+});
+
+test("META-010 confirmed empty Shopify scope list differs from unreadable installation", async () => {
+  const admin = {
+    graphql: async () => Response.json({
+      data: {
+        currentAppInstallation: { accessScopes: [] },
+        shop: { primaryDomain: { url: "https://example.test" } },
+      },
+    }),
+  };
+  const result = await featureDiagnostics(admin, true);
+  assert.deepEqual(result.grantedScopes, []);
+  assert.deepEqual(result.features.fileReferences.missing, ["read_files"]);
+  assert.equal(result.features.fileReferences.ready, false);
+  assert.equal(result.storefrontUrl, "https://example.test");
+});

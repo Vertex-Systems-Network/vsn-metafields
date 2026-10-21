@@ -22,4 +22,8 @@ const localTunnelHost = [
 
 export default {
   allowedActionOrigins: localTunnelHost ? [localTunnelHost] : [],
+  future: {
+    v8_splitRouteModules: true,
+    v8_viteEnvironmentApi: true,
+  },
 };

@@ -2,6 +2,8 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import fs from "node:fs";
 import path from "node:path";
+import process from "node:process";
+import { normalizeExpectedStagingShop, resolveStagingShop } from "../scripts/cloudflare/staging-shop-selection.mjs";
 
 const root = process.cwd();
 const read = (relativePath) =>
@@ -10,7 +12,6 @@ const exists = (relativePath) => fs.existsSync(path.join(root, relativePath));
 
 test("Shopify auth, session storage, and API versions stay aligned", () => {
   const shopify = read("app/shopify.server.js");
-  const codegen = read(".graphqlrc.js");
   const toml = read("shopify.app.toml");
 
   assert.match(shopify, /authPathPrefix:\s*"\/auth"/);
@@ -22,7 +23,6 @@ test("Shopify auth, session storage, and API versions stay aligned", () => {
   assert.match(shopify, /useOnlineTokens:\s*true/);
   assert.match(shopify, /apiVersion:\s*ApiVersion\.July26/);
   assert.match(shopify, /export const authenticate = shopify\.authenticate/);
-  assert.match(codegen, /apiVersion:\s*ApiVersion\.July26/);
   assert.match(toml, /api_version\s*=\s*"2026-07"/);
 });
 
@@ -59,6 +59,18 @@ test("App Validation tracks React Router runtime config changes", () => {
   assert.equal(matches.length, 2);
 });
 
+test("App Validation runs for metafields acceptance records on PR and development push", () => {
+  const workflow = read(".github/workflows/app-validation.yml");
+
+  for (const pattern of [
+    '      - "docs/ai/METAFIELDS-WORK-UNITS.md"',
+    '      - "docs/ai/WORK-UNITS-CONTINUATION-*.md"',
+  ]) {
+    const matches = workflow.split(pattern).length - 1;
+    assert.equal(matches, 2, `${pattern} must trigger both PR and push validation`);
+  }
+});
+
 test("local React Router actions allow only the current Shopify tunnel origin", () => {
   const config = read("react-router.config.js");
 
@@ -71,20 +83,33 @@ test("local React Router actions allow only the current Shopify tunnel origin", 
   assert.doesNotMatch(config, /up\.railway\.app/);
 });
 
-test("embedded app navigation follows Shopify React Router NavMenu pattern", () => {
+test("Shopify admin sets only the hidden home route; page navigation lives in the workspace", () => {
   const app = read("app/routes/app.jsx");
   const index = read("app/routes/app._index.jsx");
 
   assert.match(app, /import \{ Link, Outlet, useLoaderData, useRouteError \} from "react-router"/);
   assert.match(app, /import \{ NavMenu \} from "@shopify\/app-bridge-react"/);
   assert.match(app, /<NavMenu>/);
-  assert.match(app, /<Link to="\/app" rel="home">Options<\/Link>/);
-  assert.match(app, /<Link to="\/app\/packages">Packages<\/Link>/);
+  assert.match(app, /<Link to="\/app" rel="home">\s*Fields & values\s*<\/Link>/);
+  const menu = app.match(/<NavMenu>([\s\S]*?)<\/NavMenu>/)?.[1];
+  assert.equal((menu.match(/<Link\b/g) || []).length, 1);
+  assert.doesNotMatch(menu, /\/app\/(packages|metaobjects|import|guide)/);
 
   assert.match(index, /import \{ Link, useFetcher, useLocation \} from "react-router"/);
   assert.match(index, /pathname:\s*"\/app\/packages"/);
   assert.match(index, /search:\s*location\.search/);
   assert.doesNotMatch(index, /target="_top"/);
+});
+
+test("import and metaobject tables declare a primary Polaris header", () => {
+  for (const route of ["app/routes/app.import.jsx", "app/routes/app.metaobjects.jsx"]) {
+    const source = read(route);
+    assert.match(
+      source,
+      /<s-table-header-row>\s*<s-table-header listSlot="primary">/,
+      `${route} must provide the required primary table header`,
+    );
+  }
 });
 
 test("Shopify staging config uses a dedicated app identity and declares required webhooks", () => {
@@ -105,11 +130,14 @@ test("Shopify staging config uses a dedicated app identity and declares required
   assert.match(workflow, /Refusing to create a staging version with the production Shopify client ID/);
 
   const releaseWorkflow = read(".github/workflows/shopify-staging-release.yml");
-  assert.match(releaseWorkflow, /TARGET_VERSION: "staging-webhooks-2"/);
-  assert.match(releaseWorkflow, /RELEASE_STAGING_WEBHOOKS_2/);
-  assert.match(releaseWorkflow, /config\/shopify\/staging-release-request\.json/);
-  assert.match(releaseWorkflow, /github\.event_name == 'push'/);
-  assert.match(releaseWorkflow, /app versions list/);
+  assert.match(releaseWorkflow, /RELEASE_METAFIELDS_TO_STAGING/);
+  assert.match(releaseWorkflow, /github.ref_name == 'development'/);
+  assert.match(releaseWorkflow, /ref: \$\{\{ github.sha \}\}/);
+  assert.match(releaseWorkflow, /head_sha=\$GITHUB_SHA&status=success/);
+  assert.match(releaseWorkflow, /staging-metafields-\$\{GITHUB_SHA:0:12\}/);
+  assert.match(releaseWorkflow, /--no-release/);
+  assert.doesNotMatch(releaseWorkflow, /github.event_name == 'push'/);
+  assert.doesNotMatch(releaseWorkflow, /app versions list/);
   assert.match(releaseWorkflow, /app release/);
   assert.match(releaseWorkflow, /--allow-updates/);
   assert.doesNotMatch(releaseWorkflow, /--allow-deletes/);
@@ -117,8 +145,10 @@ test("Shopify staging config uses a dedicated app identity and declares required
   assert.match(releaseWorkflow, /Refusing to release staging version with the production Shopify client ID/);
   assert.match(releaseWorkflow, /vsn-metafields-staging\.vertexsystemsnetwork\.workers\.dev/);
   assert.match(releaseWorkflow, /customers\/data_request/);
-  assert.match(releaseWorkflow, /customers\/redact/);
-  assert.match(releaseWorkflow, /shop\/redact/);
+  assert.doesNotMatch(releaseWorkflow, /--topic "customers\/redact"/);
+  assert.doesNotMatch(releaseWorkflow, /--topic "shop\/redact"/);
+  assert.match(releaseWorkflow, /GITHUB_RUN_NUMBER/);
+  assert.match(releaseWorkflow, /GITHUB_RUN_ATTEMPT/);
   assert.doesNotMatch(releaseWorkflow, /trigger_webhook "app\/uninstalled"/);
   assert.doesNotMatch(releaseWorkflow, /trigger_webhook "app\/scopes_update"/);
 });
@@ -165,6 +195,26 @@ test("staging acceptance probe is signed, staging-only, and read-only", () => {
   assert.match(workflow, /urllib\.error\.HTTPError/);
 });
 
+test("staging observability keeps app logs but excludes request invocations and raw exceptions", () => {
+  const wrangler = JSON.parse(read("wrangler.jsonc"));
+  assert.equal(wrangler.observability.redact_query_string, true);
+  assert.equal(wrangler.observability.logs.enabled, true);
+  assert.equal(wrangler.observability.logs.persist, true);
+  assert.equal(wrangler.observability.logs.invocation_logs, false);
+
+  const appRoute = read("app/routes/app.jsx");
+  const statusRoute = read("app/routes/app.api.status.jsx");
+  const stagingProbe = read("app/routes/internal.staging-acceptance.jsx");
+  const serverEntry = read("app/entry.server.jsx");
+  assert.doesNotMatch(appRoute, /errorMessage:\s*error\.message/);
+  assert.doesNotMatch(statusRoute, /errorMessage:\s*error\.message/);
+  assert.doesNotMatch(serverEntry, /console\.error\(error\)/);
+  assert.doesNotMatch(
+    stagingProbe,
+    /console\.error\([\s\S]{0,120},\s*(?:error|directError)\s*,?\s*\)/,
+  );
+});
+
 test("public health contract exposes only deployment-safe plan metadata", () => {
   const health = read("app/routes/healthz.jsx");
   const workflow = read(".github/workflows/cloudflare-staging-deploy.yml");
@@ -179,7 +229,7 @@ test("public health contract exposes only deployment-safe plan metadata", () => 
   assert.doesNotMatch(health, /DATABASE_URL|SHOPIFY_API_SECRET|session|accessToken/);
 
   assert.match(workflow, /\/healthz/);
-  assert.match(workflow, /"amount": 55/);
+  assert.match(workflow, /"amount": 60/);
   assert.match(workflow, /"trialDays": 5/);
   assert.match(workflow, /staging_runtime_health=pass/);
 });
@@ -199,6 +249,30 @@ test("Cloudflare staging deploy is manual and always checks out development", ()
   assert.doesNotMatch(workflow, /environment:\s*production/);
 });
 
+test("staging acceptance selects only the configured Staging shop and tolerates stale test sessions", () => {
+  const resolver = read("scripts/cloudflare/resolve-staging-shop.mjs");
+  const workflow = read(".github/workflows/cloudflare-staging-deploy.yml");
+  const rows = [
+    { shop: "vsn-metafields-fresh-install-20261012.myshopify.com" },
+    { shop: "staging-oath3rth.myshopify.com" },
+  ];
+
+  assert.equal(
+    resolveStagingShop(rows, "staging-oath3rth.myshopify.com"),
+    "staging-oath3rth.myshopify.com",
+  );
+  assert.throws(
+    () => normalizeExpectedStagingShop("vertex-systems-network.myshopify.com"),
+    /non-production/,
+  );
+  assert.throws(
+    () => resolveStagingShop(rows, "missing-staging.myshopify.com"),
+    /No Shopify session exists/,
+  );
+  assert.match(resolver, /where:\s*\{ shop: expectedShop \}/);
+  assert.match(workflow, /STAGING_SHOP: staging-oath3rth\.myshopify\.com/);
+});
+
 test("Cloudflare Worker entry delegates to the React Router server build", () => {
   const wrangler = JSON.parse(read("wrangler.jsonc"));
   const worker = read("workers/app.js");
@@ -209,6 +283,10 @@ test("Cloudflare Worker entry delegates to the React Router server build", () =>
   assert.match(worker, /export default/);
   assert.match(worker, /async fetch\(request, env, ctx\)/);
   assert.match(worker, /cloudflare:\s*\{\s*env,\s*ctx\s*\}/);
+  assert.match(worker, /async scheduled\(/);
+  assert.match(worker, /ctx\.waitUntil\(/);
+  assert.match(worker, /purgeExpiredJobs\(db\)/);
+  assert.deepEqual(wrangler.triggers.crons, ["0 * * * *"]);
 });
 
 test("SSR entry stays Web-Streams compatible for Workers and Node 22", () => {
@@ -222,7 +300,7 @@ test("SSR entry stays Web-Streams compatible for Workers and Node 22", () => {
   assert.match(entry, /new Response\(body,/);
 });
 
-test("configured webhooks authenticate and uninstall cleanup is shop-scoped", () => {
+test("configured webhooks authenticate and shop cleanup is complete and scoped", () => {
   const toml = read("shopify.app.toml");
   const routes = [
     ["app/uninstalled", "/webhooks/app/uninstalled", "app/routes/webhooks.app.uninstalled.jsx"],
@@ -244,21 +322,28 @@ test("configured webhooks authenticate and uninstall cleanup is shop-scoped", ()
     uninstall,
     /deleteMany\(\{\s*where:\s*\{\s*shop\s*\}\s*\}\)/
   );
-  assert.doesNotMatch(uninstall, /deleteMany\(\s*\{\s*\}\s*\)/);
+  assert.match(uninstall, /db\.session\.deleteMany\(\{ where: \{ shop \} \}\)/);
+  assert.doesNotMatch(uninstall, /if \(session\)/);
+  const shopRedact = read("app/routes/webhooks.shop.redact.jsx");
+  assert.match(shopRedact, /db\.metafieldJob\.deleteMany\(\{ where: \{ shop \} \}\)/);
+  assert.match(shopRedact, /db\.session\.deleteMany\(\{ where: \{ shop \} \}\)/);
+  const customerRedact = read("app/routes/webhooks.customers.redact.jsx");
+  assert.match(customerRedact, /redactCustomerJobs\(db, shop, payload\)/);
+  assert.doesNotMatch(uninstall + shopRedact, /deleteMany\(\s*\{\s*\}\s*\)/);
 });
 
-test("Pro billing configuration stays centralized at 5 trial days and $55 across API and UI", () => {
+test("Pro billing configuration stays centralized at 5 trial days and $60 across API and UI", () => {
   const billing = read("app/billing-config.js");
   const status = read("app/routes/app.api.status.jsx");
   const packages = read("app/routes/app.packages.jsx");
 
-  assert.match(billing, /amount:\s*55/);
+  assert.match(billing, /amount:\s*60/);
   assert.match(billing, /trialDays:\s*5/);
   assert.match(status, /PRO_PLAN/);
-  assert.match(status, /trialDays:\s*selectedPlan\.trialDays/);
+  assert.match(status, /trialDays:\s*activeSubscriptions\.some\(/);
   assert.match(status, /amount:\s*selectedPlan\.amount/);
-  assert.match(packages, /PRO_PLAN\.trialDays/);
-  assert.match(packages, /PRO_PLAN\.amount/);
+  assert.match(packages, /plan\.trialDays/);
+  assert.match(packages, /plan\.amount/);
   assert.doesNotMatch(packages, /\$35\s*\/\s*month/);
   assert.doesNotMatch(packages, /15-day free trial/);
 });
@@ -270,10 +355,14 @@ test("packages page avoids duplicate server auth and loads billing status client
   assert.doesNotMatch(packages, /export const loader/);
   assert.doesNotMatch(packages, /authenticate\.admin\(request\)/);
   assert.doesNotMatch(packages, /useLoaderData/);
-  assert.match(packages, /statusFetcher\.state === "idle" && !statusFetcher\.data/);
-  assert.match(packages, /statusFetcher\.load\(\`\/app\/api\/status\$\{location\.search\}\`\)/);
-  assert.match(packages, /subscriptions\.find\(\(sub\) => sub\.status === "ACTIVE"\)/);
-  assert.match(packages, /actionFetcher\.submit/);
+  assert.match(packages, /const load = statusFetcher\.load/);
+  assert.match(packages, /load\(\`\/app\/api\/status\$\{location\.search\}\`\)/);
+  assert.match(packages, /subscriptions\.find\(\(s\) => s\.status === "ACTIVE"\)/);
+  assert.match(packages, /submitBilling/);
+  assert.match(packages, /Approve \{PLAN_BY_ID\[result\.requestedPlan\]/);
+  assert.match(packages, /openBillingApproval\(response\.confirmationUrl, window\.open\.bind\(window\)\)/);
+  assert.match(packages, /href=\{result\.confirmationUrl\}[\s\S]*target="_blank"/);
+  assert.doesNotMatch(packages, /reserveBillingApproval/);
 });
 
 test("billing mutations require authenticated POST requests and guard active plans", () => {
@@ -285,8 +374,8 @@ test("billing mutations require authenticated POST requests and guard active pla
   assert.match(status, /actionType !== "create" && actionType !== "cancel"/);
   assert.match(status, /\[vsn-status-action\]/);
   assert.match(status, /\[vsn-status-action-auth-failed\]/);
-  assert.match(status, /process\.env\.APP_ENV === "production"/);
-  assert.match(status, /process\.env\.NODE_ENV === "production"/);
+  assert.match(status, /billingIsTest\(process\.env\)/);
+  assert.match(status, /billingReturnUrl\(\s*session\.shop,\s*process\.env\.SHOPIFY_API_KEY,\s*selectedPlan\.id,?\s*\)/);
   assert.doesNotMatch(packages, /process\.env\.APP_ENV/);
   assert.doesNotMatch(packages, /process\.env\.NODE_ENV/);
   assert.doesNotMatch(
@@ -301,7 +390,7 @@ test("billing mutations require authenticated POST requests and guard active pla
   assert.match(status, /mutation CreateSubscription\(/);
   assert.match(status, /\$test:\s*Boolean!/);
   assert.match(status, /test:\s*\$test/);
-  assert.match(status, /test:\s*!isProductionBilling\(\)/);
+  assert.match(status, /test:\s*testBilling/);
   assert.match(status, /variables:\s*\{\s*id\s*\}/);
   assert.doesNotMatch(status, /appSubscriptionCancel\([^\n]*\$\{/);
 });
@@ -320,9 +409,9 @@ test("active Shopify test subscriptions remain valid app entitlements in product
 
   // New production charges remain real; only existing active test/demo charges
   // are accepted as entitlement evidence.
-  assert.match(status, /test:\s*!isProductionBilling\(\)/);
-  assert.match(packages, /subscription\?\.status === "ACTIVE"/);
-  assert.match(packages, /Active Test Plan/);
+  assert.match(status, /test:\s*testBilling/);
+  assert.match(packages, /s\.status === "ACTIVE"/);
+  assert.match(packages, /Test subscription/);
 });
 
 test("metafield mutations stay namespace-scoped and destructive reset keeps values", () => {
@@ -330,18 +419,18 @@ test("metafield mutations stay namespace-scoped and destructive reset keeps valu
   const pinFields = read("app/routes/app.api.pin-fields.jsx");
 
   assert.match(fields, /const NAMESPACE = "vsn_metafields"/);
-  assert.match(fields, /const RESET_CONFIRMATION = "RESET_VSN_METAFIELDS"/);
-  assert.match(fields, /formData\.get\("confirm"\) !== RESET_CONFIRMATION/);
-  assert.match(fields, /deleteAllAssociatedMetafields:\s*false/);
-  assert.match(fields, /ALLOWED_TYPES\.has\(type\)/);
-  assert.match(fields, /ownerType:\s*"PRODUCT"/);
-  assert.match(fields, /metafieldDefinitions\(first: 100, after: \$after, ownerType: PRODUCT\)/);
+  assert.match(fields, /RESET_VSN_METAFIELDS:\$\{ownerType\}/);
+  assert.match(read("app/definition-removal.server.js"), /deleteAllAssociatedMetafields:\s*false/);
+  assert.match(fields, /requireOwnerType\(form\.get\("ownerType"\)\)/);
+  assert.match(read("app/definitions.server.js"), /metafieldDefinitions\(first: 100, after: \$after, ownerType: \$ownerType\)/);
   assert.match(fields, /request\.method\.toUpperCase\(\) !== "POST"/);
 
   assert.match(pinFields, /const NAMESPACE = "vsn_metafields"/);
   assert.match(pinFields, /field\.namespace === NAMESPACE/);
   assert.match(pinFields, /request\.method\.toUpperCase\(\) !== "POST"/);
   assert.match(pinFields, /metafieldDefinitionUpdate/);
+  assert.match(pinFields, /hasActivePlan\(admin\)/);
+  assert.doesNotMatch(pinFields, /PUBLIC_READ/);
 });
 
 test("development pushes run validation but never deployment workflows", () => {
@@ -1129,4 +1218,15 @@ test("production runtime entitlement hotfix is exact-source and subscription-saf
     rollbackWindow,
     /Rollback-window closure is blocked while a production runtime hotfix is pending acceptance/
   );
+});
+
+test("Local deploy cannot push the default or production Shopify config", async () => {
+  const { spawnSync } = await import("node:child_process");
+  const pkg = JSON.parse(read("package.json"));
+  assert.equal(pkg.scripts.deploy, "node scripts/guarded-deploy.mjs");
+  for (const args of [[], ["--config", "cloudflare-production"], ["--config=cloudflare-staging"]]) {
+    const run = spawnSync(process.execPath, ["scripts/guarded-deploy.mjs", ...args], { encoding: "utf8" });
+    assert.notEqual(run.status, 0);
+    assert.match(run.stderr, /Refusing/);
+  }
 });

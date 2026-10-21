@@ -6,8 +6,17 @@
   "assets": {
     "directory": "build/client"
   },
+  "triggers": {
+    "crons": ["0 * * * *"]
+  },
   "observability": {
-    "enabled": true
+    "enabled": true,
+    "redact_query_string": true,
+    "logs": {
+      "enabled": true,
+      "persist": true,
+      "invocation_logs": false
+    }
   },
   "compatibility_flags": [
     "nodejs_compat"

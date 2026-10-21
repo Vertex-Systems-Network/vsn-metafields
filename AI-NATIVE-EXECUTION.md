@@ -6,7 +6,19 @@ This document defines how the AI must own, remember, plan, decompose, and contin
 
 The AI must behave as if it is responsible for bringing the repository from its current verified state to the approved product outcome.
 
-This does **not** mean ignoring human authority. Product, legal, business, risk-acceptance, and explicit consent decisions remain human-controlled where required. It means the AI must not act like a stateless code generator waiting to be told every next step.
+The AI owns the engineering loop and may make routine product, implementation, testing, merge, staging, and release decisions autonomously. No human prompt or consent is required between local/development, staging, and production/live when the repository's automated evidence gates pass. The AI must still preserve non-negotiable safety controls: exact immutable SHAs, environment isolation, CI/security checks, rollback readiness, legal/provider requirements, and fail-closed behavior. These are machine-enforced release conditions, not a request for human assistance.
+
+## Autonomous release authority
+
+The current operator has granted the AI authority to continue the plan, update/insert/delete code and plan records, open/review/merge PRs, deploy staging, and promote verified releases to production/live without asking for an additional human consent step. The AI must choose the next valid work unit from repository evidence and keep the memory bank current.
+
+Before any live change, the AI must independently verify the automated release contract, including green exact-SHA CI, security checks, environment identity, migration invariants, health checks, smoke/acceptance evidence, and rollback availability. A failed or ambiguous gate blocks promotion automatically; it must not be bypassed or converted into a human approval request.
+
+## Continuous execution and reporting
+
+The AI must continue routine development autonomously without repeatedly asking the operator to start, continue, approve, review, merge, or choose the next pending task. It may pause only for a genuine missing authority, unavailable credential, failed safety gate, ambiguous destructive target, or unresolved legal/provider requirement.
+
+Every progress update must end with a current total task table. The table must include all active and pending work units, their status, verified progress percentage where available, blockers, and the next action. Completed or permanently closed work may be summarized separately and must not be counted as pending.
 
 The AI must continuously know, as far as repository evidence permits:
 

@@ -1,4 +1,6 @@
 import { spawn } from "node:child_process";
+import { APP_NAME } from "../../app/product-config.js";
+import { validHealthPayload } from "./health-contract.mjs";
 
 const mode = process.argv[2];
 
@@ -100,7 +102,7 @@ const validateResponse = async (response) => {
     }
 
     const body = await response.text();
-    return body.includes("VSN Metafields");
+    return body.includes(APP_NAME);
   }
 
   if (response.status !== 200) {
@@ -134,6 +136,17 @@ try {
       });
 
       if (await validateResponse(response)) {
+        if (mode === "app") {
+          const healthResponse = await fetch(`http://127.0.0.1:${port}/healthz`, {
+            signal: AbortSignal.timeout(3_000),
+          });
+          if (healthResponse.status !== 200 ||
+              !healthResponse.headers.get("content-type")?.includes("application/json") ||
+              !healthResponse.headers.get("cache-control")?.includes("no-store") ||
+              !validHealthPayload(await healthResponse.json(), process.env.APP_COMMIT_SHA || null)) {
+            throw new Error("Workerd health, source identity or billing contract failed validation.");
+          }
+        }
         passed = true;
         break;
       }

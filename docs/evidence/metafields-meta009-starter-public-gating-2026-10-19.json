@@ -1,0 +1,35 @@
+{
+  "schema_version": 1,
+  "date": "2026-10-19",
+  "work_unit": "META-009",
+  "environment": "Shopify staging",
+  "shop": "staging-oath3rth.myshopify.com",
+  "app": "VSN | Metafields (Staging)",
+  "runtime_sha": "5fd8efcc000a1921f4abe97dbbe30b9e5e754fe2",
+  "observed_in_authenticated_ui": {
+    "app_plan": "Starter",
+    "metaobject_workspace_notice": "Your plan includes private draft metaobjects. Pro unlocks public access and saving Active public entries.",
+    "existing_qa_definition": {
+      "name": "Size guide (QA)",
+      "type": "vsn_qa_20261004",
+      "entry_count": 1,
+      "entry": "Qa Guide",
+      "status": "DRAFT",
+      "fields": ["Title", "Optional QA note"]
+    },
+    "theme_editor_available_blocks": ["FAQ", "Media", "Reference cards", "Single field", "Specifications"]
+  },
+  "result": "A staging QA metaobject fixture exists, but this account's current Starter entitlement restricts it to private Draft use. Public/Active typed storefront acceptance cannot be verified without a provider-authorized tier that unlocks it.",
+  "safety": {
+    "definition_or_entry_changed": false,
+    "theme_saved_or_published": false,
+    "subscription_or_billing_changed": false,
+    "production_or_live_touched": false
+  },
+  "acceptance_effect": "Blocker evidence only; META-009 remains 2/6 (33%). No acceptance check is marked verified.",
+  "limitations": [
+    "This is a current UI observation, not an independent Shopify subscription API entitlement read.",
+    "No populated public FAQ, Media, or Reference Cards render was tested.",
+    "No theme configuration was saved; an attempted temporary FAQ block in the unpublished Tinker editor was undone and Save returned disabled."
+  ]
+}

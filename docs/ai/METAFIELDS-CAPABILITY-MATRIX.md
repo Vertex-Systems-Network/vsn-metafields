@@ -1,6 +1,7 @@
 # Shopify metafield capability matrix — planning evidence
 
-Reference API: repository config uses Admin GraphQL 2026-07. Shopify currently labels 2026-07 as latest. Source: https://shopify.dev/docs/api/admin-graphql/2026-07/enums/MetafieldOwnerType (accessed 2026-10-01). This is a documentation inventory, **not a shop-level probe**. Definition support, scopes, value access and Liquid storefront availability require verification per owner.
+Historical planning snapshot: initial2026-10-01 facts/status below are retained for provenance. Current implementation and acceptance are governed by `config/ai/execution-plan.json`, `config/ai/modules-bank.json`, `docs/ai/METAFIELDS-MERCHANT-THEME-ACCEPTANCE.md` and exact release evidence through v1.2.1. This snapshot is not the current completion report.
+Reference API: repository config uses Admin GraphQL 2026-07. The app remains pinned to 2026-07; do not follow the moving latest alias. Source: https://shopify.dev/docs/api/admin-graphql/2026-07/enums/MetafieldOwnerType (accessed 2026-10-01). This is a documentation inventory, **not a shop-level probe**. Definition support, scopes, value access and Liquid storefront availability require verification per owner.
 
 ## Owner inventory
 
@@ -36,7 +37,7 @@ GraphQL stores values as strings regardless of type; renderer must use typed Liq
 
 ## Standard versus custom
 
-Use Shopify standard template IDs and official enable flow, not a duplicate custom namespace/key. Source: https://shopify.dev/docs/apps/build/metafields/list-of-standard-definitions and https://shopify.dev/docs/apps/build/metafields/definitions. Custom namespace strategy and existing `vsn_metafields` migration remain proposed ADR work.
+Use Shopify standard template IDs and official enable flow, not a duplicate custom namespace/key. Source: https://shopify.dev/docs/apps/build/metafields/list-of-standard-definitions and https://shopify.dev/docs/apps/build/metafields/definitions. The implemented namespace/access decision is in `docs/adr/0006-metafield-definition-ownership.md`. Existing `vsn_metafields` data remains in place.
 
 ## Block eligibility decision
 
@@ -60,3 +61,7 @@ The current app configurations pin Admin API `2026-07` and request `read_product
 | Removal | Remove only the disposable definition after recording value behavior | Same | Same | Exact ID and associated-value policy recorded; never use bulk reset for a probe |
 
 Each gate records API version, shop/app identity, branch/SHA, timestamp, request operation, safe response summary and observed result. A failed owner remains disabled in the UI until the cause and scope upgrade path are understood. The draft PR #148 adds only definition-list/create/reset owner routing; it does **not** implement value round trips or storefront blocks. Its local build cannot satisfy this staging gate.
+
+## Authenticated staging evidence — 2026-10-02
+
+Run 36983997108 on development 2f634842a4473d303d3942be0a3ef3ed2abe5cbc passed authenticated pinned-schema validation (28 GraphQL documents; exact owner inventory), definition reads for all 25 active owner enums, and discovery of 118 type entries and actual granted scopes. Standard catalog returned 8,516 product templates. Product, product variant and collection custom create/read/metadata update/value write/definition removal/value retention all passed; one absent product standard template enabled/removed successfully. Fixture cleanup passed. See docs/evidence/metafields-staging-2026-10-02.json. This certifies the recorded representative mutations, not writes for every owner/type/template, and does not certify public Liquid/theme availability.

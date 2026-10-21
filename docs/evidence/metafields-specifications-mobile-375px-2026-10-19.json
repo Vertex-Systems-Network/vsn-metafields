@@ -1,0 +1,47 @@
+{
+  "schema_version": 1,
+  "observed_at": "2026-10-19T15:38:16+05:00",
+  "work_units": [
+    "META-006",
+    "META-011"
+  ],
+  "environment": "Shopify staging theme editor preview",
+  "shop": "staging-oath3rth.myshopify.com",
+  "theme": {
+    "name": "Tinker",
+    "id": "194546532724",
+    "state": "unpublished draft"
+  },
+  "fixture": {
+    "product": "The Complete Snowboard",
+    "namespace": "vsn_theme_smoke_20261009",
+    "key": "material",
+    "value": "Staging theme smoke: stainless steel, 500 g"
+  },
+  "method": "Selected the existing Default product template and existing staging QA product in Shopify's Tinker theme editor, enabled its mobile preview, read the rendered preview and measured the preview iframe width through read-only DOM inspection.",
+  "viewport": {
+    "mode": "Shopify theme editor mobile preview",
+    "preview_iframe_css_width": 375
+  },
+  "observed": {
+    "specifications_block": "Rendered Material with the exact existing fixture value; value wrapped to a second line.",
+    "single_field_block": "Rendered Details with the exact existing fixture value; value wrapped to a second line.",
+    "visual_horizontal_clipping": "No horizontal clipping was visible in the 375px preview screenshot.",
+    "theme_editor_save_button": "disabled"
+  },
+  "safety": {
+    "theme_configuration_changed": false,
+    "draft_saved": false,
+    "theme_published": false,
+    "shopify_values_changed": false,
+    "billing_or_subscription_changed": false,
+    "live_touched": false
+  },
+  "limitations": [
+    "This is a 375px mobile preview smoke only. It does not satisfy the META-006 responsive_matrix, which requires 320px, tablet, desktop, and 200%/400% zoom evidence.",
+    "The Tinker draft's existing template block configuration was observed; the editor Save button remained disabled.",
+    "No retained screenshot artifact, keyboard walkthrough, screen-reader test, or measured document scroll-width comparison is included.",
+    "This does not verify META-009 typed media/reference/FAQ rendering, variant refresh, accessibility, or performance."
+  ],
+  "acceptance_effect": "Partial evidence only. META-006 remains 3/6 and META-011 remains 4/8; no acceptance check is newly marked verified."
+}
