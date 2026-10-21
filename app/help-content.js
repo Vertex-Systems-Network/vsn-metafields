@@ -61,7 +61,7 @@ const TOPICS = [
       "Create a definition, such as Size guide, with a merchant-owned type and fields: Title, Size and Fit notes.",
       "Add an entry with a unique handle and save it as Draft.",
       "If an edit is rejected because the entry changed, use Reload entry to discard unsaved edits and fetch the latest Shopify values before saving again.",
-      "For public content on Pro, review its fields, enable Public API access and explicitly confirm publishing an Active entry. Starter and Growth include private draft metaobjects.",
+      "For public content on Premium, review its fields, enable Public API access and explicitly confirm publishing an Active entry. Starter and Growth include private draft metaobjects.",
     ],
     faqs: [
       [
@@ -88,7 +88,7 @@ const TOPICS = [
     faqs: [
       [
         "What happens to invalid or changed rows?",
-        "Invalid rows are skipped. Changed rows are conflicts and require a fresh preview. On Pro, failed rows can be prepared for retry; retries still check the original snapshot. Every plan can create a fresh preview within its limits.",
+        "Invalid rows are skipped. Changed rows are conflicts and require a fresh preview. On Premium, failed rows can be prepared for retry; retries still check the original snapshot. Every plan can create a fresh preview within its limits.",
       ],
       [
         "Does removing a job undo its changes?",
@@ -130,14 +130,14 @@ const TOPICS = [
         (p) =>
           `${p.label}: $${p.amount} USD/30 days, ${p.limits.importRows} rows per import, ${p.limits.listItems} items per list and ${p.limits.metaobjectFields} fields per new metaobject definition.`,
       ).join(" ") +
-        " Pro and larger plans also include public metaobject publishing and failed-import retry preparation; Unlimited has no plan limit on import rows.",
+        " Premium and larger plans also include public metaobject publishing and failed-import retry preparation; Unlimited has no plan limit on import rows.",
       "Start a 5-day trial for a new subscription. Shopify displays the billing details for your approval; switching an active plan does not start a new trial.",
-      "Return to the app and refresh subscription status. Pro is $60 USD/30 days. Shopify notifies existing subscribers before a price change takes effect, and their original trial terms are kept.",
+      "Return to the app and refresh subscription status. Premium is $60 USD/30 days. Shopify notifies existing subscribers before a price change takes effect, and their original trial terms are kept.",
     ],
     faqs: [
       [
         "Does a smaller plan delete content?",
-        "No. Existing Shopify content and saved exports remain. Existing public entries remain published. New writes and imports must fit the smaller plan; saving Active public entries and preparing failed-row retries require Pro. Metadata edits and selected removals remain available while the subscription is active.",
+        "No. Existing Shopify content and saved exports remain. Existing public entries remain published. New writes and imports must fit the smaller plan; saving Active public entries and preparing failed-row retries require Premium. Metadata edits and selected removals remain available while the subscription is active.",
       ],
       [
         "The plan button only refreshes. What should I do?",
@@ -196,7 +196,7 @@ const LOCATIONS = {
   ],
   plans: [
     "Plans → compare cards → Start trial or Switch to plan → Shopify approval",
-    "Three plan cards with disclosed limits; 1 marks the recommended Pro card, 2 marks Start Pro trial and 3 describes Shopify approval.",
+    "Three plan cards with disclosed limits; 1 marks the recommended Premium card, 2 marks Start Premium trial and 3 describes Shopify approval.",
   ],
   recovery: [
     "Help center → Connection and permissions → Enable references or Refresh status",

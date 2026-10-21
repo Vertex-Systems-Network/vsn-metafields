@@ -376,9 +376,9 @@ export default function Import() {
               job.results.some((r) => r.status === "failed") &&
               !list.data?.plan?.features?.retryImports && (
                 <div className="vsn-notice warning">
-                  Failed-row retry is included in Pro. Your snapshots remain
+                  Failed-row retry is included in Premium. Your snapshots remain
                   available; you can also prepare a fresh CSV preview.{" "}
-                  <HelpLink topic="plans">Compare Pro</HelpLink>
+                  <HelpLink topic="plans">Compare Premium</HelpLink>
                 </div>
               )}
             <ActionButton

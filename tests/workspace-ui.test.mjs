@@ -174,7 +174,7 @@ test("three plan cards show real limits and retain existing ACTIVE test Pro acce
   for (const text of [
     "Starter",
     "Growth",
-    "Pro",
+    "Premium",
     "$20",
     "$40",
     "$60",
@@ -315,7 +315,7 @@ test("initial route fetches include visible skeletons and the Pro comparison dis
   assert.match(html, /Recommended/);
   assert.match(html, /Compare every plan/);
   assert.match(html, /<strong>Unlimited<\/strong> rows per CSV/);
-  assert.match(html, /Public metaobjects · Pro and above/);
+  assert.match(html, /Public metaobjects · Premium and above/);
   assert.match(html, /Failed-import retry preparation/);
 });
 

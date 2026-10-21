@@ -268,7 +268,7 @@ export default function PackagesPage() {
                 >
                   {plan.features.publicMetaobjects
                     ? "Public metaobject publishing"
-                    : "Public metaobjects · Pro and above"}
+                    : "Public metaobjects · Premium and above"}
                 </li>
               </ul>
               <button
@@ -353,7 +353,7 @@ export default function PackagesPage() {
       <p className="vsn-comparison-note">
         Lists are capped at 128 items by Shopify and metaobject definitions at
         25 fields by the app, so those options are already at their maximum
-        from Pro upward. Unlimited has no plan limit on import rows; split very
+        from Premium upward. Unlimited has no plan limit on import rows; split very
         large catalogs into files of up to {IMPORT_ROWS_PER_FILE.toLocaleString("en-US")} rows.
       </p>
       <div className="vsn-notice">
@@ -361,7 +361,7 @@ export default function PackagesPage() {
         your total number of products or monthly usage. A smaller plan keeps
         existing content, public entries, logs and exports. New writes must fit
         its limits; saving Active public metaobject entries and preparing
-        failed-row retries require Pro or a larger plan. Metadata edits and selected removals
+        failed-row retries require Premium or a larger plan. Metadata edits and selected removals
         remain available. Shopify shows the billing and replacement terms before
         you approve; switching an active plan does not start another trial.
       </div>

@@ -385,6 +385,7 @@ test("unrelated billing errors never redirect to the hosted plan page", async ()
 test("App Pricing display names map to the same tier as Billing API plan ids", () => {
   for (const [name, id] of [
     ["pro-plan", "pro-plan"], ["Pro Plan", "pro-plan"], ["Pro", "pro-plan"],
+    ["Premium", "pro-plan"], ["Premium Plan", "pro-plan"],
     ["growth-plan", "growth-plan"], ["Growth Plan", "growth-plan"], ["Growth", "growth-plan"],
     ["starter-plan", "starter-plan"], ["Starter Plan", "starter-plan"], ["STARTER", "starter-plan"],
   ]) {
