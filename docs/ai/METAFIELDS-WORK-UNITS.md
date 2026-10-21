@@ -46,3 +46,26 @@ The latest conversation table maps 3 to META-004, 5 to META-007/008/009, and 6 t
 The detailed chronological truth report is `docs/ai/METAFIELDS-BATCH-356-REPORT.md`. `verification_required` means implementation exists but its full acceptance evidence is incomplete. User authorization to self-review does not bypass GitHub required checks or protected production release.
 
 The remaining merchant/theme batch uses `docs/ai/METAFIELDS-MERCHANT-THEME-ACCEPTANCE.md`. It records the shipped-JavaScript race/recovery and safe-link findings, fixes, test boundaries and actual browser tasks. Representative installed-browser evidence closes META-004; the other browser work units remain pending.
+
+## Release prerequisite: open pull requests and issues (2026-10-21)
+
+Before the `development → main` release, every open PR and issue below must be merged, closed or explicitly carried forward with a reason. Dependency PRs target `main`, which the release flow does not allow; safe updates are re-applied on `development` and verified there, then the Dependabot PR is closed. Nothing here changes billing or existing subscriptions.
+
+| Item | Target | Planned outcome | Reason / check before acting |
+| --- | --- | --- | --- |
+| PR #460 public FAQ staging probe | development | Merge | Green CI and staging probe reports public FAQ readback with cleanup. |
+| PR #453 continuation release-record CI | development | Review, then merge or close | Rebase on current development; merge only if the validator still matches current records. |
+| PR #447 prettier 3.9.10 | main | Re-apply on development, close | Minor; run lint/format. |
+| PR #446, #445 typescript-eslint 8.71.2 | main | Re-apply on development, close | Minor; lint + typecheck. |
+| PR #279 actions/setup-node 7.1.0 | main | Re-apply on development, close | Minor; workflow integrity validators. |
+| PR #278 graphql-config 5.1.8 | main | Re-apply on development, close | Patch. |
+| PR #274 Shopify group | main | Re-apply on development, close | Verify auth, billing and session tests plus staging acceptance. |
+| PR #273 vite 6.4.4 | main | Re-apply on development, close | Patch; build. |
+| PR #201 pg 8.23.1 | main | Re-apply on development, close | Patch; Neon staging migration + probe. |
+| PR #444 @types/node 26 | main | Close | App runs on Node 22 (`engines`); types must stay on 22.x. |
+| PR #277 eslint 10 | main | Close for now | Major; current config is eslint 8 (`.eslintrc.cjs`). Separate flat-config migration later. |
+| PR #198 @prisma/adapter-pg 7 | main | Close for now | Major; must move together with `prisma`/`@prisma/client` 6.19.3. Separate Prisma 7 migration later. |
+| PR #148 draft owner foundation | development | Close as superseded | Product, variant and collection owners shipped through META-003/META-004. Confirm no unique diff first. |
+| PR #124 Supabase source canonicalization | main | Close as obsolete | Production moved to Cloudflare + Neon; Supabase cleanup is a separate recorded decision. |
+| Issue #4 preserve subscriptions in Cloudflare migration | — | Close as completed | Production cutover, entitlement hotfix and rollback-window certification are recorded complete (`config/ai/project-state.json`). |
+| Issue #68 GitHub-managed pull refs follow-up | — | Keep open | Unresolved decision outside the app release; carried forward explicitly. |
