@@ -9,7 +9,7 @@ export function billingIsTest(env) {
 export function billingReturnUrl(shop, apiKey, planId) {
   if (!/^[a-z0-9][a-z0-9-]*\.myshopify\.com$/i.test(shop) ||
       !/^[a-z0-9]+$/i.test(apiKey || "") ||
-      !/^(starter|growth|pro)-plan$/.test(planId || "")) {
+      !/^(lite|starter|growth|pro|business|advanced|enterprise|unlimited)-plan$/.test(planId || "")) {
     throw new Error("Shopify billing identity is not configured.");
   }
   const url = new URL(`https://admin.shopify.com/store/${shop.replace(/\.myshopify\.com$/i, "")}/apps/${apiKey}/app/packages`);

@@ -1,7 +1,33 @@
 import { useFetcher, useLocation } from "react-router";
 import { useEffect, useRef, useState } from "react";
 import { openBillingApproval, submitBilling } from "../billing-client";
-import { PLAN_BY_ID, PLANS, planForName, planFromSubscriptions } from "../billing-config";
+import {
+  IMPORT_ROWS_PER_FILE,
+  PLAN_BY_ID,
+  PLANS,
+  planForName,
+  planFromSubscriptions,
+} from "../billing-config";
+
+const limitText = (plan, key) =>
+  plan.unlimited && key === "importRows"
+    ? "Unlimited"
+    : plan.limits[key].toLocaleString("en-US");
+
+const COMPARISON_ROWS = [
+  ["Price (USD / 30 days)", (p) => `$${p.amount}`],
+  ["Free trial", (p) => `${p.trialDays} days`],
+  ["Rows per CSV import", (p) => limitText(p, "importRows")],
+  ["Items per list value", (p) => limitText(p, "listItems")],
+  ["Fields per metaobject definition", (p) => limitText(p, "metaobjectFields")],
+  ["Products", () => "Unlimited"],
+  ["Customizable theme blocks", () => "All 5"],
+  ["Standard & custom definitions", () => true],
+  ["Typed values & private draft metaobjects", () => true],
+  ["Import preview, conflict checks & exports", () => true],
+  ["Public metaobject publishing", (p) => p.features.publicMetaobjects],
+  ["Failed-import retry preparation", (p) => p.features.retryImports],
+];
 import { PageIntro, HelpLink } from "../components/Workspace";
 import { LoadingState } from "../components/LoadingState";
 
@@ -114,7 +140,7 @@ export default function PackagesPage() {
       <PageIntro
         eyebrow="Room to grow"
         title="Choose the right fit for your store."
-        description="Start with essential editing, then unlock larger imports, public metaobjects and recovery tools in Pro. Unlimited products and all five theme blocks are included in every plan."
+        description="Eight plans from Lite to Unlimited. Every plan includes unlimited products and all five theme blocks; larger plans add import capacity, public metaobjects and recovery tools."
       >
         <HelpLink topic="plans">Billing & plan help</HelpLink>
       </PageIntro>
@@ -202,16 +228,15 @@ export default function PackagesPage() {
                 {current
                   ? "Your current plan"
                   : plan.id === "pro-plan"
-                    ? "Recommended · Full content workflow"
-                    : plan.id === "growth-plan"
-                      ? "More room for private content"
-                      : "Start with the essentials"}
+                    ? "Recommended"
+                    : plan.unlimited
+                      ? "No plan limits"
+                      : plan.description}
               </div>
               <h2 className="vsn-plan-heading">
                 {plan.label}
                 {current && <span className="vsn-active-badge">Active</span>}
               </h2>
-              <p>{plan.description}</p>
               <div className="vsn-price">
                 ${plan.amount}
                 <span> USD / 30 days</span>
@@ -219,24 +244,21 @@ export default function PackagesPage() {
               <div className="vsn-trial">
                 {currentPlan
                   ? "Plan changes require Shopify approval"
-                  : `${plan.trialDays}-day trial, then $${plan.amount} every 30 days`}
+                  : `${plan.trialDays}-day free trial`}
               </div>
               <ul>
                 <li>
-                  <strong>{plan.limits.importRows}</strong> rows per CSV import
+                  <strong>{limitText(plan, "importRows")}</strong> rows per CSV
+                  import
                 </li>
                 <li>
-                  <strong>{plan.limits.listItems}</strong> items per list value
+                  <strong>{limitText(plan, "listItems")}</strong> items per list
+                  value
                 </li>
                 <li>
-                  <strong>{plan.limits.metaobjectFields}</strong> fields per new
-                  metaobject definition
+                  <strong>{limitText(plan, "metaobjectFields")}</strong> fields
+                  per metaobject definition
                 </li>
-                <li>Standard & custom definitions</li>
-                <li>Typed values & private draft metaobjects</li>
-                <li>All 5 customizable theme blocks</li>
-                <li>Import preview, conflict checks & exports</li>
-                <li>Unlimited products</li>
                 <li
                   className={
                     plan.features.publicMetaobjects
@@ -246,18 +268,7 @@ export default function PackagesPage() {
                 >
                   {plan.features.publicMetaobjects
                     ? "Public metaobject publishing"
-                    : "Public metaobject publishing · Pro only"}
-                </li>
-                <li
-                  className={
-                    plan.features.retryImports
-                      ? "vsn-included"
-                      : "vsn-pro-feature"
-                  }
-                >
-                  {plan.features.retryImports
-                    ? "Failed-import retry preparation"
-                    : "Failed-import retry preparation · Pro only"}
+                    : "Public metaobjects · Pro and above"}
                 </li>
               </ul>
               <button
@@ -289,68 +300,68 @@ export default function PackagesPage() {
                     : "Cancel this plan"}
                 </button>
               )}
-              <div className="vsn-plan-status">
-                {plan.id === "pro-plan"
-                  ? "Existing Pro price and 5-day trial preserved."
-                  : plan.id === "growth-plan"
-                    ? "4× Starter import and list capacity."
-                    : "All the core tools in one workspace."}
-              </div>
             </article>
           );
         })}
       </div>
       <div className="vsn-table-wrap">
         <table className="vsn-comparison">
-          <caption>Compare your capacity</caption>
+          <caption>Compare every plan</caption>
           <thead>
             <tr>
-              <th scope="col">Limit</th>
+              <th scope="col">Option</th>
               {PLANS.map((p) => (
-                <th scope="col" key={p.id}>
+                <th
+                  scope="col"
+                  key={p.id}
+                  className={currentPlan?.id === p.id ? "vsn-current-col" : undefined}
+                >
                   {p.label}
+                  {currentPlan?.id === p.id && (
+                    <span className="vsn-visually-hidden"> (current plan)</span>
+                  )}
                 </th>
               ))}
             </tr>
           </thead>
           <tbody>
-            {[
-              ["Rows per CSV import", "importRows"],
-              ["Items per list value", "listItems"],
-              ["Fields per new metaobject definition", "metaobjectFields"],
-            ].map(([label, key]) => (
-              <tr key={key}>
+            {COMPARISON_ROWS.map(([label, value]) => (
+              <tr key={label}>
                 <th scope="row">{label}</th>
-                {PLANS.map((p) => (
-                  <td key={p.id}>{p.limits[key]}</td>
-                ))}
-              </tr>
-            ))}
-            {[
-              [
-                "Public metaobject access & Active entry saves",
-                "publicMetaobjects",
-              ],
-              ["Prepare failed import rows for retry", "retryImports"],
-            ].map(([label, key]) => (
-              <tr key={key}>
-                <th scope="row">{label}</th>
-                {PLANS.map((p) => (
-                  <td key={p.id}>
-                    {p.features[key] ? "Included" : "Pro only"}
-                  </td>
-                ))}
+                {PLANS.map((p) => {
+                  const cell = value(p);
+                  return (
+                    <td
+                      key={p.id}
+                      className={currentPlan?.id === p.id ? "vsn-current-col" : undefined}
+                    >
+                      {cell === true ? (
+                        <span className="vsn-yes" aria-label="Included">✓</span>
+                      ) : cell === false ? (
+                        <span className="vsn-no" aria-label="Not included">—</span>
+                      ) : (
+                        cell
+                      )}
+                    </td>
+                  );
+                })}
               </tr>
             ))}
           </tbody>
         </table>
       </div>
+      <p className="vsn-comparison-note">
+        Lists are capped at 128 items by Shopify and metaobject definitions at
+        25 fields by the app, so those options are already at their maximum
+        from Pro upward. Unlimited has no plan limit on import rows; split very
+        large catalogs into files of up to {IMPORT_ROWS_PER_FILE.toLocaleString("en-US")} rows.
+      </p>
       <div className="vsn-notice">
         Limits apply to each import, list value or new definition, rather than
         your total number of products or monthly usage. A smaller plan keeps
         existing content, public entries, logs and exports. New writes must fit
         its limits; saving Active public metaobject entries and preparing
-        failed-row retries require Pro. Metadata edits and selected removals
+        failed-row retries require Pro or a larger plan. Metadata edits and selected removals
         remain available. Shopify shows the billing and replacement terms before
         you approve; switching an active plan does not start another trial.
       </div>

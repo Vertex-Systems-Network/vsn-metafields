@@ -391,7 +391,8 @@ test("App Pricing display names map to the same tier as Billing API plan ids", (
     assert.equal(planForName(name)?.id, id, name);
     assert.equal(planFromSubscriptions([{ name, status: "ACTIVE" }]).id, id, name);
   }
-  assert.equal(planForName("Enterprise"), null);
+  assert.equal(planForName("Platinum"), null);
+  assert.equal(planForName("Enterprise Plan")?.id, "enterprise-plan");
   // Legacy unnamed charges keep the existing Pro entitlement.
   assert.equal(planFromSubscriptions([{ name: "old-charge", status: "ACTIVE" }]).id, "pro-plan");
 });

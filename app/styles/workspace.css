@@ -2036,3 +2036,16 @@ body {
 .vsn-plan p { color: #3e4144; font-weight: 400; line-height: 1.5; }
 .vsn-plan li { color: #4d5055; font-weight: 400; line-height: 1.5; }
 .vsn-price { color: #3e4144; }
+
+/* Eight-plan layout: four cards per row on wide screens. */
+.vsn-plan-grid { grid-template-columns: repeat(4, minmax(0, 1fr)); }
+@media (max-width: 1100px) { .vsn-plan-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
+@media (max-width: 640px) { .vsn-plan-grid { grid-template-columns: 1fr; } }
+.vsn-comparison th[scope="row"] { position: sticky; left: 0; background: #fff; min-width: 180px; }
+.vsn-comparison td, .vsn-comparison thead th { white-space: nowrap; text-align: center; }
+.vsn-comparison thead th:first-child { text-align: left; }
+.vsn-comparison .vsn-current-col { background: #f1f0fa; font-weight: 700; }
+.vsn-comparison .vsn-yes { color: #1f8a5b; font-weight: 700; }
+.vsn-comparison .vsn-no { color: #8a8f98; }
+.vsn-comparison-note { margin: -8px 0 20px; color: #5c5f62; font-size: 12px; }
+.vsn-visually-hidden { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; }

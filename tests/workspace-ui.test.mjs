@@ -312,9 +312,11 @@ test("initial route fetches include visible skeletons and the Pro comparison dis
   ])
     assert.match(await renderRoute(name), /vsn-skeleton/);
   const html = await renderRoute("app.packages.jsx");
-  assert.match(html, /Recommended · Full content workflow/);
-  assert.match(html, /Public metaobject publishing · Pro only/);
-  assert.match(html, /Failed-import retry preparation · Pro only/);
+  assert.match(html, /Recommended/);
+  assert.match(html, /Compare every plan/);
+  assert.match(html, /<strong>Unlimited<\/strong> rows per CSV/);
+  assert.match(html, /Public metaobjects · Pro and above/);
+  assert.match(html, /Failed-import retry preparation/);
 });
 
 

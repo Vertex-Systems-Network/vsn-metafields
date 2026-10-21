@@ -40,15 +40,23 @@ test("tiers strictly increase capacity while preserving the current Pro contract
     interval: "EVERY_30_DAYS",
     trialDays: 5,
   });
-  for (const key of Object.keys(PLANS[0].limits)) {
-    assert.ok(PLANS[0].limits[key] < PLANS[1].limits[key]);
-    assert.ok(PLANS[1].limits[key] < PLANS[2].limits[key]);
+  assert.deepEqual(PLANS.map((p) => p.id), [
+    "lite-plan", "starter-plan", "growth-plan", "pro-plan",
+    "business-plan", "advanced-plan", "enterprise-plan", "unlimited-plan",
+  ]);
+  for (let i = 1; i < PLANS.length; i++) {
+    assert.ok(PLANS[i - 1].amount < PLANS[i].amount);
+    assert.ok(PLANS[i - 1].limits.importRows < PLANS[i].limits.importRows);
+    for (const key of Object.keys(PLANS[0].limits))
+      assert.ok(PLANS[i - 1].limits[key] <= PLANS[i].limits[key]);
   }
-  assert.deepEqual(PLANS[2].limits, {
+  assert.deepEqual(PLAN_BY_ID["pro-plan"].limits, {
     importRows: 100,
     listItems: 128,
     metaobjectFields: 25,
   });
+  assert.equal(PLAN_BY_ID["pro-plan"].amount, 55);
+  assert.equal(PLANS.at(-1).unlimited, true);
 });
 test("entitlements use actual ACTIVE Shopify names; cancelled tiers cannot increase limits", async () => {
   for (const plan of PLANS)

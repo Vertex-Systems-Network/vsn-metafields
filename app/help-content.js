@@ -130,7 +130,7 @@ const TOPICS = [
         (p) =>
           `${p.label}: $${p.amount} USD/30 days, ${p.limits.importRows} rows per import, ${p.limits.listItems} items per list and ${p.limits.metaobjectFields} fields per new metaobject definition.`,
       ).join(" ") +
-        " Pro also includes public metaobject publishing and failed-import retry preparation.",
+        " Pro and larger plans also include public metaobject publishing and failed-import retry preparation; Unlimited has no plan limit on import rows.",
       "Start a 5-day trial for a new subscription. Shopify displays the billing details for your approval; switching an active plan does not start a new trial.",
       "Return to the app and refresh subscription status. Existing Pro subscriptions keep pro-plan, $55 USD/30 days and their original trial terms.",
     ],
