@@ -6,8 +6,11 @@ import { join, resolve } from "node:path";
 import { execFileSync } from "node:child_process";
 import { createRequire } from "node:module";
 import { parseImportCsv, exportValueCsv } from "../app/bulk-csv.js";
+import { PLAN_BY_ID } from "../app/billing-config.js";
 import {
   previewImport,
+  validatePreviewChunk,
+  PREVIEW_CHUNK,
   runImportChunk,
   retryImport,
   readJob,
@@ -490,4 +493,58 @@ test("META-011 a validated order-only redaction can remove its matching job and 
   }), 1);
   assert.equal(await db.metafieldJob.findUnique({where:{id:"redact-order-17"}}),null);
   assert.ok(await db.metafieldJob.findUnique({where:{id:"redact-order-other"}}));
+});
+
+test("large plans parse bigger CSV files while the default stays at 100 rows", () => {
+  const rows = exportValueCsv(Array.from({ length: 101 }, (_, i) => row(i)));
+  assert.throws(() => parseImportCsv(rows), /100/);
+  assert.equal(parseImportCsv(rows, 500).length, 101);
+  assert.throws(
+    () => parseImportCsv(exportValueCsv(Array.from({ length: 501 }, (_, i) => row(i))), 500),
+    /500/,
+  );
+});
+
+test("large previews validate in chunks, keep whole-file duplicates and block apply until ready", async () => {
+  const admin = api(),
+    business = PLAN_BY_ID["business-plan"],
+    count = PREVIEW_CHUNK * 2 + 7,
+    items = Array.from({ length: count }, (_, i) => row(5000 + i));
+  items.push(row(5000)); // duplicate of the first row, beyond the first chunk
+  let job = await previewImport(admin, db, shop, exportValueCsv(items), business);
+  assert.equal(job.status, "validating");
+  assert.equal(job.cursor, PREVIEW_CHUNK);
+  assert.equal(job.rows[PREVIEW_CHUNK].pending, true);
+  await assert.rejects(
+    runImportChunk(admin, db, shop, apply(job), business),
+    /still validating|finishes validating/,
+  );
+  let calls = 1;
+  while (job.status === "validating") {
+    job = await validatePreviewChunk(admin, db, shop, { id: job.id }, business);
+    calls++;
+  }
+  assert.equal(calls, Math.ceil((count + 1) / PREVIEW_CHUNK));
+  assert.equal(job.status, "preview");
+  assert.equal(job.cursor, 0);
+  assert.equal(job.rows.length, count + 1);
+  assert.ok(job.rows.slice(0, count).every((r) => r.valid && !r.pending));
+  assert.equal(job.rows.at(-1).valid, false);
+  assert.match(job.rows.at(-1).error, /Duplicate/);
+  assert.equal(admin.writes, 0);
+  await db.metafieldJob.delete({ where: { id: job.id } });
+});
+
+test("plan import limits still reject oversized files before any Shopify read", async () => {
+  const admin = api();
+  await assert.rejects(
+    previewImport(
+      admin,
+      db,
+      shop,
+      exportValueCsv(Array.from({ length: 21 }, (_, i) => row(9000 + i))),
+      PLAN_BY_ID["growth-plan"],
+    ),
+    /Growth allows 20/,
+  );
 });

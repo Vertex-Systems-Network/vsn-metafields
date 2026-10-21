@@ -1,23 +1,27 @@
 import ActionButton from "../components/ActionButton";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { Link, useFetcher, useLocation } from "react-router";
-import { exportValueCsv } from "../bulk-csv";
+import { CSV_MAX_BYTES, csvByteLimit, exportValueCsv } from "../bulk-csv";
 import { createCsvFileSelection } from "../csv-file-selection";
 import { downloadCsv } from "../download-csv";
 import { PageIntro, HelpLink } from "../components/Workspace";
 import { LoadingState } from "../components/LoadingState";
+const ROW_PREVIEW_LIMIT = 200;
+
 export default function Import() {
   const list = useFetcher(),
     detail = useFetcher(),
     mutation = useFetcher(),
     location = useLocation();
   const fileSelection = useRef(null);
-  if (!fileSelection.current) fileSelection.current = createCsvFileSelection();
+  if (!fileSelection.current)
+    fileSelection.current = createCsvFileSelection(CSV_MAX_BYTES);
   const [csv, setCsv] = useState(""),
     [selected, setSelected] = useState(new URLSearchParams(location.search).get("id") || ""),
     [confirmed, setConfirmed] = useState(false),
     [visibleExport, setVisibleExport] = useState(null),
-    [showTemplate, setShowTemplate] = useState(false);
+    [showTemplate, setShowTemplate] = useState(false),
+    [autoApply, setAutoApply] = useState(false);
   const templateCsv = exportValueCsv([
     {
       ownerType: "PRODUCT",
@@ -58,6 +62,39 @@ export default function Import() {
   }, [mutation.data, load, url, loadDetail]);
   const job = detail.data?.job?.id === selected ? detail.data.job : null,
     busy = mutation.state !== "idle";
+  const maxBytes = csvByteLimit(list.data?.plan?.limits?.importRows ?? 100);
+  // Large jobs validate and apply in bounded server chunks; keep requesting
+  // the next chunk until the job settles or a request fails.
+  const idle =
+    mutation.state === "idle" && detail.state === "idle" && !mutation.data?.error;
+  const nextChunk =
+    job && idle
+      ? job.status === "validating"
+        ? "validate"
+        : autoApply && job.status === "paused"
+          ? "apply"
+          : null
+      : null;
+  useEffect(() => {
+    if (!nextChunk) return;
+    mutation.submit(
+      nextChunk === "validate"
+        ? { action: "validate", id: job.id }
+        : {
+            action: "apply",
+            id: job.id,
+            revision: job.revision,
+            confirm: `APPLY:${job.id}:${job.inputHash}`,
+          },
+      { method: "post", encType: "application/json", action: url() },
+    );
+    // job.revision changes after every chunk, so each revision submits once.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [nextChunk, job?.id, job?.revision]);
+  useEffect(() => {
+    if (!job || ["complete", "cancelled"].includes(job.status) || mutation.data?.error)
+      setAutoApply(false);
+  }, [job, mutation.data]);
   const beforeCsv = job ? exportValueCsv(
     job.rows
       .filter((row) => row.valid && row.before !== null)
@@ -89,7 +126,8 @@ export default function Import() {
       </s-text>
       <s-section heading="CSV input">
         <s-text>
-          Import product, variant or collection values, under 256 KB. This
+          Import product, variant or collection values in one CSV file. Large
+          files are validated and applied in chunks automatically. This
           workflow writes selected custom fields after preview and leaves
           definition metadata unchanged. Each value is a JSON-encoded string in
           value_json.
@@ -127,7 +165,11 @@ export default function Import() {
               const result = await fileSelection.current.read(file);
               if (result.status === "ready") setCsv(result.csv);
               if (result.status === "oversized")
-                window.alert("Use a CSV under 256 KB.");
+                window.alert("Use a smaller CSV file.");
+              else if (result.status === "ready" && file.size > maxBytes)
+                window.alert(
+                  `Your plan accepts CSV files under ${maxBytes >= 1000000 ? `${maxBytes / 1000000} MB` : `${maxBytes / 1000} KB`}.`,
+                );
               if (result.status === "unreadable")
                 window.alert("The CSV file could not be read. Choose it again.");
             }}
@@ -186,6 +228,21 @@ export default function Import() {
               Status: {job.status} · Processed: {job.cursor}/{job.rows.length} ·
               Revision: {job.revision}
             </s-text>
+            {(job.status === "validating" || autoApply) && (
+              <LoadingState
+                label={
+                  job.status === "validating"
+                    ? `Validating rows ${job.cursor} of ${job.rows.length}…`
+                    : `Applying rows ${job.cursor} of ${job.rows.length}…`
+                }
+              />
+            )}
+            {job.rows.length > ROW_PREVIEW_LIMIT && (
+              <s-text>
+                Showing the first {ROW_PREVIEW_LIMIT} of {job.rows.length} rows.
+                Export the proposed values to review every row.
+              </s-text>
+            )}
             <s-table>
               <s-table-header-row>
                 <s-table-header listSlot="primary">Row / resource</s-table-header>
@@ -194,7 +251,7 @@ export default function Import() {
                 <s-table-header>Result</s-table-header>
               </s-table-header-row>
               <s-table-body>
-                {job.rows.map((row, i) => (
+                {job.rows.slice(0, ROW_PREVIEW_LIMIT).map((row, i) => (
                   <s-table-row key={row.row}>
                     <s-table-cell>
                       {row.row} / {row.ownerId}
@@ -210,7 +267,11 @@ export default function Import() {
                     </s-table-cell>
                     <s-table-cell>
                       {job.results[i]?.status ||
-                        (row.valid ? "valid" : "invalid")}{" "}
+                        (row.pending
+                          ? "validating"
+                          : row.valid
+                            ? "valid"
+                            : "invalid")}{" "}
                       {job.results[i]?.error || row.error}
                     </s-table-cell>
                   </s-table-row>
@@ -270,18 +331,22 @@ export default function Import() {
                   variant="primary"
                   loading={busy}
                   disabled={
-                    busy || !confirmed || !job.rows.some((r) => r.valid)
+                    busy ||
+                    autoApply ||
+                    !confirmed ||
+                    !job.rows.some((r) => r.valid)
                   }
-                  onClick={() =>
+                  onClick={() => {
+                    setAutoApply(true);
                     submit({
                       action: "apply",
                       id: job.id,
                       revision: job.revision,
                       confirm: `APPLY:${job.id}:${job.inputHash}`,
-                    })
-                  }
+                    });
+                  }}
                 >
-                  Apply / resume next chunk
+                  Apply all valid rows
                 </ActionButton>
               </>
             )}
