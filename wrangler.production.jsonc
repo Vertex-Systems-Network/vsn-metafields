@@ -7,7 +7,7 @@
     "directory": "build/client"
   },
   "triggers": {
-    "crons": ["0 * * * *"]
+    "crons": []
   },
   "observability": {
     "enabled": true
