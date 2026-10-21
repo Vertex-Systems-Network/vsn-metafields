@@ -3,7 +3,7 @@
 
 These values are NOT estimates of coding effort. A check earns 1 point only if
 its specified acceptance evidence exists and it is explicitly marked verified.
-Updating a checklist requires updating the evidence and README in the same PR.
+Updating a checklist requires updating the evidence and docs/engineering-status.md in the same PR.
 """
 from __future__ import annotations
 
@@ -14,7 +14,7 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parents[1]
 PROGRESS = ROOT / "config/ai/pending-acceptance-progress.json"
 PLAN = ROOT / "config/ai/execution-plan.json"
-README = ROOT / "README.md"
+README = ROOT / "docs/engineering-status.md"
 START = "<!-- META_PENDING_ACCEPTANCE_PROGRESS_START -->"
 END = "<!-- META_PENDING_ACCEPTANCE_PROGRESS_END -->"
 QUEUE = ("META-007", "META-009", "META-006", "META-010", "META-011", "META-012")
