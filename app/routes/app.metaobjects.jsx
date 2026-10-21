@@ -395,7 +395,10 @@ export default function Metaobjects() {
         )}
       </s-section>
       {definition && (
-        <s-section heading={editing ? "Edit entry" : "Create an entry"}>
+        <s-section
+          id="entry-editor"
+          heading={editing ? "Edit entry" : "Create an entry"}
+        >
           <s-text-field
             label="Handle"
             value={handle}
@@ -591,6 +594,14 @@ export default function Metaobjects() {
                         freshEntry.reset();
                         setRefreshTarget(null);
                         setEditing(entry);
+                        requestAnimationFrame(() =>
+                          document
+                            .getElementById("entry-editor")
+                            ?.scrollIntoView({
+                              behavior: "smooth",
+                              block: "start",
+                            }),
+                        );
                         setHandle(entry.handle);
                         setValues(
                           Object.fromEntries(

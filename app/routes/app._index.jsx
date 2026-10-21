@@ -232,6 +232,11 @@ export default function Index() {
     setValidations(JSON.stringify(field.validations || []));
     setStorefront(PUBLIC_OWNERS.has(ownerType) ? field.storefront : "NONE");
     setPin(Number.isInteger(field.pinnedPosition));
+    requestAnimationFrame(() =>
+      document
+        .getElementById("definition-editor")
+        ?.scrollIntoView({ behavior: "smooth", block: "start" }),
+    );
   };
   const changeOwner = (value) => {
     setOwnerType(value);
