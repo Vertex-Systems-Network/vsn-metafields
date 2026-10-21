@@ -7,7 +7,7 @@ export const PRO_PLAN = Object.freeze({
   trialDays: 5,
 });
 
-const tier = (id, label, amount, description, limits, features = {}) =>
+const tier = (id, label, amount, description, limits, features = {}, extra = {}) =>
   Object.freeze({
     id,
     name: id,
@@ -23,8 +23,19 @@ const tier = (id, label, amount, description, limits, features = {}) =>
       retryImports: false,
       ...features,
     }),
+    ...extra,
   });
+const FULL = { publicMetaobjects: true, retryImports: true };
+// Shopify caps list values at 128 items; the app caps metaobject definitions
+// at 25 fields. Tiers above Pro differ by import capacity only.
+const MAX = { listItems: 128, metaobjectFields: 25 };
+// Unlimited has no plan limit on import rows; one CSV file is still bounded
+// by IMPORT_ROWS_PER_FILE for request safety.
+export const IMPORT_ROWS_PER_FILE = 10000;
 export const PLANS = Object.freeze([
+  tier("lite-plan", "Lite", 9, "Try typed fields on a small catalog.", {
+    importRows: 2, listItems: 4, metaobjectFields: 1,
+  }),
   tier(
     "starter-plan",
     "Starter",
@@ -44,8 +55,26 @@ export const PLANS = Object.freeze([
     "Pro",
     PRO_PLAN.amount,
     "The full workspace for a complex catalog.",
-    { importRows: 100, listItems: 128, metaobjectFields: 25 },
-    { publicMetaobjects: true, retryImports: true },
+    { importRows: 100, ...MAX },
+    FULL,
+  ),
+  tier("business-plan", "Business", 79, "Bigger imports for growing catalogs.", {
+    importRows: 500, ...MAX,
+  }, FULL),
+  tier("advanced-plan", "Advanced", 99, "High-volume imports for large stores.", {
+    importRows: 1000, ...MAX,
+  }, FULL),
+  tier("enterprise-plan", "Enterprise", 149, "Catalog-scale imports for big teams.", {
+    importRows: 5000, ...MAX,
+  }, FULL),
+  tier(
+    "unlimited-plan",
+    "Unlimited",
+    199,
+    "Every option at its maximum, with no plan limits.",
+    { importRows: IMPORT_ROWS_PER_FILE, ...MAX },
+    FULL,
+    { unlimited: true },
   ),
 ]);
 export const PLAN_BY_ID = Object.freeze(
