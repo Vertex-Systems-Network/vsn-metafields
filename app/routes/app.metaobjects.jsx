@@ -145,7 +145,8 @@ export default function Metaobjects() {
     Array.isArray(entries.data?.nodes)
       ? entries.data.nodes
       : [];
-  const fieldLimit = catalog.data?.plan?.limits?.metaobjectFields || 25;
+  // Until the plan loads, allow no new fields rather than guessing a tier.
+  const fieldLimit = catalog.data?.plan?.limits?.metaobjectFields ?? 0;
   const canPublish = catalog.data?.plan?.features?.publicMetaobjects === true;
   return (
     <s-page inline-size="large" heading="Reusable metaobjects">

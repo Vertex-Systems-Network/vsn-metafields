@@ -77,6 +77,14 @@ export const PLANS = Object.freeze([
     { unlimited: true },
   ),
 ]);
+// Display text for a plan limit; Unlimited has no plan limit on import rows.
+export const limitText = (plan, key) =>
+  plan?.limits?.[key] === undefined
+    ? "—"
+    : plan.unlimited && key === "importRows"
+      ? "Unlimited"
+      : plan.limits[key].toLocaleString("en-US");
+
 export const PLAN_BY_ID = Object.freeze(
   Object.fromEntries(PLANS.map((p) => [p.id, p])),
 );
