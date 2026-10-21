@@ -61,6 +61,45 @@ async function getActiveSubscriptions(admin, includeRecent = false) {
   return { subscriptions, recentSubscriptions };
 }
 
+async function isDevelopmentStore(admin) {
+  const response = await admin.graphql(`#graphql
+    query ShopPlan { shop { plan { partnerDevelopment } } }`);
+  const json = await response.json();
+  return json?.data?.shop?.plan?.partnerDevelopment === true;
+}
+
+// Once Shopify App Pricing is enabled in the Partner Dashboard, the Billing API
+// rejects new charges; merchants then pick or cancel plans on Shopify's hosted page.
+const isManagedPricingError = (error) =>
+  /shopify app pricing|managed pricing/i.test(
+    String(error?.message || error || ""),
+  );
+
+async function managedPricingUrl(admin, shop) {
+  const response = await admin.graphql(`#graphql
+    query AppHandle { currentAppInstallation { app { handle } } }`);
+  const json = await response.json();
+  const handle = json?.data?.currentAppInstallation?.app?.handle;
+  const store = String(shop || "").replace(/\.myshopify\.com$/i, "");
+  if (!/^[a-z0-9][a-z0-9-]*$/i.test(handle || "") ||
+      !/^[a-z0-9][a-z0-9-]*$/i.test(store))
+    throw new Error("Could not open Shopify plan selection.");
+  return `https://admin.shopify.com/store/${store}/charges/${handle}/pricing_plans`;
+}
+
+async function managedPricingResponse(admin, shop) {
+  return Response.json(
+    {
+      ok: true,
+      managed: true,
+      confirmationUrl: validateBillingConfirmation(
+        await managedPricingUrl(admin, shop),
+      ),
+    },
+    { headers: { "Cache-Control": "no-store" } },
+  );
+}
+
 // ─── GET: fetch subscription status ───────────────────────────────────────────
 export const loader = async ({ request }) => {
   const url = new URL(request.url);
@@ -245,6 +284,8 @@ export const action = async ({ request }) => {
         : (data?.data?.appSubscriptionCancel?.userErrors ?? []);
 
       if (errors.length > 0) {
+        if (isManagedPricingError(errors[0].message))
+          return managedPricingResponse(admin, session.shop);
         return Response.json(
           { ok: false, error: errors[0].message },
           { status: 400 },
@@ -266,7 +307,13 @@ export const action = async ({ request }) => {
         subscription: data?.data?.appSubscriptionCancel?.appSubscription,
       });
     } catch (error) {
-      //console.error("CANCEL ERROR:", error);
+      if (isManagedPricingError(error)) {
+        try {
+          return await managedPricingResponse(admin, session.shop);
+        } catch {
+          // Fall through to the generic failure below.
+        }
+      }
       return Response.json(
         { ok: false, error: "Failed to cancel subscription." },
         { status: 500 },
@@ -295,7 +342,10 @@ export const action = async ({ request }) => {
         process.env.SHOPIFY_API_KEY,
         selectedPlan.id,
       );
-      const testBilling = billingIsTest(process.env);
+      // Partner and developer stores always get free test charges, including
+      // Shopify App Review stores, while real merchant stores pay in production.
+      const testBilling =
+        billingIsTest(process.env) || (await isDevelopmentStore(admin));
       const activeSubscriptions = await getActiveSubscriptions(admin);
       const duplicateActivePlan = activeSubscriptions.find(
         (subscription) =>
@@ -373,6 +423,8 @@ export const action = async ({ request }) => {
         : (data?.data?.appSubscriptionCreate?.userErrors ?? []);
 
       if (errors.length > 0) {
+        if (isManagedPricingError(errors[0].message))
+          return managedPricingResponse(admin, session.shop);
         return Response.json(
           { ok: false, error: errors[0].message },
           { status: 400 },
@@ -398,7 +450,13 @@ export const action = async ({ request }) => {
         { headers: { "Cache-Control": "no-store" } },
       );
     } catch (error) {
-      //console.error("CREATE SUBSCRIPTION ERROR:", error);
+      if (isManagedPricingError(error)) {
+        try {
+          return await managedPricingResponse(admin, session.shop);
+        } catch {
+          // Fall through to the generic failure below.
+        }
+      }
       return Response.json(
         { ok: false, error: "Failed to create subscription." },
         { status: 500 },

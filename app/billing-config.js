@@ -52,13 +52,21 @@ export const PLAN_BY_ID = Object.freeze(
   Object.fromEntries(PLANS.map((p) => [p.id, p])),
 );
 
+// Billing API charges carry the plan id ("growth-plan"); Shopify App Pricing
+// subscriptions may carry the Partner Dashboard display name ("Growth Plan").
+export function planForName(name) {
+  const key = String(name || "").toLowerCase().replace(/[^a-z]+/g, " ")
+    .replace(/\bplan\b/g, "").trim();
+  return PLAN_BY_ID[`${key}-plan`] || null;
+}
+
 // ACTIVE is verified by Shopify. Preserve the prior any-active-subscription
 // contract for older provider names; a client cannot choose its entitlement.
 export function planFromSubscriptions(subscriptions) {
   const active = subscriptions.filter((s) => s.status === "ACTIVE");
   if (!active.length) return null;
   return active.reduce((best, s) => {
-    const plan = PLAN_BY_ID[s.name] || PLAN_BY_ID[PRO_PLAN.id];
+    const plan = planForName(s.name) || PLAN_BY_ID[PRO_PLAN.id];
     return !best || plan.amount > best.amount ? plan : best;
   }, null);
 }

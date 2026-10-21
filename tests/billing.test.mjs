@@ -33,6 +33,7 @@ test("Shopify confirmation opens directly in the top window and normalizes legac
 import {
   PRO_PLAN,
   PLAN_BY_ID,
+  planForName,
   planFromSubscriptions,
 } from "../app/billing-config.js";
 
@@ -318,5 +319,103 @@ test("actual billing route fails closed on query errors, duplicate plans and mut
     assert.equal(writes, mutation ? 1 : 0);
     if (mutation)
       assert.equal((await response.json()).error, "Billing unavailable");
+  }
+});
+
+test("Shopify App Pricing rejection sends create and cancel to the hosted plan page", async () => {
+  const managedError = "Managed Pricing Apps cannot use the Billing API (to create charges).";
+  const handleQuery = /currentAppInstallation \{ app \{ handle \} \}/;
+  const cases = [
+    ["create userError", createRequest("starter-plan"), (query) =>
+      /appSubscriptionCreate/.test(query)
+        ? Response.json({ data: { appSubscriptionCreate: { userErrors: [{ message: managedError }] } } })
+        : null],
+    ["create thrown", createRequest("growth-plan"), (query) => {
+      if (/appSubscriptionCreate/.test(query)) throw new Error(managedError);
+      return null;
+    }],
+    ["cancel userError", (() => {
+      const body = new FormData();
+      body.set("actionType", "cancel");
+      body.set("id", "gid://shopify/AppSubscription/1");
+      return new Request("https://staging.example/app/api/status", { method: "POST", body });
+    })(), (query) =>
+      /appSubscriptionCancel/.test(query)
+        ? Response.json({ data: { appSubscriptionCancel: { userErrors: [{ message: managedError }] } } })
+        : null],
+  ];
+  for (const [name, request, mutation] of cases) {
+    const admin = {
+      graphql: async (query) => {
+        if (handleQuery.test(query))
+          return Response.json({ data: { currentAppInstallation: { app: { handle: "vsn-metafields" } } } });
+        const handled = mutation(query);
+        if (handled) return handled;
+        return Response.json({ data: { currentAppInstallation: { activeSubscriptions: [
+          { id: "gid://shopify/AppSubscription/1", name: PRO_PLAN.name, status: "ACTIVE" },
+        ] } } });
+      },
+    };
+    const response = await route(admin).action({ request });
+    assert.equal(response.status, 200, name);
+    const payload = await response.json();
+    assert.equal(payload.managed, true, name);
+    assert.equal(
+      payload.confirmationUrl,
+      "https://admin.shopify.com/store/example/charges/vsn-metafields/pricing_plans",
+      name,
+    );
+  }
+});
+
+test("unrelated billing errors never redirect to the hosted plan page", async () => {
+  const admin = {
+    graphql: async (query) => {
+      if (/appSubscriptionCreate/.test(query))
+        return Response.json({ data: { appSubscriptionCreate: { userErrors: [{ message: "Price must be positive" }] } } });
+      assert.doesNotMatch(query, /app \{ handle \}/);
+      return Response.json({ data: { currentAppInstallation: { activeSubscriptions: [] } } });
+    },
+  };
+  const response = await route(admin).action({ request: createRequest() });
+  assert.equal(response.status, 400);
+  assert.equal((await response.json()).managed, undefined);
+});
+
+test("App Pricing display names map to the same tier as Billing API plan ids", () => {
+  for (const [name, id] of [
+    ["pro-plan", "pro-plan"], ["Pro Plan", "pro-plan"], ["Pro", "pro-plan"],
+    ["growth-plan", "growth-plan"], ["Growth Plan", "growth-plan"], ["Growth", "growth-plan"],
+    ["starter-plan", "starter-plan"], ["Starter Plan", "starter-plan"], ["STARTER", "starter-plan"],
+  ]) {
+    assert.equal(planForName(name)?.id, id, name);
+    assert.equal(planFromSubscriptions([{ name, status: "ACTIVE" }]).id, id, name);
+  }
+  assert.equal(planForName("Enterprise"), null);
+  // Legacy unnamed charges keep the existing Pro entitlement.
+  assert.equal(planFromSubscriptions([{ name: "old-charge", status: "ACTIVE" }]).id, "pro-plan");
+});
+
+test("partner and developer stores get free test charges even on the live app", async () => {
+  for (const [partnerDevelopment, expected] of [[true, true], [false, false]]) {
+    let variables;
+    const admin = {
+      graphql: async (query, options) => {
+        if (/partnerDevelopment/.test(query))
+          return Response.json({ data: { shop: { plan: { partnerDevelopment } } } });
+        if (!options)
+          return Response.json({ data: { currentAppInstallation: { activeSubscriptions: [] } } });
+        variables = options.variables;
+        return Response.json({ data: { appSubscriptionCreate: {
+          confirmationUrl: "https://example.myshopify.com/admin/charges/1", userErrors: [],
+        } } });
+      },
+    };
+    const response = await route(admin, {
+      APP_ENV: "production", NODE_ENV: "production", SHOPIFY_API_KEY: "abc123",
+    }).action({ request: createRequest() });
+    assert.equal(response.status, 200);
+    assert.equal(variables.test, expected);
+    assert.equal((await response.json()).test, expected);
   }
 });

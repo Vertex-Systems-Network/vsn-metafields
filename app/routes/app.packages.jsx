@@ -1,7 +1,7 @@
 import { useFetcher, useLocation } from "react-router";
 import { useEffect, useRef, useState } from "react";
 import { openBillingApproval, submitBilling } from "../billing-client";
-import { PLAN_BY_ID, PLANS, planFromSubscriptions } from "../billing-config";
+import { PLAN_BY_ID, PLANS, planForName, planFromSubscriptions } from "../billing-config";
 import { PageIntro, HelpLink } from "../components/Workspace";
 import { LoadingState } from "../components/LoadingState";
 
@@ -30,7 +30,7 @@ export default function PackagesPage() {
     ? PLAN_BY_ID[params.get("requested_plan")]
     : null;
   const latestRequest = Array.isArray(statusFetcher.data?.recentSubscriptions)
-    ? statusFetcher.data.recentSubscriptions.find((item) => PLAN_BY_ID[item.name])
+    ? statusFetcher.data.recentSubscriptions.find((item) => planForName(item.name))
     : null;
   const requestAge = Date.now() - Date.parse(latestRequest?.createdAt);
   const recentRequest = latestRequest &&
@@ -154,7 +154,7 @@ export default function PackagesPage() {
           role="status"
         >
           <strong>
-            Latest {PLAN_BY_ID[recentRequest.name].label} request: {recentRequest.status.toLowerCase()}.
+            Latest {planForName(recentRequest.name).label} request: {recentRequest.status.toLowerCase()}.
           </strong>{" "}
           {recentRequest.status === "PENDING"
             ? "Shopify has not activated this plan. Open its approval link if available, then refresh subscription status."

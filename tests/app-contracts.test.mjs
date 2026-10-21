@@ -1207,3 +1207,14 @@ test("production runtime entitlement hotfix is exact-source and subscription-saf
     /Rollback-window closure is blocked while a production runtime hotfix is pending acceptance/
   );
 });
+
+test("Local deploy cannot push the default or production Shopify config", async () => {
+  const { spawnSync } = await import("node:child_process");
+  const pkg = JSON.parse(read("package.json"));
+  assert.equal(pkg.scripts.deploy, "node scripts/guarded-deploy.mjs");
+  for (const args of [[], ["--config", "cloudflare-production"], ["--config=cloudflare-staging"]]) {
+    const run = spawnSync(process.execPath, ["scripts/guarded-deploy.mjs", ...args], { encoding: "utf8" });
+    assert.notEqual(run.status, 0);
+    assert.match(run.stderr, /Refusing/);
+  }
+});
