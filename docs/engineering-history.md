@@ -1,6 +1,6 @@
 # Engineering history
 
-Engineering checkpoints and production-migration records that used to live in the README. The current, evidence-driven acceptance table is still in the [README](../README.md#engineering-status).
+Engineering checkpoints and production-migration records that used to live in the README. The current, evidence-driven acceptance table is in [engineering status](engineering-status.md).
 
 ## Current engineering checkpoint — 2026-10-19
 
