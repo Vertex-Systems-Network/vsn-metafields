@@ -548,3 +548,25 @@ test("plan import limits still reject oversized files before any Shopify read", 
     /Growth allows 20/,
   );
 });
+
+test("re-importing the same file updates in place: no second write and no duplicate value", async () => {
+  const admin = api(),
+    csv = exportValueCsv([row(7001, "first"), row(7002, "second")]);
+  const first = await previewImport(admin, db, shop, csv);
+  const done = await runImportChunk(admin, db, shop, apply(first));
+  assert.deepEqual(done.results.map((r) => r.status), ["saved", "saved"]);
+  assert.equal(admin.writes, 2);
+  // Same file again: values already match, so nothing is written.
+  const again = await previewImport(admin, db, shop, csv);
+  const redo = await runImportChunk(admin, db, shop, apply(again));
+  assert.deepEqual(redo.results.map((r) => r.status), ["unchanged", "unchanged"]);
+  assert.equal(admin.writes, 2);
+  // A changed value replaces the existing one for that product and key.
+  const changed = await previewImport(admin, db, shop, exportValueCsv([row(7001, "updated")]));
+  assert.equal(changed.rows[0].before, "first");
+  await runImportChunk(admin, db, shop, apply(changed));
+  assert.equal(admin.state.get("gid://shopify/Product/7001").value, "updated");
+  assert.equal(admin.writes, 3);
+  for (const job of [first, again, changed])
+    await db.metafieldJob.delete({ where: { id: job.id } });
+});

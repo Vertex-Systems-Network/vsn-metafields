@@ -220,7 +220,7 @@ jobs:
                       )
 
                   print("staging_runtime_health=pass")
-                  print("staging_billing_contract=5_days_usd_55")
+                  print("staging_billing_contract=5_days_usd_60")
                   break
               except Exception as exc:
                   last_error = exc
