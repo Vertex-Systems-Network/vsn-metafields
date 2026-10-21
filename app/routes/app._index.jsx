@@ -8,6 +8,7 @@ import { editableValueType, valueResponseMatches } from "../value-types";
 import { PageIntro, HelpLink } from "../components/Workspace";
 import { LoadingState } from "../components/LoadingState";
 import { useAppName } from "../components/AppIdentity";
+import { limitText } from "../billing-config";
 import SearchableSelect from "../components/SearchableSelect";
 import ValidationEditor from "../components/ValidationEditor";
 import FieldIcon from "../components/FieldIcon";
@@ -327,16 +328,16 @@ export default function Index() {
           </div>
         </div>
         <div className="vsn-hero-summary">
-          <strong>{statusFetcher.data.plan?.label || "Premium"} workspace</strong>
+          <strong>{statusFetcher.data.plan?.label || "Your"} workspace</strong>
           <span>Shopify subscription verified</span>
           <dl>
             <div>
               <dt>Import rows</dt>
-              <dd>{statusFetcher.data.plan?.limits?.importRows || 100}</dd>
+              <dd>{limitText(statusFetcher.data.plan, "importRows")}</dd>
             </div>
             <div>
               <dt>List items</dt>
-              <dd>{statusFetcher.data.plan?.limits?.listItems || 128}</dd>
+              <dd>{limitText(statusFetcher.data.plan, "listItems")}</dd>
             </div>
             <div>
               <dt>Theme blocks</dt>

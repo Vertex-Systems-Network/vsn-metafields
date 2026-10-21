@@ -3,16 +3,12 @@ import { useEffect, useRef, useState } from "react";
 import { openBillingApproval, submitBilling } from "../billing-client";
 import {
   IMPORT_ROWS_PER_FILE,
+  limitText,
   PLAN_BY_ID,
   PLANS,
   planForName,
   planFromSubscriptions,
 } from "../billing-config";
-
-const limitText = (plan, key) =>
-  plan.unlimited && key === "importRows"
-    ? "Unlimited"
-    : plan.limits[key].toLocaleString("en-US");
 
 const COMPARISON_ROWS = [
   ["Price (USD / 30 days)", (p) => `$${p.amount}`],

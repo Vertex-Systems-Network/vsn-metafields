@@ -811,3 +811,46 @@ test("META-007 delete route shares existing-entry lock and fails closed when the
   assert.notEqual(response.status, 200);
   assert.deepEqual(calls, ["lock", "delete", "lock"]);
 });
+
+test("every plan's advertised limits are exactly what the server enforces", async () => {
+  const csvRow = (i) => ({
+    ownerType: "PRODUCT",
+    ownerId: `gid://shopify/Product/${i}`,
+    namespace: "vsn_test",
+    key: "care",
+    type: "single_line_text_field",
+    value: "x",
+  });
+  for (const plan of PLANS) {
+    // Shopify maps each active subscription name back to this exact tier.
+    assert.equal(planFromSubscriptions([{ name: plan.name, status: "ACTIVE" }]).id, plan.id);
+    const { listItems, metaobjectFields, importRows } = plan.limits;
+    const list = (n) => JSON.stringify(Array(n).fill("a"));
+    assert.doesNotThrow(() => assertListValue(plan, "list.single_line_text_field", list(listItems)));
+    assert.throws(
+      () => assertListValue(plan, "list.single_line_text_field", list(listItems + 1)),
+      (e) => e.code === "plan_limit",
+      plan.id,
+    );
+    assert.doesNotThrow(() => assertPlanCount(plan, "metaobjectFields", metaobjectFields, "fields"));
+    assert.throws(
+      () => assertPlanCount(plan, "metaobjectFields", metaobjectFields + 1, "fields"),
+      (e) => e.code === "plan_limit",
+      plan.id,
+    );
+    await assert.rejects(
+      previewImport({}, {}, "s.myshopify.com",
+        exportValueCsv(Array.from({ length: importRows + 1 }, (_, i) => csvRow(i))), plan),
+      /allows|rows/,
+      plan.id,
+    );
+    for (const feature of ["publicMetaobjects", "retryImports"]) {
+      const check = () => assertPlanFeature(plan, feature, feature);
+      if (plan.features[feature]) assert.doesNotThrow(check, plan.id);
+      else assert.throws(check, (e) => e.code === "plan_limit", plan.id);
+    }
+  }
+  // Features unlock exactly from Premium (pro-plan) upward.
+  const premium = PLANS.findIndex((p) => p.id === "pro-plan");
+  PLANS.forEach((p, i) => assert.equal(p.features.publicMetaobjects, i >= premium, p.id));
+});
