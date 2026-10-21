@@ -320,3 +320,63 @@ test("actual billing route fails closed on query errors, duplicate plans and mut
       assert.equal((await response.json()).error, "Billing unavailable");
   }
 });
+
+test("Shopify App Pricing rejection sends create and cancel to the hosted plan page", async () => {
+  const managedError = "Managed Pricing Apps cannot use the Billing API (to create charges).";
+  const handleQuery = /currentAppInstallation \{ app \{ handle \} \}/;
+  const cases = [
+    ["create userError", createRequest("starter-plan"), (query) =>
+      /appSubscriptionCreate/.test(query)
+        ? Response.json({ data: { appSubscriptionCreate: { userErrors: [{ message: managedError }] } } })
+        : null],
+    ["create thrown", createRequest("growth-plan"), (query) => {
+      if (/appSubscriptionCreate/.test(query)) throw new Error(managedError);
+      return null;
+    }],
+    ["cancel userError", (() => {
+      const body = new FormData();
+      body.set("actionType", "cancel");
+      body.set("id", "gid://shopify/AppSubscription/1");
+      return new Request("https://staging.example/app/api/status", { method: "POST", body });
+    })(), (query) =>
+      /appSubscriptionCancel/.test(query)
+        ? Response.json({ data: { appSubscriptionCancel: { userErrors: [{ message: managedError }] } } })
+        : null],
+  ];
+  for (const [name, request, mutation] of cases) {
+    const admin = {
+      graphql: async (query) => {
+        if (handleQuery.test(query))
+          return Response.json({ data: { currentAppInstallation: { app: { handle: "vsn-metafields" } } } });
+        const handled = mutation(query);
+        if (handled) return handled;
+        return Response.json({ data: { currentAppInstallation: { activeSubscriptions: [
+          { id: "gid://shopify/AppSubscription/1", name: PRO_PLAN.name, status: "ACTIVE" },
+        ] } } });
+      },
+    };
+    const response = await route(admin).action({ request });
+    assert.equal(response.status, 200, name);
+    const payload = await response.json();
+    assert.equal(payload.managed, true, name);
+    assert.equal(
+      payload.confirmationUrl,
+      "https://admin.shopify.com/store/example/charges/vsn-metafields/pricing_plans",
+      name,
+    );
+  }
+});
+
+test("unrelated billing errors never redirect to the hosted plan page", async () => {
+  const admin = {
+    graphql: async (query) => {
+      if (/appSubscriptionCreate/.test(query))
+        return Response.json({ data: { appSubscriptionCreate: { userErrors: [{ message: "Price must be positive" }] } } });
+      assert.doesNotMatch(query, /app \{ handle \}/);
+      return Response.json({ data: { currentAppInstallation: { activeSubscriptions: [] } } });
+    },
+  };
+  const response = await route(admin).action({ request: createRequest() });
+  assert.equal(response.status, 400);
+  assert.equal((await response.json()).managed, undefined);
+});
