@@ -59,6 +59,18 @@ test("App Validation tracks React Router runtime config changes", () => {
   assert.equal(matches.length, 2);
 });
 
+test("App Validation runs for metafields acceptance records on PR and development push", () => {
+  const workflow = read(".github/workflows/app-validation.yml");
+
+  for (const pattern of [
+    '      - "docs/ai/METAFIELDS-WORK-UNITS.md"',
+    '      - "docs/ai/WORK-UNITS-CONTINUATION-*.md"',
+  ]) {
+    const matches = workflow.split(pattern).length - 1;
+    assert.equal(matches, 2, `${pattern} must trigger both PR and push validation`);
+  }
+});
+
 test("local React Router actions allow only the current Shopify tunnel origin", () => {
   const config = read("react-router.config.js");
 
