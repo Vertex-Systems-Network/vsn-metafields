@@ -33,6 +33,7 @@ test("Shopify confirmation opens directly in the top window and normalizes legac
 import {
   PRO_PLAN,
   PLAN_BY_ID,
+  planForName,
   planFromSubscriptions,
 } from "../app/billing-config.js";
 
@@ -379,4 +380,18 @@ test("unrelated billing errors never redirect to the hosted plan page", async ()
   const response = await route(admin).action({ request: createRequest() });
   assert.equal(response.status, 400);
   assert.equal((await response.json()).managed, undefined);
+});
+
+test("App Pricing display names map to the same tier as Billing API plan ids", () => {
+  for (const [name, id] of [
+    ["pro-plan", "pro-plan"], ["Pro Plan", "pro-plan"], ["Pro", "pro-plan"],
+    ["growth-plan", "growth-plan"], ["Growth Plan", "growth-plan"], ["Growth", "growth-plan"],
+    ["starter-plan", "starter-plan"], ["Starter Plan", "starter-plan"], ["STARTER", "starter-plan"],
+  ]) {
+    assert.equal(planForName(name)?.id, id, name);
+    assert.equal(planFromSubscriptions([{ name, status: "ACTIVE" }]).id, id, name);
+  }
+  assert.equal(planForName("Enterprise"), null);
+  // Legacy unnamed charges keep the existing Pro entitlement.
+  assert.equal(planFromSubscriptions([{ name: "old-charge", status: "ACTIVE" }]).id, "pro-plan");
 });
