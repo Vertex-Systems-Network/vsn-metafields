@@ -286,7 +286,10 @@ test("Cloudflare Worker entry delegates to the React Router server build", () =>
   assert.match(worker, /async scheduled\(/);
   assert.match(worker, /ctx\.waitUntil\(/);
   assert.match(worker, /purgeExpiredJobs\(db\)/);
+  assert.match(worker, /RETENTION_INTERVAL_MS/);
   assert.deepEqual(wrangler.triggers.crons, ["0 * * * *"]);
+  // Production has no cron quota left on the account; retention runs from traffic.
+  assert.deepEqual(JSON.parse(read("wrangler.production.jsonc")).triggers.crons, []);
 });
 
 test("SSR entry stays Web-Streams compatible for Workers and Node 22", () => {
