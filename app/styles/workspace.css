@@ -2049,3 +2049,6 @@ body {
 .vsn-comparison .vsn-no { color: #8a8f98; }
 .vsn-comparison-note { margin: -8px 0 20px; color: #5c5f62; font-size: 12px; }
 .vsn-visually-hidden { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; }
+
+/* Brand mark is a transparent logo image; no tile behind it. */
+.vsn-mark { background: none; border-radius: 0; object-fit: contain; }
