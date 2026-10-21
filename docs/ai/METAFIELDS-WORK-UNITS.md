@@ -69,3 +69,5 @@ Before the `development → main` release, every open PR and issue below must be
 | PR #124 Supabase source canonicalization | main | Close as obsolete | Production moved to Cloudflare + Neon; Supabase cleanup is a separate recorded decision. |
 | Issue #4 preserve subscriptions in Cloudflare migration | — | Close as completed | Production cutover, entitlement hotfix and rollback-window certification are recorded complete (`config/ai/project-state.json`). |
 | Issue #68 GitHub-managed pull refs follow-up | — | Keep open | Unresolved decision outside the app release; carried forward explicitly. |
+
+Status 2026-10-21: every row above was actioned as planned. #460 merged; #453's App Validation documentation triggers and contract test were ported into the release-record PR and #453 closed; dependency PRs closed after re-application in #461 or with the recorded reason; #148, #124 and issue #4 closed; issue #68 remains open by design.
