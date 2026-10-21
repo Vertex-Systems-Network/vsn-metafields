@@ -8,12 +8,13 @@ import {
 import { createPrismaClient } from "../db.server";
 import {
   previewImport,
+  validatePreviewChunk,
   runImportChunk,
   retryImport,
   readJob,
   publicJob,
 } from "../bulk-values.server";
-import { exportValueCsv } from "../bulk-csv";
+import { CSV_MAX_BYTES, exportValueCsv } from "../bulk-csv";
 import {
   featureJson,
   featureError,
@@ -83,11 +84,14 @@ export const action = async ({ request }) => {
   let db;
   try {
     const plan = await getPlanEntitlement(admin);
-    const input = await boundedJson(request, 300000);
+    // Large plans upload CSVs up to CSV_MAX_BYTES inside a JSON envelope.
+    const input = await boundedJson(request, CSV_MAX_BYTES + 500000);
     db = createPrismaClient();
     let job;
     if (input.action === "preview")
       job = await previewImport(admin, db, session.shop, input.csv, plan);
+    else if (input.action === "validate")
+      job = await validatePreviewChunk(admin, db, session.shop, input, plan);
     else if (input.action === "apply")
       job = await runImportChunk(admin, db, session.shop, input, plan);
     else if (input.action === "retry") {

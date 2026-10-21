@@ -35,7 +35,7 @@ test("tiers strictly increase capacity while preserving the current Pro contract
   assert.deepEqual(PRO_PLAN, {
     id: "pro-plan",
     name: "pro-plan",
-    amount: 55,
+    amount: 60,
     currencyCode: "USD",
     interval: "EVERY_30_DAYS",
     trialDays: 5,
@@ -55,7 +55,7 @@ test("tiers strictly increase capacity while preserving the current Pro contract
     listItems: 128,
     metaobjectFields: 25,
   });
-  assert.equal(PLAN_BY_ID["pro-plan"].amount, 55);
+  assert.equal(PLAN_BY_ID["pro-plan"].amount, 60);
   assert.equal(PLANS.at(-1).unlimited, true);
 });
 test("entitlements use actual ACTIVE Shopify names; cancelled tiers cannot increase limits", async () => {

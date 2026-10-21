@@ -6,12 +6,20 @@ export const CSV_HEADER = [
   "type",
   "value_json",
 ];
-export function parseImportCsv(source) {
+// Small jobs keep the original 256 KB bound; larger plans scale the file size
+// with their row allowance up to CSV_MAX_BYTES.
+export const CSV_MAX_BYTES = 5000000;
+export const csvByteLimit = (maxRows) =>
+  maxRows <= 100 ? 256000 : CSV_MAX_BYTES;
+export function parseImportCsv(source, maxRows = 100) {
+  const maxBytes = csvByteLimit(maxRows);
   if (
     typeof source !== "string" ||
-    new TextEncoder().encode(source).length > 256000
+    new TextEncoder().encode(source).length > maxBytes
   )
-    throw new RangeError("CSV must be under 256 KB.");
+    throw new RangeError(
+      `CSV must be under ${maxBytes >= 1000000 ? `${maxBytes / 1000000} MB` : `${maxBytes / 1000} KB`}.`,
+    );
   source = source.replace(/^\uFEFF/, "");
   const rows = [],
     row = [];
@@ -42,8 +50,8 @@ export function parseImportCsv(source) {
       row.length = 0;
       cell = "";
       closed = false;
-      if (rows.length > 101)
-        throw new RangeError("Import is limited to 100 rows per job.");
+      if (rows.length > maxRows + 1)
+        throw new RangeError(`Import is limited to ${maxRows} rows per job.`);
     } else {
       if (closed) throw new RangeError("Unexpected data after CSV quote.");
       cell += c;
@@ -56,9 +64,9 @@ export function parseImportCsv(source) {
   if (
     JSON.stringify(header) !== JSON.stringify(CSV_HEADER) ||
     !rows.length ||
-    rows.length > 100
+    rows.length > maxRows
   )
-    throw new RangeError("Use the supplied CSV header and 1–100 rows.");
+    throw new RangeError(`Use the supplied CSV header and 1–${maxRows} rows.`);
   return rows.map((values, index) => {
     if (values.length !== CSV_HEADER.length)
       return {

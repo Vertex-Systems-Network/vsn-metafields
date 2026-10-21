@@ -8,6 +8,7 @@ import {
 } from "./metafield-values.server.js";
 import { valuesEquivalent } from "./value-types.js";
 import { parseImportCsv } from "./bulk-csv.js";
+import { IMPORT_ROWS_PER_FILE } from "./billing-config.js";
 import { parseRetainedJobRows } from "./retained-job-snapshots.js";
 import { assertPlanCount, assertListValue } from "./plan-limits.server.js";
 
@@ -35,8 +36,66 @@ export async function readJob(db, shop, id) {
     throw new Error("Saved import preview failed integrity verification.");
   return job;
 }
+// Rows validated per preview request; each row costs 1–3 Shopify reads.
+export const PREVIEW_CHUNK = 50;
+const PREVIEW_TIME_BUDGET = 20000;
+const snapshotLimit = (rows) => Math.max(512000, rows * 5120);
+
+async function validatePreviewRow(admin, item, definitions, plan) {
+  const row = {
+    row: item.row,
+    ownerType: item.ownerType,
+    ownerId: item.ownerId,
+    namespace: item.namespace,
+    key: item.key,
+    type: item.type,
+    value: item.value,
+  };
+  try {
+    if (item.parseError) throw new RangeError(item.parseError);
+    if (!definitions.has(item.ownerType))
+      definitions.set(item.ownerType, await getDefinitions(admin, item.ownerType));
+    const definition = definitions
+      .get(item.ownerType)
+      .find((d) => d.namespace === item.namespace && d.key === item.key);
+    if (!definition || definition.type !== item.type)
+      throw new RangeError(
+        "Definition or type does not match the selected resource.",
+      );
+    row.value = validateValueInput(
+      item.ownerType,
+      item.ownerId,
+      definition,
+      item.value,
+    );
+    if (plan) assertListValue(plan, definition.type, row.value);
+    await verifyReferences(admin, definition.type, row.value);
+    const before = await readResourceValue(
+      admin,
+      item.ownerType,
+      item.ownerId,
+      item.namespace,
+      item.key,
+    );
+    row.before = before?.value ?? null;
+    row.compareDigest = before?.compareDigest ?? null;
+    row.valid = true;
+    return row;
+  } catch (error) {
+    // Invalid input has no use after preview; do not persist raw CSV fields.
+    return {
+      row: item.row,
+      valid: false,
+      error: String(error.message || "Validation failed.").slice(0, 300),
+    };
+  }
+}
+
 export async function previewImport(admin, db, shop, csv, plan) {
-  const input = parseImportCsv(csv);
+  const input = parseImportCsv(
+    csv,
+    Math.min(Math.max(plan?.limits?.importRows ?? 100, 100), IMPORT_ROWS_PER_FILE),
+  );
   if (plan)
     assertPlanCount(plan, "importRows", input.length, "rows per import job");
   await db.metafieldJob.deleteMany({
@@ -46,78 +105,64 @@ export async function previewImport(admin, db, shop, csv, plan) {
     throw new RangeError(
       "Keep at most 20 import jobs. Remove an old job first.",
     );
-  const definitions = new Map(),
-    identities = new Set(),
-    rows = [];
-  for (const item of input) {
-    let row = {
-      row: item.row,
-      ownerType: item.ownerType,
-      ownerId: item.ownerId,
-      namespace: item.namespace,
-      key: item.key,
-      type: item.type,
-      value: item.value,
+  // Duplicates are decided over the whole file before chunked validation.
+  const identities = new Set();
+  const pending = input.map((item) => {
+    const identity = `${item.ownerId}:${item.namespace}:${item.key}`;
+    const duplicate = !item.parseError && identities.has(identity);
+    identities.add(identity);
+    return {
+      ...item,
+      pending: true,
+      ...(duplicate && { parseError: "Duplicate field/resource in this job." }),
     };
-    try {
-      if (item.parseError) throw new RangeError(item.parseError);
-      const identity = `${item.ownerId}:${item.namespace}:${item.key}`;
-      if (identities.has(identity))
-        throw new RangeError("Duplicate field/resource in this job.");
-      identities.add(identity);
-      if (!definitions.has(item.ownerType))
-        definitions.set(
-          item.ownerType,
-          await getDefinitions(admin, item.ownerType),
-        );
-      const definition = definitions
-        .get(item.ownerType)
-        .find((d) => d.namespace === item.namespace && d.key === item.key);
-      if (!definition || definition.type !== item.type)
-        throw new RangeError(
-          "Definition or type does not match the selected resource.",
-        );
-      row.value = validateValueInput(
-        item.ownerType,
-        item.ownerId,
-        definition,
-        item.value,
-      );
-      if (plan) assertListValue(plan, definition.type, row.value);
-      await verifyReferences(admin, definition.type, row.value);
-      const before = await readResourceValue(
-        admin,
-        item.ownerType,
-        item.ownerId,
-        item.namespace,
-        item.key,
-      );
-      row.before = before?.value ?? null;
-      row.compareDigest = before?.compareDigest ?? null;
-      row.valid = true;
-    } catch (error) {
-      // Invalid input has no use after preview; do not persist raw CSV fields.
-      row = {
-        row: item.row,
-        valid: false,
-        error: String(error.message || "Validation failed.").slice(0, 300),
-      };
-    }
-    rows.push(row);
-  }
-  const encoded = JSON.stringify(rows);
-  if (new TextEncoder().encode(encoded).length > 512000)
-    throw new RangeError("Preview snapshots exceed 512 KB. Use a smaller job.");
+  });
+  const encoded = JSON.stringify(pending);
   const job = await db.metafieldJob.create({
     data: {
       id: randomUUID(),
       shop,
+      status: "validating",
       rowsJson: encoded,
       inputHash: hash(encoded),
       expiresAt: new Date(Date.now() + lifetime),
     },
   });
-  return publicJob(job);
+  return validatePreviewChunk(admin, db, shop, { id: job.id }, plan);
+}
+
+export async function validatePreviewChunk(admin, db, shop, input, plan) {
+  const job = await readJob(db, shop, input.id);
+  if (job.status !== "validating") return publicJob(job);
+  const rows = JSON.parse(job.rowsJson);
+  const definitions = new Map(),
+    start = Date.now();
+  let cursor = job.cursor;
+  const stopAt = Math.min(rows.length, cursor + PREVIEW_CHUNK);
+  for (; cursor < stopAt; cursor++) {
+    rows[cursor] = await validatePreviewRow(admin, rows[cursor], definitions, plan);
+    if (Date.now() - start > PREVIEW_TIME_BUDGET) {
+      cursor++;
+      break;
+    }
+  }
+  const done = cursor >= rows.length;
+  const encoded = JSON.stringify(rows);
+  if (new TextEncoder().encode(encoded).length > snapshotLimit(rows.length))
+    throw new RangeError("Preview snapshots are too large. Use a smaller job.");
+  const updated = await db.metafieldJob.updateMany({
+    where: { id: job.id, shop, revision: job.revision, status: "validating" },
+    data: {
+      rowsJson: encoded,
+      inputHash: hash(encoded),
+      status: done ? "preview" : "validating",
+      cursor: done ? 0 : cursor,
+      revision: { increment: 1 },
+    },
+  });
+  if (updated.count !== 1)
+    throw new RangeError("Preview changed; reload the job.");
+  return publicJob(await readJob(db, shop, job.id));
 }
 export async function runImportChunk(admin, db, shop, input, plan) {
   const job = await readJob(db, shop, input.id);
@@ -127,6 +172,8 @@ export async function runImportChunk(admin, db, shop, input, plan) {
     for (const row of rows.filter((r) => r.valid))
       assertListValue(plan, row.type, row.value);
   }
+  if (job.status === "validating")
+    throw new RangeError("Wait until the preview finishes validating.");
   if (
     input.confirm !== `APPLY:${job.id}:${job.inputHash}` ||
     Number(input.revision) !== job.revision

@@ -132,7 +132,7 @@ const TOPICS = [
       ).join(" ") +
         " Pro and larger plans also include public metaobject publishing and failed-import retry preparation; Unlimited has no plan limit on import rows.",
       "Start a 5-day trial for a new subscription. Shopify displays the billing details for your approval; switching an active plan does not start a new trial.",
-      "Return to the app and refresh subscription status. Existing Pro subscriptions keep pro-plan, $55 USD/30 days and their original trial terms.",
+      "Return to the app and refresh subscription status. Pro is $60 USD/30 days. Shopify notifies existing subscribers before a price change takes effect, and their original trial terms are kept.",
     ],
     faqs: [
       [
