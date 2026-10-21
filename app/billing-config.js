@@ -52,7 +52,7 @@ export const PLANS = Object.freeze([
   ),
   tier(
     PRO_PLAN.id,
-    "Pro",
+    "Premium",
     PRO_PLAN.amount,
     "The full workspace for a complex catalog.",
     { importRows: 100, ...MAX },
@@ -86,7 +86,8 @@ export const PLAN_BY_ID = Object.freeze(
 export function planForName(name) {
   const key = String(name || "").toLowerCase().replace(/[^a-z]+/g, " ")
     .replace(/\bplan\b/g, "").trim();
-  return PLAN_BY_ID[`${key}-plan`] || null;
+  // "Premium" is the display name of the original pro-plan tier.
+  return PLAN_BY_ID[`${key === "premium" ? "pro" : key}-plan`] || null;
 }
 
 // ACTIVE is verified by Shopify. Preserve the prior any-active-subscription

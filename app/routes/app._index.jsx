@@ -327,7 +327,7 @@ export default function Index() {
           </div>
         </div>
         <div className="vsn-hero-summary">
-          <strong>{statusFetcher.data.plan?.label || "Pro"} workspace</strong>
+          <strong>{statusFetcher.data.plan?.label || "Premium"} workspace</strong>
           <span>Shopify subscription verified</span>
           <dl>
             <div>

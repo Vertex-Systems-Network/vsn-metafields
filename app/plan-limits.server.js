@@ -41,7 +41,7 @@ export function assertPlanCount(plan, limit, count, label) {
 export function assertPlanFeature(plan, feature, label) {
   if (plan.features?.[feature] !== true)
     throw new PlanLimitError(
-      `${label} is included in Pro and larger plans. Compare plans to upgrade; your existing content stays in Shopify.`,
+      `${label} is included in Premium and larger plans. Compare plans to upgrade; your existing content stays in Shopify.`,
       plan,
     );
 }

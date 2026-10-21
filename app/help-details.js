@@ -290,7 +290,7 @@ export const HELP_DETAILS = {
           ],
           [
             "Storefront access",
-            "Choose private access or, on Pro, eligible public access. Public access alone does not publish every entry or add a theme block.",
+            "Choose private access or, on Premium, eligible public access. Public access alone does not publish every entry or add a theme block.",
             "Keep internal content private.",
           ],
           [
@@ -306,7 +306,7 @@ export const HELP_DETAILS = {
           [
             "Add field / Remove field",
             "Adjust the unsaved field list for a new definition. The active plan limits fields per new definition.",
-            "Starter 2, Growth 5, Pro 25 fields.",
+            "Lite 1, Starter 2, Growth 5, Premium and above 25 fields.",
           ],
           [
             "Create definition / Save definition",
@@ -330,7 +330,7 @@ export const HELP_DETAILS = {
           ],
           [
             "Publish status / Publish this entry as public content",
-            "Draft is for unfinished/private content. Saving an Active public entry requires Pro and explicit publication confirmation. Review the content first.",
+            "Draft is for unfinished/private content. Saving an Active public entry requires Premium and explicit publication confirmation. Review the content first.",
             "Public access plus Active status makes an eligible entry available to storefront consumers.",
           ],
           [
@@ -386,7 +386,7 @@ export const HELP_DETAILS = {
           ],
           [
             "Upload CSV / CSV content",
-            "Upload or paste content under 256 KB. Stay within the active plan's rows per job: Starter 5, Growth 20, Pro 100.",
+            "Upload or paste one CSV file. Stay within the active plan's rows per job: Lite 2, Starter 5, Growth 20, Premium 100, Business 500, Advanced 1,000, Enterprise 5,000, Unlimited no plan limit.",
             "Try one row first, then inspect the preview.",
           ],
         ],
@@ -416,7 +416,7 @@ export const HELP_DETAILS = {
           ],
           [
             "Prepare failed-row retry",
-            "On Pro, prepare eligible failed rows for another attempt. Retry still checks the original snapshot; it does not override changed content.",
+            "On Premium, prepare eligible failed rows for another attempt. Retry still checks the original snapshot; it does not override changed content.",
             "For a conflict, create a fresh preview after reading current content.",
           ],
           [
@@ -494,7 +494,7 @@ export const HELP_DETAILS = {
           [
             "Plan cards",
             "Compare rows per import, items per list and fields per new metaobject definition. These limits do not cap your number of products.",
-            "Use Pro for public metaobject publishing, failed-import retry preparation and the largest limits.",
+            "Use Premium for public metaobject publishing, failed-import retry preparation and the largest limits.",
           ],
           [
             "Start trial / Switch to plan",
@@ -513,7 +513,7 @@ export const HELP_DETAILS = {
           ],
           [
             "Downgrade",
-            "Existing content remains. New writes must satisfy the smaller plan; Active public entry saves and failed-row retry preparation require Pro.",
+            "Existing content remains. New writes must satisfy the smaller plan; Active public entry saves and failed-row retry preparation require Premium.",
             "Review larger lists and your publishing workflow before switching.",
           ],
         ],

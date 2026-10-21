@@ -181,9 +181,9 @@ export default function Metaobjects() {
       <s-section heading="Definition">
         {ready && !canPublish && (
           <div className="vsn-notice warning">
-            Your plan includes private draft metaobjects. Pro unlocks public
+            Your plan includes private draft metaobjects. Premium unlocks public
             access and saving Active public entries.{" "}
-            <HelpLink topic="plans">Compare Pro features</HelpLink>
+            <HelpLink topic="plans">Compare Premium features</HelpLink>
           </div>
         )}
         <s-select
@@ -227,7 +227,7 @@ export default function Metaobjects() {
               !canPublish && definition?.access?.storefront !== "PUBLIC_READ"
             }
           >
-            Public API access {!canPublish ? "· Pro" : ""}
+            Public API access {!canPublish ? "· Premium" : ""}
           </s-option>
         </s-select>
         {!definition && (
@@ -450,7 +450,7 @@ export default function Metaobjects() {
               >
                 Active{" "}
                 {definition.access?.storefront === "PUBLIC_READ" && !canPublish
-                  ? "· Pro"
+                  ? "· Premium"
                   : ""}
               </s-option>
             </s-select>
