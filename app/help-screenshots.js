@@ -207,17 +207,18 @@ export const HELP_SCREENSHOTS = {
   ],
   "plans": [
     {
-      "src": "/help/screenshots/plans-v1-2-3-1791059307415.jpg",
-      "title": "Compare capacity before choosing a plan",
-      "alt": "Actual app plan cards showing Starter $19, Growth $35 and current Pro $55 test plan",
-      "width": 1363,
-      "height": 936,
-      "capturedAt": "2026-10-03T20:28:27.415000+00:00",
-      "version": "1.2.3",
+      "src": "/help/screenshots/plans-v1-2-4-20261021.jpg",
+      "title": "Compare all eight plans before choosing",
+      "alt": "Plans page with eight plan cards from Lite $10 to Unlimited $250, Growth marked as the current test plan, and the start of the full comparison table",
+      "width": 1280,
+      "height": 1160,
+      "capturedAt": "2026-10-21T13:30:00+00:00",
+      "version": "1.2.4",
+      "caption": "Rendered from app source",
       "steps": [
-        "Open Plans to compare rows per import, list items and definition fields.",
-        "The highlighted card is the current plan after Shopify status verification.",
-        "Switching requires Shopify approval. This screenshot shows the existing Pro test subscription; no plan change was made."
+        "Open Plans to compare rows per import, list items, metaobject fields and Premium features across all eight plans.",
+        "The highlighted card and table column are your current plan after Shopify status verification.",
+        "Switching requires Shopify approval; your current plan stays active until Shopify confirms the change."
       ]
     }
   ],
