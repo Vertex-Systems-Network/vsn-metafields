@@ -7,7 +7,7 @@
     "dev:shopify": "npx --yes @shopify/cli@4.8.2 app dev --config local",
     "config:link": "shopify app config link",
     "generate": "shopify app generate",
-    "deploy": "shopify app deploy",
+    "deploy": "node scripts/guarded-deploy.mjs",
     "config:use": "shopify app config use",
     "env": "shopify app env",
     "start": "react-router-serve ./build/server/index.js",
