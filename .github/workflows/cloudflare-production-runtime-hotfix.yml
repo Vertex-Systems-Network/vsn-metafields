@@ -352,7 +352,7 @@ jobs:
           expected = os.environ["EXPECTED_SOURCE_SHA"]
           expected_plan = {
               "id": "pro-plan",
-              "amount": 55,
+              "amount": 60,
               "currencyCode": "USD",
               "interval": "EVERY_30_DAYS",
               "trialDays": 5,

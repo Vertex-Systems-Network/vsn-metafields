@@ -11,7 +11,7 @@ const healthy = {
   commitSha: "a".repeat(40),
   plan: {
     id: "pro-plan",
-    amount: 55,
+    amount: 60,
     currencyCode: "USD",
     interval: "EVERY_30_DAYS",
     trialDays: 5,

@@ -134,7 +134,7 @@ test("actual page loaders, metadata and health use trusted server identity, igno
     const data = await response.json();
     assert.equal(data.displayName, appDisplayName(APP_ENV));
     assert.equal(data.commitSha, "tested-sha");
-    assert.equal(data.plan.amount, 55);
+    assert.equal(data.plan.amount, 60);
     assert.equal(response.headers.get("Cache-Control"), "no-store");
     assert.ok(!JSON.stringify(data).includes("must-not-leak"));
   }
@@ -175,9 +175,9 @@ test("three plan cards show real limits and retain existing ACTIVE test Pro acce
     "Starter",
     "Growth",
     "Pro",
-    "$19",
-    "$35",
-    "$55",
+    "$20",
+    "$40",
+    "$60",
     "100",
     "128",
     "25",

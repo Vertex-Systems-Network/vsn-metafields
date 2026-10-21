@@ -217,7 +217,7 @@ test("public health contract exposes only deployment-safe plan metadata", () => 
   assert.doesNotMatch(health, /DATABASE_URL|SHOPIFY_API_SECRET|session|accessToken/);
 
   assert.match(workflow, /\/healthz/);
-  assert.match(workflow, /"amount": 55/);
+  assert.match(workflow, /"amount": 60/);
   assert.match(workflow, /"trialDays": 5/);
   assert.match(workflow, /staging_runtime_health=pass/);
 });
@@ -320,12 +320,12 @@ test("configured webhooks authenticate and shop cleanup is complete and scoped",
   assert.doesNotMatch(uninstall + shopRedact, /deleteMany\(\s*\{\s*\}\s*\)/);
 });
 
-test("Pro billing configuration stays centralized at 5 trial days and $55 across API and UI", () => {
+test("Pro billing configuration stays centralized at 5 trial days and $60 across API and UI", () => {
   const billing = read("app/billing-config.js");
   const status = read("app/routes/app.api.status.jsx");
   const packages = read("app/routes/app.packages.jsx");
 
-  assert.match(billing, /amount:\s*55/);
+  assert.match(billing, /amount:\s*60/);
   assert.match(billing, /trialDays:\s*5/);
   assert.match(status, /PRO_PLAN/);
   assert.match(status, /trialDays:\s*activeSubscriptions\.some\(/);

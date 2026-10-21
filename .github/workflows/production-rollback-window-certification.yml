@@ -188,7 +188,7 @@ jobs:
                   if payload.get("commitSha") != expected_sha:
                       raise RuntimeError("Cloudflare Worker runtime source SHA drifted.")
                   plan = payload.get("plan") or {}
-                  if float(plan.get("amount", 0)) != 55:
+                  if float(plan.get("amount", 0)) != 60:
                       raise RuntimeError("Production billing amount drifted.")
                   if int(plan.get("trialDays", -1)) != 5:
                       raise RuntimeError("Production billing trial drifted.")
