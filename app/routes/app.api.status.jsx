@@ -61,6 +61,13 @@ async function getActiveSubscriptions(admin, includeRecent = false) {
   return { subscriptions, recentSubscriptions };
 }
 
+async function isDevelopmentStore(admin) {
+  const response = await admin.graphql(`#graphql
+    query ShopPlan { shop { plan { partnerDevelopment } } }`);
+  const json = await response.json();
+  return json?.data?.shop?.plan?.partnerDevelopment === true;
+}
+
 // Once Shopify App Pricing is enabled in the Partner Dashboard, the Billing API
 // rejects new charges; merchants then pick or cancel plans on Shopify's hosted page.
 const isManagedPricingError = (error) =>
@@ -335,7 +342,10 @@ export const action = async ({ request }) => {
         process.env.SHOPIFY_API_KEY,
         selectedPlan.id,
       );
-      const testBilling = billingIsTest(process.env);
+      // Partner and developer stores always get free test charges, including
+      // Shopify App Review stores, while real merchant stores pay in production.
+      const testBilling =
+        billingIsTest(process.env) || (await isDevelopmentStore(admin));
       const activeSubscriptions = await getActiveSubscriptions(admin);
       const duplicateActivePlan = activeSubscriptions.find(
         (subscription) =>

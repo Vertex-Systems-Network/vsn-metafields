@@ -395,3 +395,27 @@ test("App Pricing display names map to the same tier as Billing API plan ids", (
   // Legacy unnamed charges keep the existing Pro entitlement.
   assert.equal(planFromSubscriptions([{ name: "old-charge", status: "ACTIVE" }]).id, "pro-plan");
 });
+
+test("partner and developer stores get free test charges even on the live app", async () => {
+  for (const [partnerDevelopment, expected] of [[true, true], [false, false]]) {
+    let variables;
+    const admin = {
+      graphql: async (query, options) => {
+        if (/partnerDevelopment/.test(query))
+          return Response.json({ data: { shop: { plan: { partnerDevelopment } } } });
+        if (!options)
+          return Response.json({ data: { currentAppInstallation: { activeSubscriptions: [] } } });
+        variables = options.variables;
+        return Response.json({ data: { appSubscriptionCreate: {
+          confirmationUrl: "https://example.myshopify.com/admin/charges/1", userErrors: [],
+        } } });
+      },
+    };
+    const response = await route(admin, {
+      APP_ENV: "production", NODE_ENV: "production", SHOPIFY_API_KEY: "abc123",
+    }).action({ request: createRequest() });
+    assert.equal(response.status, 200);
+    assert.equal(variables.test, expected);
+    assert.equal((await response.json()).test, expected);
+  }
+});
