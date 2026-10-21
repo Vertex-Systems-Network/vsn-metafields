@@ -13,6 +13,10 @@ import {
   verifyReferences,
 } from "../../app/metafield-values.server.js";
 import {
+  getPlanEntitlement,
+  assertPlanFeature,
+} from "../../app/plan-limits.server.js";
+import {
   createMetaobjectDefinition,
   listMetaobjectDefinitions,
   listMetaobjectEntries,
@@ -295,6 +299,69 @@ export async function verifyAdvancedBatch(
       name: "Renamed disposable FAQ",
       storefront: "NONE",
     });
+    // Premium and larger plans: exercise the public FAQ path the storefront
+    // FAQ block reads (PUBLIC_READ definition, Active entry, product list).
+    const plan = await getPlanEntitlement(admin);
+    report.publicMetaobjectPlan = plan.id;
+    if (plan.features.publicMetaobjects) {
+      assertPlanFeature(plan, "publicMetaobjects", "Public metaobject access");
+      await updateMetaobjectDefinition(admin, selected, {
+        name: "Renamed disposable FAQ",
+        storefront: "PUBLIC_READ",
+        confirmPublicAccess: `PUBLIC_ACCESS:${selected.id}:${selected.type}`,
+      });
+      selected = (await listMetaobjectDefinitions(admin)).find(
+        (d) => d.id === metaDefinition.id,
+      );
+      assert.equal(selected.access.storefront, "PUBLIC_READ");
+      current = await readMetaobjectEntry(admin, metaEntry.id, type);
+      await saveMetaobjectEntry(admin, selected, {
+        id: metaEntry.id,
+        updatedAt: current.updatedAt,
+        handle: current.handle,
+        values: { question: "Public question" },
+        status: "ACTIVE",
+        confirmPublic: `PUBLISH:${selected.type}:${current.handle}`,
+      });
+      current = await readMetaobjectEntry(admin, metaEntry.id, type);
+      assert.equal(current.capabilities.publishable.status, "ACTIVE");
+      assert.equal(
+        current.fields.find((f) => f.key === "question").value,
+        "Public question",
+      );
+      const faqList = await prepare("list.metaobject_reference", "22", [
+        { name: "metaobject_definition_id", value: metaDefinition.id },
+      ]);
+      values.push({ ownerId: product.id, definition: faqList });
+      must(
+        await mutateValue(admin, {
+          action: "set",
+          ownerId: product.id,
+          definition: faqList,
+          value: JSON.stringify([metaEntry.id]),
+          compareDigest: null,
+        }),
+      );
+      const listed = await readResourceValue(
+        admin,
+        "PRODUCT",
+        product.id,
+        faqList.namespace,
+        faqList.key,
+      );
+      assert.deepEqual(JSON.parse(listed.value), [metaEntry.id]);
+      report.publicFaq = {
+        publicRead: true,
+        activeEntry: true,
+        productFaqList: true,
+      };
+    } else {
+      assert.throws(
+        () => assertPlanFeature(plan, "publicMetaobjects", "Public metaobject access"),
+        (e) => e.code === "plan_limit",
+      );
+      report.publicFaq = { gatedForPlan: true };
+    }
     const metaField = await prepare("metaobject_reference", "meta", [
       { name: "metaobject_definition_id", value: metaDefinition.id },
     ]);
