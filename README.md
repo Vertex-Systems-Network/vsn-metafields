@@ -164,7 +164,7 @@ Workerd runtime: CI now boots the full React Router app inside the Cloudflare Wo
 
 Cloudflare staging auth: fully verified on the isolated staging app/store. Shopify now requires expiring offline access tokens for Admin API access; `future.expiringOfflineAccessTokens` is enabled, session refresh fields are present, and staging Admin GraphQL plus subscription reads pass.
 
-Billing invariant: the Pro plan is centrally defined as USD 55 every 30 days with a 5-day trial and contract-tested so API creation, health metadata, and package UI cannot silently drift apart.
+Billing invariant: eight plans are centrally defined in `app/billing-config.js` — Lite $10, Starter $20, Growth $40, Premium (`pro-plan`) $60, Business $80, Advanced $100, Enterprise $150 and Unlimited $250, each USD every 30 days with a 5-day trial — matching the Partner Dashboard. Contract tests keep API creation, health metadata, the Plans UI and every tier's enforced limits from drifting apart. Shopify App Pricing display names map to the same tiers.
 
 Shopify staging version safety: the dedicated staging app identity is no longer represented by the production client ID in source control. A guarded manual workflow can create an unreleased staging Shopify app version using the staging app automation token, verify the staging client ID differs from production, and carry the required app/uninstalled, app/scopes_update, and compliance webhook subscriptions before any manual release.
 

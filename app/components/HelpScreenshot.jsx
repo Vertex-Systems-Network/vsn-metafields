@@ -19,7 +19,8 @@ export function HelpScreenshot({ screenshot }) {
         />
       </a>
       <figcaption>
-        Actual Staging app · v{screenshot.version} · captured{" "}
+        {screenshot.caption || "Actual Staging app"} · v{screenshot.version} ·
+        captured{" "}
         {screenshot.capturedAt.slice(0, 10)} · select image to enlarge. Labels may
         change in later versions.
       </figcaption>
@@ -37,6 +38,7 @@ HelpScreenshot.propTypes = {
     src: PropTypes.string.isRequired,
     title: PropTypes.string.isRequired,
     alt: PropTypes.string.isRequired,
+    caption: PropTypes.string,
     width: PropTypes.number.isRequired,
     height: PropTypes.number.isRequired,
     capturedAt: PropTypes.string.isRequired,
