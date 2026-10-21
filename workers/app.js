@@ -6,22 +6,34 @@ import { purgeCompletedRequests } from "../app/privacy-requests.server.js";
 
 const requestHandler = createRequestHandler(build, "production");
 
+// Production runs without a cron trigger (the account's cron quota is shared),
+// so retention also runs in the background from traffic, at most hourly per isolate.
+const RETENTION_INTERVAL_MS = 60 * 60 * 1000;
+let lastRetentionAt = 0;
+
+async function runRetention() {
+  const db = createPrismaClient();
+  try {
+    const removed = await purgeExpiredJobs(db);
+    const completedRequestsRemoved = await purgeCompletedRequests(db);
+    console.info("[vsn-retention]", JSON.stringify({ removed, completedRequestsRemoved }));
+  } finally {
+    await db.$disconnect();
+  }
+}
+
 export default {
   async fetch(request, env, ctx) {
+    const now = Date.now();
+    if (now - lastRetentionAt >= RETENTION_INTERVAL_MS) {
+      lastRetentionAt = now;
+      ctx.waitUntil(runRetention().catch((error) => console.error("[vsn-retention]", error?.message)));
+    }
     return requestHandler(request, {
       cloudflare: { env, ctx },
     });
   },
   async scheduled(_controller, _env, ctx) {
-    ctx.waitUntil((async () => {
-      const db = createPrismaClient();
-      try {
-        const removed = await purgeExpiredJobs(db);
-        const completedRequestsRemoved = await purgeCompletedRequests(db);
-        console.info("[vsn-retention]", JSON.stringify({ removed, completedRequestsRemoved }));
-      } finally {
-        await db.$disconnect();
-      }
-    })());
+    ctx.waitUntil(runRetention());
   },
 };
