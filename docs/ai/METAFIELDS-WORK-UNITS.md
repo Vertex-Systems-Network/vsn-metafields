@@ -58,10 +58,10 @@ Before the `development → main` release, every open PR and issue below must be
 | PR #447 prettier 3.9.10 | main | Re-apply on development, close | Minor; run lint/format. |
 | PR #446, #445 typescript-eslint 8.71.2 | main | Re-apply on development, close | Minor; lint + typecheck. |
 | PR #279 actions/setup-node 7.1.0 | main | Re-apply on development, close | Minor; workflow integrity validators. |
-| PR #278 graphql-config 5.1.8 | main | Re-apply on development, close | Patch. |
+| PR #278 graphql-config 5.1.8 | main | Close as not applicable | `development` no longer lists graphql-config as a direct dependency. |
 | PR #274 Shopify group | main | Re-apply on development, close | Verify auth, billing and session tests plus staging acceptance. |
 | PR #273 vite 6.4.4 | main | Re-apply on development, close | Patch; build. |
-| PR #201 pg 8.23.1 | main | Re-apply on development, close | Patch; Neon staging migration + probe. |
+| PR #201 pg 8.23.1 | main | Close for now | `pg` is pinned to 8.23.0 by the Worker-compatibility contract (`validate_staging_contract.py`, app contracts); bump only with that contract and a staging Neon run. |
 | PR #444 @types/node 26 | main | Close | App runs on Node 22 (`engines`); types must stay on 22.x. |
 | PR #277 eslint 10 | main | Close for now | Major; current config is eslint 8 (`.eslintrc.cjs`). Separate flat-config migration later. |
 | PR #198 @prisma/adapter-pg 7 | main | Close for now | Major; must move together with `prisma`/`@prisma/client` 6.19.3. Separate Prisma 7 migration later. |
