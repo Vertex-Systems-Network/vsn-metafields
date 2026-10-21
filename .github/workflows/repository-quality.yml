@@ -67,10 +67,14 @@ jobs:
 
       - name: Verify fresh main clone has clean project history
         shell: bash
+        env:
+          GITHUB_TOKEN: ${{ github.token }}
         run: |
           set -euo pipefail
           rm -rf /tmp/vsn-metafields-fresh
-          git clone --no-tags --single-branch --branch main \
+          auth="$(printf 'x-access-token:%s' "$GITHUB_TOKEN" | base64 -w0)"
+          git -c "http.https://github.com/.extraheader=AUTHORIZATION: basic $auth" \
+            clone --no-tags --single-branch --branch main \
             "https://github.com/Vertex-Systems-Network/vsn-metafields.git" \
             /tmp/vsn-metafields-fresh
 
