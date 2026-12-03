@@ -2,9 +2,7 @@ import process from "node:process";
 import { sessionStorage, unauthenticated } from "../shopify.server";
 import { getStandardTemplatePage } from "../standard-definitions.server.js";
 
-const EXPECTED_STAGING_APP_URL =
-  "https://vsn-metafields-staging.vertexsystemsnetwork.workers.dev";
-const PRODUCTION_SHOP = "vertex-systems-network.myshopify.com";
+import { readStagingIdentity } from "../staging-identity.server.js";
 const SIGNATURE_MAX_AGE_SECONDS = 300;
 const SIGNED_PATH = "/internal/staging-acceptance";
 
@@ -51,7 +49,8 @@ function noStoreJson(payload, init = {}) {
 }
 
 export const loader = async ({ request }) => {
-  if (process.env.SHOPIFY_APP_URL !== EXPECTED_STAGING_APP_URL) {
+  const identity = readStagingIdentity(process.env);
+  if (!identity || new URL(request.url).origin !== identity.origin) {
     return new Response(null, { status: 404 });
   }
 
@@ -71,7 +70,7 @@ export const loader = async ({ request }) => {
 
   if (
     !/^[a-z0-9][a-z0-9-]*\.myshopify\.com$/i.test(shop) ||
-    shop === PRODUCTION_SHOP ||
+    shop !== identity.shop ||
     !Number.isSafeInteger(timestamp) ||
     Math.abs(now - timestamp) > SIGNATURE_MAX_AGE_SECONDS
   ) {

@@ -5,8 +5,16 @@ import { hasRequiredScopes, parseTokenResponse, verifyShopifyInstallation,
 
 const scopes = ["read_products", "read_orders", "write_products",
   "write_metaobjects", "write_metaobject_definitions"];
-const config = { shop: "staging-oath3rth.myshopify.com", appKey: "staging-id",
-  appSecret: "test-secret", requiredScopes: scopes };
+const STAGING_ORIGIN = "https://ci-stage.example.workers.dev";
+const STAGING_SHOP = "ci-stage.myshopify.com";
+const certified = { APP_ENV: "staging", STAGING_APP_URL: STAGING_ORIGIN, STAGING_SHOP,
+  PRODUCTION_SHOP: "ci-prod.myshopify.com", PRODUCTION_SHOPIFY_API_KEY: "ci-prod",
+  STAGING_NEON_ENDPOINT_ID: "ep-ci-stage", PRODUCTION_NEON_ENDPOINT_ID: "ep-ci-prod",
+  DIRECT_URL: "postgresql://ci@ep-ci-stage.region.neon.tech/db" };
+const environment = { ...certified, SHOPIFY_APP_URL: STAGING_ORIGIN, SHOPIFY_API_KEY: "ci-stage",
+  SHOPIFY_API_SECRET: "test-secret", APP_COMMIT_SHA: "a".repeat(40),
+  SCOPES: scopes.join(","), DATABASE_URL: "postgresql://ci@ep-ci-stage-pooler.region.neon.tech/db" };
+const config = verifyStagingConfig(environment);
 const validShopify = { data: { currentAppInstallation: {
   app: { apiKey: config.appKey }, accessScopes: scopes.map((handle) => ({ handle })),
   activeSubscriptions: [],
@@ -19,22 +27,14 @@ const expired = () => ({ id: "offline_staging", shop: config.shop, accessToken: 
   expires: new Date("2026-01-01"), scope: "read_orders" });
 
 test("Staging token preflight fails closed for production shops or wrong Neon identity", () => {
-  const environment = {
-    STAGING_SHOP: config.shop,
-    SHOPIFY_APP_URL: "https://vsn-metafields-staging.vertexsystemsnetwork.workers.dev",
-    SHOPIFY_API_KEY: config.appKey, SHOPIFY_API_SECRET: config.appSecret,
-    SCOPES: scopes.join(","),
-    DATABASE_URL: "postgresql://fake@ep-snowy-surf-b3gxl2wf-pooler.c-4.ap-southeast-1.aws.neon.tech/db",
-    DIRECT_URL: "postgresql://fake@ep-snowy-surf-b3gxl2wf.c-4.ap-southeast-1.aws.neon.tech/db",
-  };
-  assert.equal(verifyStagingConfig(environment, "production-id").shop, config.shop);
+  assert.equal(verifyStagingConfig(environment).shop, config.shop);
   for (const delta of [
-    { STAGING_SHOP: "vertex-systems-network.myshopify.com" },
-    { SHOPIFY_API_KEY: "production-id" }, { SCOPES: "read_orders" },
+    { STAGING_SHOP: certified.PRODUCTION_SHOP },
+    { SHOPIFY_API_KEY: certified.PRODUCTION_SHOPIFY_API_KEY }, { SCOPES: "read_orders" },
     { DATABASE_URL: "postgres://fake@ep-foreign-pooler.neon.tech/db" },
     { DIRECT_URL: environment.DATABASE_URL },
     { SHOPIFY_APP_URL: "https://other.workers.dev" },
-  ]) assert.throws(() => verifyStagingConfig({ ...environment, ...delta }, "production-id"));
+  ]) assert.throws(() => verifyStagingConfig({ ...environment, ...delta }));
 });
 
 test("Required scopes and Shopify identity must be verified from provider evidence", () => {

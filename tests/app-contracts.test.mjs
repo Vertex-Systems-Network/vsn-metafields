@@ -270,7 +270,11 @@ test("staging acceptance selects only the configured Staging shop and tolerates 
     /No Shopify session exists/,
   );
   assert.match(resolver, /where:\s*\{ shop: expectedShop \}/);
-  assert.match(workflow, /STAGING_SHOP: staging-oath3rth\.myshopify\.com/);
+  const identity = JSON.parse(read("config/cloudflare/staging-bindings.json")).session_resolution;
+  assert.equal(identity.expected_shop, "staging-oath3rth.myshopify.com");
+  assert.notEqual(identity.expected_shop, identity.forbidden_production_shop);
+  assert.match(workflow, /load-staging-identity\.py/);
+  assert.ok(workflow.includes('--var "STAGING_SHOP:$STAGING_SHOP"'));
 });
 
 test("Cloudflare Worker entry delegates to the React Router server build", () => {
@@ -769,7 +773,10 @@ test("Neon staging and production identities stay isolated", () => {
   const deploy = read(".github/workflows/cloudflare-production-deploy.yml");
   const acceptance = read(".github/workflows/cloudflare-production-acceptance.yml");
 
-  assert.match(staging, /STAGING_NEON_ENDPOINT_ID: ep-snowy-surf-b3gxl2wf/);
+  const identity = JSON.parse(read("config/cloudflare/production-cutover.json")).database;
+  assert.notEqual(identity.staging_endpoint_id, identity.production_endpoint_id);
+  assert.match(staging, /load-staging-identity\.py/);
+  assert.ok(staging.includes('--var "STAGING_NEON_ENDPOINT_ID:$STAGING_NEON_ENDPOINT_ID"'));
   assert.match(staging, /staging_neon_identity=pass/);
   assert.match(staging, /pooled_id != expected or direct_id != expected/);
   assert.match(staging, /Staging DATABASE_URL must use the pooled Neon endpoint/);
