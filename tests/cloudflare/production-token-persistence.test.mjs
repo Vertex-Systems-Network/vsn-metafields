@@ -1,6 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { rotatePersistAndVerify } from "../../scripts/database/refresh-production-offline-tokens.mjs";
+import { rotatePersistAndVerify, refreshOfflineToken } from "../../scripts/database/refresh-production-offline-tokens.mjs";
 
 const row = { id: "offline_example", shop: "example.myshopify.com", refreshToken: "old-test-refresh" };
 const rotated = { accessToken: "new-test-access", refreshToken: "new-test-refresh", expiresIn: 3600, refreshExpiresIn: 86400, scope: "read_products" };
@@ -42,4 +42,55 @@ test("CAS mismatch or database failure stops without probing or rotating again",
     await assert.rejects(rotatePersistAndVerify(input));
     assert.deepEqual(events, ["rotate", "persist"]);
   }
+});
+
+const refreshInput = { shop: row.shop, refreshToken: row.refreshToken, clientId: "test-id", clientSecret: "test-secret", sleep: async () => {}, beforeAttempt: async () => {} };
+const success = () => Response.json({ access_token: rotated.accessToken, refresh_token: rotated.refreshToken, expires_in: rotated.expiresIn, refresh_token_expires_in: rotated.refreshExpiresIn, scope: rotated.scope });
+test("documented transient OAuth retry rechecks stored state before every attempt", async () => {
+  for (const first of [() => { throw new Error("network"); }, () => new Response(null, { status: 429 }), () => new Response(null, { status: 503 }), () => new Response("truncated", { status: 200 })]) {
+    let attempts = 0, checks = 0;
+    const result = await refreshOfflineToken({ ...refreshInput, beforeAttempt: async () => { checks++; }, fetchImpl: async (url, init) => {
+      assert.equal(url, "https://" + row.shop + "/admin/oauth/access_token");
+      assert.equal(init.redirect, "manual");
+      assert.equal(init.body.get("refresh_token"), row.refreshToken);
+      return ++attempts === 1 ? first() : success();
+    } });
+    assert.deepEqual(result, rotated);
+    assert.equal(attempts, 2);
+    assert.equal(checks, 2);
+  }
+});
+test("permanent OAuth failures and redirects never retry or expose upstream content", async () => {
+  for (const status of [302, 400, 401, 403, 404]) {
+    let attempts = 0;
+    await assert.rejects(refreshOfflineToken({ ...refreshInput, fetchImpl: async () => { attempts++; return new Response("sensitive upstream body", { status }); } }), (e) => e.message.includes(String(status)) && !e.message.includes("sensitive"));
+    assert.equal(attempts, 1);
+  }
+});
+test("changed token state blocks another request and retries are bounded", async () => {
+  let checks = 0, calls = 0;
+  await assert.rejects(refreshOfflineToken({ ...refreshInput, beforeAttempt: async () => { if (++checks === 2) throw new Error("state changed"); }, fetchImpl: async () => { calls++; return new Response(null, { status: 503 }); } }), /state changed/);
+  assert.equal(calls, 1);
+  calls = 0;
+  await assert.rejects(refreshOfflineToken({ ...refreshInput, fetchImpl: async () => { calls++; return new Response(null, { status: 503 }); } }), /after 3 attempts/);
+  assert.equal(calls, 3);
+});
+test("invalid shop cannot send refresh credentials to another host", async () => {
+  await assert.rejects(refreshOfflineToken({ ...refreshInput, shop: "attacker.example/path.myshopify.com", fetchImpl: async () => assert.fail("unexpected outbound call") }), /Invalid/);
+});
+test("rotation checks the exact unexpired stored refresh token before OAuth", async () => {
+  const { input, events } = fixture();
+  const originalQuery = input.pool.query;
+  input.pool.query = async (sql, values) => {
+    if (sql.startsWith("SELECT 1")) {
+      events.push("check");
+      assert.match(sql, /"refreshTokenExpires" > NOW\(\)/);
+      assert.deepEqual(values, [row.id, row.shop, row.refreshToken]);
+      return { rowCount: 0 };
+    }
+    return originalQuery(sql, values);
+  };
+  input.rotate = async ({ beforeAttempt }) => { await beforeAttempt(); assert.fail("stale token must not rotate"); };
+  await assert.rejects(rotatePersistAndVerify(input), /state changed or expired/);
+  assert.deepEqual(events, ["check"]);
 });
