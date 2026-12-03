@@ -217,7 +217,7 @@ jobs:
         shell: bash
         run: |
           set -euo pipefail
-          npx --yes @shopify/cli@4.8.2 app versions list \
+          npx --yes @shopify/cli@5.0.1 app versions list \
             --config cloudflare-production \
             --json > /tmp/shopify-production-versions.json
           grep -F "$TARGET_VERSION" /tmp/shopify-production-versions.json >/dev/null
@@ -226,7 +226,7 @@ jobs:
         shell: bash
         run: |
           set -euo pipefail
-          npx --yes @shopify/cli@4.8.2 app release \
+          npx --yes @shopify/cli@5.0.1 app release \
             --config cloudflare-production \
             --version "$TARGET_VERSION" \
             --allow-updates
@@ -279,7 +279,7 @@ jobs:
           trigger_webhook() {
             local topic="$1"
             local path="$2"
-            npx --yes @shopify/cli@4.8.2 app webhook trigger \
+            npx --yes @shopify/cli@5.0.1 app webhook trigger \
               --config cloudflare-production \
               --api-version 2026-07 \
               --address "$TARGET_APP_URL$path" \
