@@ -28,12 +28,12 @@ export default {
   async fetch(request, env, ctx) {
     if (new URL(request.url).pathname === AUDIT_PATH) {
       return handleStagingReleaseAudit(request, env, {
-        readSessions: async (take) => {
+        readSessions: async (shop, take) => {
           if (process.env.DATABASE_URL !== env.DATABASE_URL) throw new Error("Staging database binding mismatch");
           const db = createPrismaClient();
           try {
             return await db.session.findMany({
-              where: { isOnline: false },
+              where: { shop, isOnline: false },
               select: { shop: true, accessToken: true, expires: true },
               orderBy: [{ shop: "asc" }, { id: "asc" }],
               take,

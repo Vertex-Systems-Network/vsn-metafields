@@ -14,7 +14,7 @@ async function main() {
   const activeCount = Number(expected.subscription_active_count);
   if (!/^[a-f0-9]{64}$/.test(digest || "") || !/^\d+$/.test(expected.subscription_shop_count || "") ||
       !/^\d+$/.test(expected.subscription_active_count || "") || !Number.isSafeInteger(shopCount) ||
-      !Number.isSafeInteger(activeCount) || shopCount < 1 || shopCount > 20) {
+      !Number.isSafeInteger(activeCount) || shopCount !== 1) {
     throw new Error("Invalid staging baseline");
   }
   const timestamp = String(Math.floor(Date.now() / 1000));

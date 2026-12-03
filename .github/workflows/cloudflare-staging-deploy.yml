@@ -359,13 +359,13 @@ jobs:
           print(f"staging_active_subscriptions={subscriptions.get('activeCount')}")
           PY
 
-      - name: Compare staging Worker subscription fingerprint with existing audit
+      - name: Compare staging Worker subscription fingerprint with certified staging baseline
         shell: bash
         run: |
           set -euo pipefail
           BASELINE="$(mktemp)"
           trap 'rm -f "$BASELINE"' EXIT
-          GITHUB_OUTPUT="$BASELINE" node scripts/cloudflare/audit-production-subscriptions.mjs
+          GITHUB_OUTPUT="$BASELINE" node scripts/cloudflare/audit-staging-subscriptions.mjs
           node scripts/cloudflare/verify-staging-release-subscription-audit.mjs "$BASELINE"
 
       - name: Remove ephemeral secrets file
