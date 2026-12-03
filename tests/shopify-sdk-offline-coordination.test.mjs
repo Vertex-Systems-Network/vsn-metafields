@@ -9,13 +9,17 @@ import { ApiVersion, AppDistribution, shopifyApp } from "@shopify/shopify-app-re
 import { createOfflineCoordinationHooks } from "../app/sdk-offline-coordination.server.js";
 import { patchRefresh, patchExchange, applyPinnedSdkPatch } from "../scripts/shopify-sdk/patch-offline-coordination.mjs";
 
-const shop = "staging-oath3rth.myshopify.com";
+const shop = "ci-stage.myshopify.com";
 const env = {
   VSN_COORDINATED_OFFLINE_AUTH: "1", APP_ENV: "staging",
-  SHOPIFY_APP_URL: "https://vsn-metafields-staging.vertexsystemsnetwork.workers.dev",
+  SHOPIFY_APP_URL: "https://ci-stage.example.workers.dev",
+  STAGING_APP_URL: "https://ci-stage.example.workers.dev", STAGING_SHOP: shop,
+  PRODUCTION_SHOP: "ci-prod.myshopify.com", PRODUCTION_SHOPIFY_API_KEY: "synthetic-production-key",
+  STAGING_NEON_ENDPOINT_ID: "ep-ci-stage", PRODUCTION_NEON_ENDPOINT_ID: "ep-ci-prod",
+  DIRECT_URL: "postgresql://ci@ep-ci-stage.region.neon.tech/db",
   SHOPIFY_API_KEY: "synthetic-staging-key", SHOPIFY_API_SECRET: "synthetic-secret",
   APP_COMMIT_SHA: "a".repeat(40),
-  DATABASE_URL: "postgresql://ci@ep-snowy-surf-b3gxl2wf-pooler.c-4.ap-southeast-1.aws.neon.tech/db",
+  DATABASE_URL: "postgresql://ci@ep-ci-stage-pooler.region.neon.tech/db",
 };
 const logger = { info() {}, debug() {}, warning() {}, error() {} };
 
@@ -28,10 +32,14 @@ test("pinned installed SDK patch is present in both module formats and rejects d
 test("SDK hook activation is disabled by default and rejects nonstaging identity", async () => {
   assert.deepEqual(createOfflineCoordinationHooks({ APP_ENV: "production" }), {});
   for (const overrides of [
-    { APP_ENV: "production" }, { SHOPIFY_API_KEY: "f5266ba8dba403005deb695fedad053a" },
+    { APP_ENV: "production" }, { SHOPIFY_API_KEY: "synthetic-production-key" },
     { SHOPIFY_APP_URL: "https://other.workers.dev" },
     { DATABASE_URL: "postgresql://ci@foreign.neon.tech/db" },
     { APP_COMMIT_SHA: "" }, { VSN_DB_TARGET: "local-sqlite" },
+    { STAGING_SHOP: "" }, { STAGING_SHOP: env.PRODUCTION_SHOP },
+    { STAGING_NEON_ENDPOINT_ID: env.PRODUCTION_NEON_ENDPOINT_ID },
+    { PRODUCTION_SHOPIFY_API_KEY: "" }, { STAGING_APP_URL: "" },
+    { DIRECT_URL: env.DATABASE_URL },
   ]) assert.throws(() => createOfflineCoordinationHooks({ ...env, ...overrides }), /certified isolated staging/);
   const hooks = createOfflineCoordinationHooks(env, {
     refresh: async (requestedShop, callback) => callback({ shop: requestedShop, refreshToken: "current" }),
