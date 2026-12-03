@@ -1,14 +1,22 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import { createHash } from "node:crypto";
-import { AUDIT_PATH, STAGING_ORIGIN, STAGING_SHOP, signStagingAudit, handleStagingReleaseAudit } from "../../app/release-subscription-audit.server.js";
+import { AUDIT_PATH, signStagingAudit, handleStagingReleaseAudit } from "../../app/release-subscription-audit.server.js";
 import { subscriptionFingerprint } from "../../app/release-subscription-fingerprint.server.js";
+
+import { readStagingIdentity } from "../../app/staging-identity.server.js";
+const STAGING_ORIGIN = "https://ci-stage.example.workers.dev";
+const STAGING_SHOP = "ci-stage.myshopify.com";
+const certified = { APP_ENV: "staging", STAGING_APP_URL: STAGING_ORIGIN, STAGING_SHOP,
+  PRODUCTION_SHOP: "ci-prod.myshopify.com", PRODUCTION_SHOPIFY_API_KEY: "ci-prod",
+  STAGING_NEON_ENDPOINT_ID: "ep-ci-stage", PRODUCTION_NEON_ENDPOINT_ID: "ep-ci-prod",
+  DIRECT_URL: "postgresql://ci@ep-ci-stage.region.neon.tech/db" };
 
 const now = 1796300000000;
 const sha = "a".repeat(40);
-const env = { APP_ENV: "staging", SHOPIFY_APP_URL: STAGING_ORIGIN, SHOPIFY_API_KEY: "test-staging-id", SHOPIFY_API_SECRET: "test-only-key", APP_COMMIT_SHA: sha, DATABASE_URL: "postgresql://test:test@ep-snowy-surf-b3gxl2wf-pooler.us-east-1.aws.neon.tech/test" };
+const env = { ...certified, SHOPIFY_APP_URL: STAGING_ORIGIN, SHOPIFY_API_KEY: "test-staging-id", SHOPIFY_API_SECRET: "test-only-key", APP_COMMIT_SHA: sha, DATABASE_URL: "postgresql://test:test@ep-ci-stage-pooler.region.neon.tech/test" };
 const timestamp = String(now / 1000);
-const validRequest = (overrides = {}) => new Request(STAGING_ORIGIN + AUDIT_PATH, { method: "GET", headers: { "X-VSN-Source": sha, "X-VSN-Timestamp": timestamp, "X-VSN-Signature": signStagingAudit(env.SHOPIFY_API_SECRET, sha, timestamp), ...overrides } });
+const validRequest = (overrides = {}) => new Request(STAGING_ORIGIN + AUDIT_PATH, { method: "GET", headers: { "X-VSN-Source": sha, "X-VSN-Timestamp": timestamp, "X-VSN-Signature": signStagingAudit(env.SHOPIFY_API_SECRET, sha, timestamp, readStagingIdentity(env)), ...overrides } });
 const session = { shop: STAGING_SHOP, accessToken: "fake-access-token", expires: new Date(now + 60000) };
 const subscriptions = [{ id: "sub1", status: "ACTIVE", test: false, trialDays: 0, lineItems: [{ id: "line1", plan: { pricingDetails: { __typename: "AppRecurringPricing", price: { amount: "55.00", currencyCode: "USD" }, interval: "EVERY_30_DAYS" } } }] }];
 const payload = { data: { currentAppInstallation: { app: { apiKey: env.SHOPIFY_API_KEY }, activeSubscriptions: subscriptions } } };
@@ -32,12 +40,12 @@ test("signed staging audit makes fixed read only call and returns aggregate only
   assert.equal(response.headers.get("cache-control"), "no-store");
   const result = await response.json();
   assert.deepEqual(result, { ok: true, sourceSha: sha, ...subscriptionFingerprint([{ shop: session.shop, subscriptions }]) });
-  assert.doesNotMatch(JSON.stringify(result), /fake-access-token|staging-oath3rth.myshopify.com|sub1/);
+  assert.doesNotMatch(JSON.stringify(result), /fake-access-token|ci-stage.myshopify.com|sub1/);
 });
 
 test("rejects production, wrong database, wrong app, missing secret and invalid signatures before reads", async () => {
   const noRead = { ...options, readSessions: async () => assert.fail("unauthorized read") };
-  for (const invalid of [{ APP_ENV: "production" }, { DATABASE_URL: "postgres://x:y@ep-flat-mouse-b5z1wu54.us-east-1.aws.neon.tech/db" }, { SHOPIFY_API_KEY: "f5266ba8dba403005deb695fedad053a" }, { SHOPIFY_API_SECRET: "" }]) {
+  for (const invalid of [{ APP_ENV: "production" }, { DATABASE_URL: "postgres://x:y@ep-ci-prod.region.neon.tech/db" }, { SHOPIFY_API_KEY: "ci-prod" }, { SHOPIFY_API_SECRET: "" }, { STAGING_SHOP: "" }, { STAGING_SHOP: certified.PRODUCTION_SHOP }, { DIRECT_URL: "" }]) {
     assert.equal((await handleStagingReleaseAudit(validRequest(), { ...env, ...invalid }, noRead)).status, 404);
   }
   for (const headers of [{ "X-VSN-Signature": "0".repeat(64) }, { "X-VSN-Timestamp": String(Number(timestamp)-61) }, { "X-VSN-Source": "b".repeat(40) }]) {

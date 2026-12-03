@@ -157,9 +157,10 @@ test("staging acceptance probe is signed, staging-only, and read-only", () => {
   const diagnostic = read("app/routes/internal.staging-acceptance.jsx");
   const workflow = read(".github/workflows/cloudflare-staging-deploy.yml");
 
-  assert.match(diagnostic, /EXPECTED_STAGING_APP_URL/);
-  assert.match(diagnostic, /PRODUCTION_SHOP/);
-  assert.match(diagnostic, /shop === PRODUCTION_SHOP/);
+  assert.match(diagnostic, /readStagingIdentity\(process\.env\)/);
+  assert.match(diagnostic, /new URL\(request\.url\)\.origin !== identity\.origin/);
+  assert.match(diagnostic, /shop !== identity\.shop/);
+  assert.doesNotMatch(diagnostic, /EXPECTED_STAGING_APP_URL|PRODUCTION_SHOP/);
   assert.match(diagnostic, /myshopify\\.com/);
   assert.match(diagnostic, /SIGNATURE_MAX_AGE_SECONDS = 300/);
   assert.match(diagnostic, /crypto\.subtle\.verify/);
@@ -258,19 +259,23 @@ test("staging acceptance selects only the configured Staging shop and tolerates 
   ];
 
   assert.equal(
-    resolveStagingShop(rows, "staging-oath3rth.myshopify.com"),
+    resolveStagingShop(rows, "staging-oath3rth.myshopify.com", "ci-prod.myshopify.com"),
     "staging-oath3rth.myshopify.com",
   );
   assert.throws(
-    () => normalizeExpectedStagingShop("vertex-systems-network.myshopify.com"),
+    () => normalizeExpectedStagingShop("ci-prod.myshopify.com", "ci-prod.myshopify.com"),
     /non-production/,
   );
   assert.throws(
-    () => resolveStagingShop(rows, "missing-staging.myshopify.com"),
+    () => resolveStagingShop(rows, "missing-staging.myshopify.com", "ci-prod.myshopify.com"),
     /No Shopify session exists/,
   );
   assert.match(resolver, /where:\s*\{ shop: expectedShop \}/);
-  assert.match(workflow, /STAGING_SHOP: staging-oath3rth\.myshopify\.com/);
+  const identity = JSON.parse(read("config/cloudflare/staging-bindings.json")).session_resolution;
+  assert.equal(identity.expected_shop, "staging-oath3rth.myshopify.com");
+  assert.notEqual(identity.expected_shop, identity.forbidden_production_shop);
+  assert.match(workflow, /load-staging-identity\.py/);
+  assert.ok(workflow.includes('--var "STAGING_SHOP:$STAGING_SHOP"'));
 });
 
 test("Cloudflare Worker entry delegates to the React Router server build", () => {
@@ -769,7 +774,10 @@ test("Neon staging and production identities stay isolated", () => {
   const deploy = read(".github/workflows/cloudflare-production-deploy.yml");
   const acceptance = read(".github/workflows/cloudflare-production-acceptance.yml");
 
-  assert.match(staging, /STAGING_NEON_ENDPOINT_ID: ep-snowy-surf-b3gxl2wf/);
+  const identity = JSON.parse(read("config/cloudflare/production-cutover.json")).database;
+  assert.notEqual(identity.staging_endpoint_id, identity.production_endpoint_id);
+  assert.match(staging, /load-staging-identity\.py/);
+  assert.ok(staging.includes('--var "STAGING_NEON_ENDPOINT_ID:$STAGING_NEON_ENDPOINT_ID"'));
   assert.match(staging, /staging_neon_identity=pass/);
   assert.match(staging, /pooled_id != expected or direct_id != expected/);
   assert.match(staging, /Staging DATABASE_URL must use the pooled Neon endpoint/);
@@ -982,9 +990,11 @@ test("staging session reset is isolated from the production shop", () => {
   const reset = read("scripts/cloudflare/reset-staging-sessions.mjs");
   const workflow = read(".github/workflows/cloudflare-staging-session-reset.yml");
 
-  assert.match(reset, /PRODUCTION_SHOP = "vertex-systems-network\.myshopify\.com"/);
-  assert.match(reset, /shop !== PRODUCTION_SHOP/);
-  assert.match(reset, /stagingShops\.length !== 1/);
+  assert.match(reset, /readStagingIdentity\(env\)/);
+  assert.match(reset, /transaction\(shop,/);
+  assert.doesNotMatch(reset, /PRODUCTION_SHOP =|stagingShops/);
+  assert.match(workflow, /load-staging-identity\.py/);
+  assert.match(workflow, /verify-staging-source-sha\.py/);
   assert.match(reset, /deleteMany\(\{/);
   assert.match(reset, /where: \{ shop \}/);
   assert.match(reset, /productionShopTouched: false/);
@@ -1239,4 +1249,30 @@ test("Local deploy cannot push the default or production Shopify config", async 
     assert.notEqual(run.status, 0);
     assert.match(run.stderr, /Refusing/);
   }
+});
+
+test("staging reset requires exact certified configuration and only deletes configured shop under lock", async () => {
+  const { resetStagingSessions } = await import("../scripts/cloudflare/reset-staging-sessions.mjs");
+  const env = {
+    APP_ENV: "staging", APP_COMMIT_SHA: "a".repeat(40), STAGING_SHOP: "ci-stage.myshopify.com",
+    PRODUCTION_SHOP: "ci-prod.myshopify.com", SHOPIFY_APP_URL: "https://ci-stage.example.workers.dev",
+    STAGING_APP_URL: "https://ci-stage.example.workers.dev", SHOPIFY_API_KEY: "ci-stage",
+    PRODUCTION_SHOPIFY_API_KEY: "ci-prod", SHOPIFY_API_SECRET: "synthetic-secret",
+    STAGING_NEON_ENDPOINT_ID: "ep-ci-stage", PRODUCTION_NEON_ENDPOINT_ID: "ep-ci-prod",
+    DATABASE_URL: "postgresql://ci@ep-ci-stage-pooler.region.neon.tech/db",
+    DIRECT_URL: "postgresql://ci@ep-ci-stage.region.neon.tech/db",
+  };
+  const never = async () => assert.fail("Invalid config must not touch DB");
+  for (const delta of [{ APP_ENV: "production" }, { STAGING_SHOP: env.PRODUCTION_SHOP },
+    { DATABASE_URL: "postgresql://ci@ep-ci-prod-pooler.region.neon.tech/db" },
+    { SHOPIFY_API_KEY: env.PRODUCTION_SHOPIFY_API_KEY }, { STAGING_SHOP: "" }])
+    await assert.rejects(resetStagingSessions({ ...env, ...delta }, { transaction: never }), /certified staging/);
+  const result = await resetStagingSessions(env, { transaction: async (shop, callback) => {
+    assert.equal(shop, env.STAGING_SHOP);
+    return callback({ session: { deleteMany: async ({ where }) => {
+      assert.deepEqual(where, { shop: env.STAGING_SHOP });
+      return { count: 2 };
+    } } });
+  } });
+  assert.deepEqual(result, { ok: true, shop: env.STAGING_SHOP, deletedSessionCount: 2, productionShopTouched: false });
 });

@@ -1,10 +1,13 @@
 #!/usr/bin/env node
 import fs from "node:fs";
-import { AUDIT_PATH, STAGING_ORIGIN, signStagingAudit } from "../../app/release-subscription-audit.server.js";
+import { AUDIT_PATH, signStagingAudit } from "../../app/release-subscription-audit.server.js";
+
+import { readStagingIdentity } from "../../app/staging-identity.server.js";
 
 async function main() {
+  const identity = readStagingIdentity(process.env);
   const { SHOPIFY_API_SECRET: secret, SHOPIFY_APP_URL: origin, APP_COMMIT_SHA: sha } = process.env;
-  if (origin !== STAGING_ORIGIN || !secret || !/^[a-f0-9]{40}$/.test(sha || "") || process.argv.length !== 3) {
+  if (!identity || !secret || process.argv.length !== 3) {
     throw new Error("Expected isolated staging credentials, source SHA and baseline file");
   }
   const entries = fs.readFileSync(process.argv[2], "utf8").trim().split("\n").map((line) => line.split("="));
@@ -23,7 +26,7 @@ async function main() {
     headers: {
       "X-VSN-Source": sha,
       "X-VSN-Timestamp": timestamp,
-      "X-VSN-Signature": signStagingAudit(secret, sha, timestamp),
+      "X-VSN-Signature": signStagingAudit(secret, sha, timestamp, identity),
     },
   });
   if (!response.ok) {

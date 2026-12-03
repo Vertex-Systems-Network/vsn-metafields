@@ -1,11 +1,8 @@
-import { readFileSync } from "node:fs";
+import { readStagingIdentity } from "../../app/staging-identity.server.js";
 import { pathToFileURL } from "node:url";
 import { Pool } from "pg";
 import { rotatePersistAndVerify } from "../database/refresh-production-offline-tokens.mjs";
 
-const SHOP = "staging-oath3rth.myshopify.com";
-const APP_URL = "https://vsn-metafields-staging.vertexsystemsnetwork.workers.dev";
-const ENDPOINT = "ep-snowy-surf-b3gxl2wf";
 const VERSION = "2026-07";
 const MIN_VALID_MS = 5 * 60 * 1000;
 
@@ -15,26 +12,20 @@ export function hasRequiredScopes(granted, required) {
   return required.every((x) => available.has(x));
 }
 
-export function verifyStagingConfig(env, productionClientId) {
-  if (env.STAGING_SHOP !== SHOP || env.SHOPIFY_APP_URL !== APP_URL ||
-      !env.SHOPIFY_API_KEY || !env.SHOPIFY_API_SECRET ||
-      env.SHOPIFY_API_KEY === productionClientId || !productionClientId)
-    throw new Error("Dedicated staging Shopify app identity required.");
+// A private brand prevents callers from substituting an unverified shop in
+// the reconciliation operation. Only validated config objects are accepted.
+const verifiedConfigs = new WeakSet();
+export function verifyStagingConfig(env) {
+  const identity = readStagingIdentity(env);
+  if (!identity) throw new Error("Dedicated staging Shopify app identity required.");
   const requiredScopes = String(env.SCOPES || "").split(",").map((s) => s.trim()).filter(Boolean);
   if (!hasRequiredScopes(requiredScopes, ["read_products", "write_products", "read_orders",
     "write_metaobjects", "write_metaobject_definitions"]))
     throw new Error("Staging required Shopify scopes are incomplete.");
-  const urls = [env.DATABASE_URL, env.DIRECT_URL].map((v) => {
-    try { return new URL(v); } catch { throw new Error("Staging Neon connection URL is invalid."); }
-  });
-  if (!urls.every((u) => ["postgres:", "postgresql:"].includes(u.protocol)))
-    throw new Error("Staging database must be PostgreSQL.");
-  if (!urls[0].hostname.startsWith(ENDPOINT + "-pooler.") ||
-      !urls[1].hostname.startsWith(ENDPOINT + ".") ||
-      !urls.every((u) => u.hostname.endsWith(".neon.tech")))
-    throw new Error("Staging databases must use the isolated Neon endpoint and pooled/direct pairing.");
-  return { shop: SHOP, appKey: env.SHOPIFY_API_KEY, appSecret: env.SHOPIFY_API_SECRET,
-    requiredScopes, databaseUrl: env.DATABASE_URL };
+  const config = Object.freeze({ shop: identity.shop, appKey: env.SHOPIFY_API_KEY,
+    appSecret: env.SHOPIFY_API_SECRET, requiredScopes: Object.freeze(requiredScopes), databaseUrl: env.DATABASE_URL });
+  verifiedConfigs.add(config);
+  return config;
 }
 
 export function parseTokenResponse(payload) {
@@ -85,7 +76,7 @@ async function probeShopify(fetchImpl, shop, token, config) {
 }
 
 export async function reconcileStagingOfflineToken(config, { pool, fetchImpl = fetch, clock = Date.now }) {
-  if (config.shop !== SHOP) throw new Error("Dedicated staging shop required.");
+  if (!verifiedConfigs.has(config)) throw new Error("Dedicated staging shop required.");
   const found = await pool.query(
     'SELECT "id","shop","accessToken","expires","refreshToken","refreshTokenExpires","scope" FROM "Session" WHERE "shop"=$1 AND "isOnline"=false',
     [config.shop],
@@ -139,9 +130,7 @@ export async function reconcileStagingOfflineToken(config, { pool, fetchImpl = f
 }
 
 async function main() {
-  const toml = readFileSync("shopify.app.toml", "utf8");
-  const clientId = toml.match(/^client_id\s*=\s*"([^"]+)"/m)?.[1];
-  const config = verifyStagingConfig(process.env, clientId);
+  const config = verifyStagingConfig(process.env);
   const pool = new Pool({ connectionString: config.databaseUrl, max: 2,
     connectionTimeoutMillis: 10000, query_timeout: 10000 });
   try {

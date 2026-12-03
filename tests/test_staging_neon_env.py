@@ -108,6 +108,25 @@ class TestStagingGitHubEnv(unittest.TestCase):
                 with self.assertRaisesRegex(ValueError, "Invalid"):
                     module.verify_source_sha(sha, malformed, "refs/heads/development")
 
+    def test_certified_identity_is_loaded_from_configuration(self):
+        root = Path(__file__).resolve().parents[1]
+        spec = importlib.util.spec_from_file_location("load_staging_identity", root / "scripts/cloudflare/load-staging-identity.py")
+        identity = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(identity)
+        import tomllib
+        stage = tomllib.loads((root / "shopify.app.cloudflare-staging.toml").read_text())
+        env = {"SHOPIFY_APP_URL": stage["application_url"], "SHOPIFY_API_KEY": "synthetic-stage",
+               "DATABASE_URL": STAGING, "DIRECT_URL": DIRECT}
+        values = identity.identity_bindings(root, env)
+        self.assertEqual(values["STAGING_APP_URL"], stage["application_url"])
+        self.assertNotEqual(values["STAGING_SHOP"], values["PRODUCTION_SHOP"])
+        self.assertNotEqual(values["STAGING_NEON_ENDPOINT_ID"], values["PRODUCTION_NEON_ENDPOINT_ID"])
+        for changes in ({"SHOPIFY_API_KEY": values["PRODUCTION_SHOPIFY_API_KEY"]},
+                        {"SHOPIFY_APP_URL": "https://other.workers.dev"},
+                        {"DATABASE_URL": DIRECT}, {"DIRECT_URL": STAGING}):
+            with self.assertRaises(ValueError):
+                identity.identity_bindings(root, dict(env, **changes))
+
     def test_staging_deploy_guard_runs_before_credentials_or_mutations(self):
         workflow = (
             Path(__file__).resolve().parents[1]
