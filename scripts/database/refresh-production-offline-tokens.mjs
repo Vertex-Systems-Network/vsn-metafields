@@ -154,7 +154,7 @@ export async function refreshOfflineToken({
   fail(`Offline token refresh failed after ${MAX_ATTEMPTS} attempts: ${lastStatus}; reconcile stored session before rerun.`);
 }
 
-export async function rotatePersistAndVerify({ row, pool, clientId, clientSecret, rotate = refreshOfflineToken, probe = subscriptionProbe, clock = Date.now }) {
+async function rotateAndPersist({ row, pool, clientId, clientSecret, rotate = refreshOfflineToken, clock = Date.now }) {
   const shop = row.shop;
   const refreshToken = row.refreshToken;
   // Persist the rotated pair before any independent network verification.
@@ -166,7 +166,7 @@ export async function rotatePersistAndVerify({ row, pool, clientId, clientSecret
     clientSecret,
     beforeAttempt: async () => {
       const current = await pool.query(
-        'SELECT 1 FROM "Session" WHERE "id" = $1 AND "shop" = $2 AND "isOnline" = false AND "refreshToken" = $3 AND "refreshTokenExpires" > NOW() LIMIT 1',
+        'SELECT 1 FROM "Session" WHERE "id" = $1 AND "shop" = $2 AND "isOnline" = false AND "refreshToken" = $3 AND "refreshTokenExpires" > clock_timestamp() LIMIT 1',
         [row.id, shop, refreshToken],
       );
       if (current.rowCount !== 1) fail("Offline token state changed or expired; stop and reconcile before retrying.");
@@ -208,6 +208,37 @@ export async function rotatePersistAndVerify({ row, pool, clientId, clientSecret
     );
   }
 
+  return rotated;
+}
+
+// Transaction-scoped advisory locks work with Neon transaction pooling. Only
+// callers taking this same lock participate; the Shopify SDK is not yet covered.
+export async function rotatePersistAndVerify({ row, pool, clientId, clientSecret, rotate = refreshOfflineToken, probe = subscriptionProbe, clock = Date.now }) {
+  if (!/^[a-z0-9][a-z0-9-]{0,62}\.myshopify\.com$/.test(row?.shop || "")) fail("Invalid refresh shop.");
+  const client = await pool.connect();
+  let committed = false;
+  let discardClient = false;
+  let rotated;
+  try {
+    await client.query("BEGIN ISOLATION LEVEL READ COMMITTED");
+    await client.query("SET LOCAL idle_in_transaction_session_timeout = '120s'");
+    await client.query("SET LOCAL statement_timeout = '10s'");
+    const lock = await client.query(
+      "SELECT pg_try_advisory_xact_lock(hashtext($1), hashtext($2)) AS held",
+      ["vsn-offline-token-refresh-v1", row.shop],
+    );
+    if (lock.rows[0]?.held !== true) fail("Offline token refresh already in progress; reconcile before rerun.");
+    rotated = await rotateAndPersist({ row, pool: client, clientId, clientSecret, rotate, clock });
+    await client.query("COMMIT");
+    committed = true;
+  } catch (error) {
+    // A failed or ambiguous COMMIT must stop release. Do not rotate again here.
+    try { await client.query("ROLLBACK"); } catch { discardClient = true; }
+    throw error;
+  } finally {
+    client.release(discardClient || !committed);
+  }
+  const shop = row.shop;
   const verify = await probe(shop, rotated.accessToken);
   if (!verify.ok) {
     fail(
