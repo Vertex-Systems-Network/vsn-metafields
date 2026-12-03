@@ -1,7 +1,7 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import { createHash } from "node:crypto";
-import { AUDIT_PATH, STAGING_ORIGIN, signStagingAudit, handleStagingReleaseAudit } from "../../app/release-subscription-audit.server.js";
+import { AUDIT_PATH, STAGING_ORIGIN, STAGING_SHOP, signStagingAudit, handleStagingReleaseAudit } from "../../app/release-subscription-audit.server.js";
 import { subscriptionFingerprint } from "../../app/release-subscription-fingerprint.server.js";
 
 const now = 1796300000000;
@@ -9,9 +9,9 @@ const sha = "a".repeat(40);
 const env = { APP_ENV: "staging", SHOPIFY_APP_URL: STAGING_ORIGIN, SHOPIFY_API_KEY: "test-staging-id", SHOPIFY_API_SECRET: "test-only-key", APP_COMMIT_SHA: sha, DATABASE_URL: "postgresql://test:test@ep-snowy-surf-b3gxl2wf-pooler.us-east-1.aws.neon.tech/test" };
 const timestamp = String(now / 1000);
 const validRequest = (overrides = {}) => new Request(STAGING_ORIGIN + AUDIT_PATH, { method: "POST", headers: { "X-VSN-Source": sha, "X-VSN-Timestamp": timestamp, "X-VSN-Signature": signStagingAudit(env.SHOPIFY_API_SECRET, sha, timestamp), ...overrides } });
-const session = { shop: "example.myshopify.com", accessToken: "fake-access-token", expires: new Date(now + 60000) };
+const session = { shop: STAGING_SHOP, accessToken: "fake-access-token", expires: new Date(now + 60000) };
 const subscriptions = [{ id: "sub1", status: "ACTIVE", test: false, trialDays: 0, lineItems: [{ id: "line1", plan: { pricingDetails: { __typename: "AppRecurringPricing", price: { amount: "55.00", currencyCode: "USD" }, interval: "EVERY_30_DAYS" } } }] }];
-const payload = { data: { currentAppInstallation: { activeSubscriptions: subscriptions } } };
+const payload = { data: { currentAppInstallation: { app: { apiKey: env.SHOPIFY_API_KEY }, activeSubscriptions: subscriptions } } };
 const options = { now: () => now, readSessions: async () => [session], fetchImpl: async () => Response.json(payload) };
 
 test("fingerprint matches legacy normalization and digest", () => {
@@ -20,10 +20,10 @@ test("fingerprint matches legacy normalization and digest", () => {
 });
 
 test("signed staging audit makes fixed read only call and returns aggregate only", async () => {
-  const response = await handleStagingReleaseAudit(validRequest(), env, { ...options, readSessions: async (take) => { assert.equal(take, 21); return [session]; }, fetchImpl: async (url, init) => {
-    assert.equal(url, "https://example.myshopify.com/admin/api/2026-07/graphql.json");
+  const response = await handleStagingReleaseAudit(validRequest(), env, { ...options, readSessions: async (shop, take) => { assert.equal(shop, STAGING_SHOP); assert.equal(take, 2); return [session]; }, fetchImpl: async (url, init) => {
+    assert.equal(url, "https://" + STAGING_SHOP + "/admin/api/2026-07/graphql.json");
     assert.equal(init.redirect, "error");
-    assert.match(JSON.parse(init.body).query, /query ProductionSubscriptionSnapshot/);
+    assert.match(JSON.parse(init.body).query, /query StagingSubscriptionSnapshot/);
     assert.doesNotMatch(JSON.parse(init.body).query, /mutation/);
     return Response.json(payload);
   } });
@@ -31,7 +31,7 @@ test("signed staging audit makes fixed read only call and returns aggregate only
   assert.equal(response.headers.get("cache-control"), "no-store");
   const result = await response.json();
   assert.deepEqual(result, { ok: true, sourceSha: sha, ...subscriptionFingerprint([{ shop: session.shop, subscriptions }]) });
-  assert.doesNotMatch(JSON.stringify(result), /fake-access-token|example.myshopify.com|sub1/);
+  assert.doesNotMatch(JSON.stringify(result), /fake-access-token|staging-oath3rth.myshopify.com|sub1/);
 });
 
 test("rejects production, wrong database, wrong app, missing secret and invalid signatures before reads", async () => {
@@ -46,7 +46,7 @@ test("rejects production, wrong database, wrong app, missing secret and invalid 
 });
 
 test("fails closed for stale, duplicate, malformed and excessive sessions", async () => {
-  for (const sessions of [[], [session, session], [{ ...session, expires: new Date(now-1) }], [{ ...session, shop: "example.com" }], Array(21).fill(session)]) {
+  for (const sessions of [[], [session, session], [{ ...session, expires: new Date(now-1) }], [{ ...session, shop: "example.com" }], [{ ...session, shop: "other.myshopify.com" }]]) {
     const res = await handleStagingReleaseAudit(validRequest(), env, { ...options, readSessions: async () => sessions, fetchImpl: async () => assert.fail("invalid session fetched") });
     assert.equal(res.status, 409);
   }
@@ -56,4 +56,10 @@ test("upstream IP errors fail closed and do not reveal response body", async () 
   const res = await handleStagingReleaseAudit(validRequest(), env, { ...options, fetchImpl: async () => new Response("secret upstream error", { status: 403 }) });
   assert.equal(res.status, 502);
   assert.deepEqual(await res.json(), { ok: false, code: "shopify_http_failure", upstreamStatus: 403 });
+});
+
+test("rejects a token issued to a different Shopify application", async () => {
+  const res = await handleStagingReleaseAudit(validRequest(), env, { ...options, fetchImpl: async () => Response.json({ data: { currentAppInstallation: { app: { apiKey: "other-app" }, activeSubscriptions: [] } } }) });
+  assert.equal(res.status, 502);
+  assert.equal((await res.json()).code, "shopify_response_invalid");
 });
