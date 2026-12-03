@@ -5,6 +5,7 @@ import { randomUUID } from "node:crypto";
 import pg from "pg";
 import { withOfflineCredentialTransaction } from "../app/offline-credential-transaction.server.js";
 import { withOfflineSessionStorage } from "../app/offline-session-storage.server.js";
+import { refreshOfflineSessionIfNeeded, exchangeOfflineSession } from "../app/offline-session-rotation.server.js";
 import { rotatePersistAndVerify } from "../scripts/database/refresh-production-offline-tokens.mjs";
 
 const url = new URL(process.env.DATABASE_URL || "http://invalid.invalid");
@@ -178,7 +179,7 @@ test("runtime transaction rejects invalid shop and unsupported target before DB 
   for (const shop of ["other.example", "x.example/path.myshopify.com", "SHOP.myshopify.com"]) {
     await assert.rejects(withOfflineCredentialTransaction(shop, async () => {}, { dbFactory }), /Invalid/);
   }
-  await assert.rejects(withOfflineCredentialTransaction("valid.myshopify.com", async () => {}, { target: "local-sqlite", dbFactory }), /requires PostgreSQL/);
+  await assert.rejects(withOfflineCredentialTransaction("valid.myshopify.com", async () => {}, { target: "local-sqlite", dbFactory }), /requires explicit local file configuration/);
 });
 
 test("real Postgres: transaction-bound SDK storage preserves offline identity and commits the complete pair", { timeout: 15000 }, async () => {
@@ -235,6 +236,56 @@ test("real Postgres: scoped SDK storage rejects other shop, online and incomplet
     assert.equal((await rotatePersistAndVerify(input(row, pool))).ok, true);
   } finally {
     try { await pool.query('DELETE FROM "Session" WHERE "id" = ANY($1::text[])', [[row.id, other.id]]); }
+    finally { await pool.end(); }
+  }
+});
+
+test("real Postgres: refresh reads current token under lock, commits before returning, fresh token is reused", { timeout: 15000 }, async () => {
+  const pool = new pg.Pool(poolOptions);
+  const row = syntheticRow();
+  try {
+    await insert(pool, row);
+    const result = await refreshOfflineSessionIfNeeded(row.shop, async ({ shop, refreshToken }) => {
+      assert.equal(shop, row.shop);
+      assert.equal(refreshToken, row.refreshToken);
+      await assert.rejects(rotatePersistAndVerify(input(row, pool, {
+        rotate: async () => assert.fail("CLI must not enter while rotation callback holds lock"),
+      })), /already in progress/);
+      return {
+        id: row.id, shop, state: "ci-state", isOnline: false, scope: "read_products",
+        accessToken: rotated.accessToken, refreshToken: rotated.refreshToken,
+        expires: new Date(Date.now() + 3600000), refreshTokenExpires: new Date(Date.now() + 86400000),
+        toObject() { return this; },
+      };
+    });
+    assert.equal(result.refreshToken, rotated.refreshToken);
+    assert.equal((await stored(pool, row)).refreshToken, rotated.refreshToken);
+    const fresh = await refreshOfflineSessionIfNeeded(row.shop, async () => assert.fail("Fresh session must not rotate"));
+    assert.equal(fresh.refreshToken, rotated.refreshToken);
+    const missing = syntheticRow();
+    assert.equal(await refreshOfflineSessionIfNeeded(missing.shop, async () => assert.fail("Missing session must not refresh")), undefined);
+  } finally {
+    try { await pool.query('DELETE FROM "Session" WHERE "id"=$1 AND "shop"=$2', [row.id, row.shop]); }
+    finally { await pool.end(); }
+  }
+});
+
+test("real Postgres: explicit offline exchange creates a new session and rejects cross-shop response", { timeout: 15000 }, async () => {
+  const pool = new pg.Pool(poolOptions);
+  const row = syntheticRow();
+  const next = {
+    id: row.id, shop: row.shop, state: "ci-state", isOnline: false, scope: "read_products",
+    accessToken: rotated.accessToken, refreshToken: rotated.refreshToken,
+    expires: new Date(Date.now() + 3600000), refreshTokenExpires: new Date(Date.now() + 86400000),
+    toObject() { return this; },
+  };
+  try {
+    await assert.rejects(exchangeOfflineSession(row.shop, async () => ({ ...next, shop: "foreign.myshopify.com" })), /identity mismatch/);
+    assert.equal((await pool.query('SELECT 1 FROM "Session" WHERE "id"=$1', [row.id])).rowCount, 0);
+    await exchangeOfflineSession(row.shop, async () => next);
+    assert.equal((await stored(pool, row)).refreshToken, rotated.refreshToken);
+  } finally {
+    try { await pool.query('DELETE FROM "Session" WHERE "id"=$1 AND "shop"=$2', [row.id, row.shop]); }
     finally { await pool.end(); }
   }
 });

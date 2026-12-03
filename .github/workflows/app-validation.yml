@@ -129,3 +129,6 @@ jobs:
 
       - name: Build
         run: npm run build
+
+      - name: Disposable SQLite offline credential integration
+        run: node --test tests/offline-session-sqlite.integration.mjs
