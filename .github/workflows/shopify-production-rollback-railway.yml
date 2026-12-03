@@ -69,7 +69,7 @@ jobs:
           set -euo pipefail
           ROLLBACK_VERSION="railway-rollback-${GITHUB_RUN_NUMBER}"
           echo "$ROLLBACK_VERSION" > /tmp/rollback-version
-          npx --yes @shopify/cli@4.8.2 app deploy \
+          npx --yes @shopify/cli@5.0.1 app deploy \
             --no-release \
             --version "$ROLLBACK_VERSION" \
             --message "Emergency rollback to preserved Railway production URLs"
@@ -79,6 +79,6 @@ jobs:
         run: |
           set -euo pipefail
           ROLLBACK_VERSION="$(cat /tmp/rollback-version)"
-          npx --yes @shopify/cli@4.8.2 app release \
+          npx --yes @shopify/cli@5.0.1 app release \
             --version "$ROLLBACK_VERSION" \
             --allow-updates

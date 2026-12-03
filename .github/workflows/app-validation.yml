@@ -15,6 +15,7 @@ on:
       - ".github/workflows/app-validation.yml"
       - "tests/**"
       - "extensions/**"
+      - "shopify.app*.toml"
       - "scripts/metafields/**"
       - "scripts/cloudflare/**"
       - "docs/ai/METAFIELDS-WORK-UNITS.md"
@@ -35,6 +36,7 @@ on:
       - ".github/workflows/app-validation.yml"
       - "tests/**"
       - "extensions/**"
+      - "shopify.app*.toml"
       - "scripts/metafields/**"
       - "scripts/cloudflare/**"
       - "docs/ai/METAFIELDS-WORK-UNITS.md"
@@ -120,7 +122,7 @@ jobs:
         run: node --check scripts/metafields/staging-metaobject-race.mjs
 
       - name: Build Shopify theme extension
-        run: npx --yes @shopify/cli@4.8.2 app build --config cloudflare-staging
+        run: npx --yes @shopify/cli@5.0.1 app build --config cloudflare-staging
 
       - name: Build
         run: npm run build
