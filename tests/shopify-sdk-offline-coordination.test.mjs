@@ -2,6 +2,10 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import { resolve } from "node:path";
 import { pathToFileURL } from "node:url";
+import { createHmac } from "node:crypto";
+import { Buffer } from "node:buffer";
+import "@shopify/shopify-app-react-router/adapters/node";
+import { ApiVersion, AppDistribution, shopifyApp } from "@shopify/shopify-app-react-router/server";
 import { createOfflineCoordinationHooks } from "../app/sdk-offline-coordination.server.js";
 import { patchRefresh, patchExchange, applyPinnedSdkPatch } from "../scripts/shopify-sdk/patch-offline-coordination.mjs";
 
@@ -126,3 +130,102 @@ for (const [format, ext] of [["esm", "mjs"], ["cjs", "js"]]) {
     assert.equal(exchanges, 0);
   });
 }
+
+// Public SDK authentication entry points, real JWT/HMAC validation. Use only
+// synthetic credentials and stop at the coordination boundary before OAuth.
+function signedJwt(overrides = {}, signingKey = env.SHOPIFY_API_SECRET) {
+  const now = Math.floor(Date.now() / 1000);
+  const payload = {
+    iss: "https://" + shop + "/admin", dest: "https://" + shop,
+    aud: env.SHOPIFY_API_KEY, sub: "12345678", exp: now + 120,
+    nbf: now - 5, iat: now - 5, jti: "ci-jwt", sid: "ci-session",
+    ...overrides,
+  };
+  const encode = (obj) => Buffer.from(JSON.stringify(obj)).toString("base64url");
+  const unsigned = encode({ alg: "HS256", typ: "JWT" }) + "." + encode(payload);
+  return unsigned + "." + createHmac("sha256", signingKey).update(unsigned).digest("base64url");
+}
+
+function testApp(storage) {
+  return shopifyApp({
+    apiKey: env.SHOPIFY_API_KEY, apiSecretKey: env.SHOPIFY_API_SECRET,
+    apiVersion: ApiVersion.July26, appUrl: env.SHOPIFY_APP_URL,
+    scopes: ["read_products"], distribution: AppDistribution.AppStore,
+    useOnlineTokens: true, sessionStorage: storage,
+    future: { expiringOfflineAccessTokens: true },
+    logger: { log: () => {} },
+    hooks: { afterAuth: async () => assert.fail("OAuth was intentionally stopped before afterAuth") },
+  });
+}
+
+function guardedStorage(events, initialSession) {
+  return {
+    async loadSession(id) { events.push(["load", id]); return initialSession; },
+    async storeSession() { assert.fail("Unexpected session write"); },
+    async deleteSession() { assert.fail("Unexpected deletion"); },
+    async deleteSessions() { assert.fail("Unexpected deletion"); },
+    async findSessionsByShop() { assert.fail("Unexpected session scan"); },
+    ...createOfflineCoordinationHooks(env, {
+      refresh: async (actualShop) => {
+        events.push(["refresh", actualShop]);
+        throw new Error("synthetic-stop-before-refresh");
+      },
+      exchange: async (actualShop) => {
+        events.push(["exchange", actualShop]);
+        throw new Error("synthetic-stop-before-exchange");
+      },
+    }),
+  };
+}
+
+test("public SDK admin validates signed JWT before storage/exchange and uses the verified shop", async () => {
+  const events = [];
+  const sdk = testApp(guardedStorage(events, undefined));
+  const request = (token) => new Request(env.SHOPIFY_APP_URL + "/app?shop=untrusted.myshopify.com", {
+    headers: { Authorization: "Bearer " + token, "User-Agent": "Mozilla/5.0" },
+  });
+  for (const token of [
+    signedJwt({}, "wrong-signing-key"),
+    signedJwt({ aud: "wrong-app" }),
+    signedJwt({ exp: Math.floor(Date.now() / 1000) - 60 }),
+  ]) {
+    await assert.rejects(sdk.authenticate.admin(request(token)), (error) => error instanceof Response && error.status === 401);
+    assert.deepEqual(events, []);
+  }
+  await assert.rejects(sdk.authenticate.admin(request(signedJwt())), /synthetic-stop-before-exchange/);
+  assert.deepEqual(events.map(([kind]) => kind), ["load", "exchange"]);
+  assert.equal(events[1][1], shop);
+  events.length = 0;
+  await assert.rejects(sdk.authenticate.admin(request(signedJwt({
+    dest: "https://other.myshopify.com", iss: "https://other.myshopify.com/admin",
+  }))), /shop mismatch/);
+  assert.deepEqual(events.map(([kind]) => kind), ["load"]);
+});
+
+test("public SDK webhook validates body HMAC before offline load and refresh coordination", async () => {
+  const events = [];
+  const sdk = testApp(guardedStorage(events, {
+    id: "offline_" + shop, shop, isOnline: false,
+    refreshToken: "synthetic-refresh", isExpired: () => true,
+  }));
+  const body = JSON.stringify({ synthetic: true });
+  const sign = (data) => createHmac("sha256", env.SHOPIFY_API_SECRET).update(data).digest("base64");
+  const request = (signature, payload = body, domain = shop) => new Request(env.SHOPIFY_APP_URL + "/webhooks/app/uninstalled", {
+    method: "POST", body: payload,
+    headers: {
+      "Content-Type": "application/json",
+      "X-Shopify-Shop-Domain": domain, "X-Shopify-Topic": "app/uninstalled",
+      "X-Shopify-API-Version": "2026-07", "X-Shopify-Webhook-Id": "ci-webhook",
+      "X-Shopify-Hmac-Sha256": signature,
+    },
+  });
+  for (const invalid of [request(sign("wrong-body")), request(sign(body), JSON.stringify({ tampered: true }))]) {
+    await assert.rejects(sdk.authenticate.webhook(invalid), (error) => error instanceof Response && error.status === 401);
+    assert.deepEqual(events, []);
+  }
+  await assert.rejects(sdk.authenticate.webhook(request(sign(body))), /synthetic-stop-before-refresh/);
+  assert.deepEqual(events, [["load", "offline_" + shop], ["refresh", shop]]);
+  events.length = 0;
+  await assert.rejects(sdk.authenticate.webhook(request(sign(body), body, "other.myshopify.com")), /shop mismatch/);
+  assert.deepEqual(events, [["load", "offline_other.myshopify.com"]]);
+});
