@@ -3,6 +3,7 @@
 // and use the transaction client for every offline credential read/write.
 // Do not include unrelated API probes or afterAuth hooks in this transaction.
 const LOCK_NAMESPACE = "vsn-offline-token-refresh-v1";
+let localTransactionActive = false;
 
 async function defaultDbFactory() {
   const { createPrismaClient } = await import("./db.server.js");
@@ -19,8 +20,31 @@ export async function withOfflineCredentialTransaction(
       typeof operation !== "function") {
     throw new Error("Invalid offline credential transaction.");
   }
-  // Until SQLite coordination is designed/tested, never silently downgrade.
-  if (target !== "neon") throw new Error("Offline credential transaction requires PostgreSQL.");
+  if (target === "local-sqlite") {
+    // SQLite has a single database writer. Acquire the write transaction
+    // before any remote call, including when the offline session is absent.
+    // This is local development only, never a fallback for a Neon failure.
+    if (process.env.NODE_ENV === "production" ||
+        process.env.VSN_DB_TARGET !== "local-sqlite" ||
+        !process.env.DATABASE_URL?.startsWith("file:"))
+      throw new Error("Local SQLite credential transaction requires explicit local file configuration.");
+    if (localTransactionActive)
+      throw new Error("Offline token refresh already in progress; reconcile before rerun.");
+    localTransactionActive = true;
+    let localDb;
+    try {
+      localDb = await dbFactory();
+      return await localDb.$transaction(async (tx) => {
+        // Zero matching rows: reserve SQLite's writer without changing data.
+        await tx.$executeRaw`UPDATE "Session" SET "id" = "id" WHERE 1 = 0`;
+        return operation(tx);
+      }, { maxWait: 5000, timeout: 60000 });
+    } finally {
+      try { if (localDb) await localDb.$disconnect(); }
+      finally { localTransactionActive = false; }
+    }
+  }
+  if (target !== "neon") throw new Error("Unsupported offline credential transaction target.");
   const db = await dbFactory();
   try {
     return await db.$transaction(async (tx) => {
