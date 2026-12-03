@@ -1,6 +1,7 @@
 import { readFileSync } from "node:fs";
 import { pathToFileURL } from "node:url";
 import { Pool } from "pg";
+import { rotatePersistAndVerify } from "../database/refresh-production-offline-tokens.mjs";
 
 const SHOP = "staging-oath3rth.myshopify.com";
 const APP_URL = "https://vsn-metafields-staging.vertexsystemsnetwork.workers.dev";
@@ -67,6 +68,7 @@ export function verifyShopifyInstallation(payload, appKey, requiredScopes) {
 async function probeShopify(fetchImpl, shop, token, config) {
   const response = await fetchImpl("https://" + shop + "/admin/api/" + VERSION + "/graphql.json", {
     method: "POST",
+    redirect: "manual",
     headers: { "Content-Type": "application/json", "X-Shopify-Access-Token": token },
     body: JSON.stringify({ query: "query StagingOfflinePreflight { currentAppInstallation { app { apiKey } accessScopes { handle } activeSubscriptions { id status } } }" }),
     signal: AbortSignal.timeout(15000),
@@ -83,6 +85,7 @@ async function probeShopify(fetchImpl, shop, token, config) {
 }
 
 export async function reconcileStagingOfflineToken(config, { pool, fetchImpl = fetch, clock = Date.now }) {
+  if (config.shop !== SHOP) throw new Error("Dedicated staging shop required.");
   const found = await pool.query(
     'SELECT "id","shop","accessToken","expires","refreshToken","refreshTokenExpires","scope" FROM "Session" WHERE "shop"=$1 AND "isOnline"=false',
     [config.shop],
@@ -101,36 +104,38 @@ export async function reconcileStagingOfflineToken(config, { pool, fetchImpl = f
       subscriptionCount: existing.subscriptionCount };
   }
 
-  const refresh = await fetchImpl("https://" + config.shop + "/admin/oauth/access_token", {
-    method: "POST",
-    headers: { "Content-Type": "application/x-www-form-urlencoded", Accept: "application/json" },
-    body: new URLSearchParams({
-      client_id: config.appKey, client_secret: config.appSecret,
-      grant_type: "refresh_token", refresh_token: row.refreshToken,
-    }),
-    signal: AbortSignal.timeout(15000),
+  // Participate in the same per-shop transaction lock and commit-before-probe
+  // protocol as the release CLI. Keep the staging identity/scopes proof.
+  // This is not a lock around the SDK's internal OAuth/token exchange yet.
+  const installed = await rotatePersistAndVerify({
+    row, pool, clientId: config.appKey, clientSecret: config.appSecret, clock,
+    rotate: async ({ beforeAttempt }) => {
+      await beforeAttempt();
+      const refresh = await fetchImpl("https://" + config.shop + "/admin/oauth/access_token", {
+        method: "POST",
+        redirect: "manual",
+        headers: { "Content-Type": "application/x-www-form-urlencoded", Accept: "application/json" },
+        body: new URLSearchParams({
+          client_id: config.appKey, client_secret: config.appSecret,
+          grant_type: "refresh_token", refresh_token: row.refreshToken,
+        }),
+        signal: AbortSignal.timeout(15000),
+      });
+      if (!refresh.ok)
+        throw new Error("Staging Shopify offline OAuth refresh failed with HTTP " + refresh.status + ".");
+      let tokenBody;
+      try { tokenBody = await refresh.json(); }
+      catch { throw new Error("Staging Shopify OAuth returned invalid JSON."); }
+      return parseTokenResponse(tokenBody);
+    },
+    probe: async (shop, accessToken) => {
+      const verified = await probeShopify(fetchImpl, shop, accessToken, config);
+      if (!verified.authorized)
+        throw new Error("Rotated staging token was rejected by Shopify.");
+      return { ok: true, status: 200, activeSubscriptionCount: verified.subscriptionCount };
+    },
   });
-  if (!refresh.ok)
-    throw new Error("Staging Shopify offline OAuth refresh failed with HTTP " + refresh.status + ".");
-  let tokenBody;
-  try { tokenBody = await refresh.json(); }
-  catch { throw new Error("Staging Shopify OAuth returned invalid JSON."); }
-  const token = parseTokenResponse(tokenBody);
-  // Shopify rotates the refresh token. Persist the new pair before the
-  // independent GraphQL probe; otherwise a transient probe failure loses
-  // the only usable refresh token.
-  const updated = await pool.query(
-    'UPDATE "Session" SET "accessToken"=$1,"expires"=$2,"refreshToken"=$3,"refreshTokenExpires"=$4,"scope"=COALESCE($5,"scope") WHERE "id"=$6 AND "shop"=$7 AND "isOnline"=false AND "refreshToken"=$8 RETURNING "id"',
-    [token.accessToken, new Date(clock() + token.expiresIn * 1000),
-      token.refreshToken, new Date(clock() + token.refreshExpiresIn * 1000),
-      token.scope, row.id, config.shop, row.refreshToken],
-  );
-  if (updated.rowCount !== 1)
-    throw new Error("Staging offline token CAS failed; stop before deployment.");
-  const installed = await probeShopify(fetchImpl, config.shop, token.accessToken, config);
-  if (!installed.authorized)
-    throw new Error("Rotated staging token was rejected by Shopify.");
-  return { refreshed: true, verified: true, subscriptionCount: installed.subscriptionCount };
+  return { refreshed: true, verified: true, subscriptionCount: installed.activeSubscriptionCount };
 }
 
 async function main() {
