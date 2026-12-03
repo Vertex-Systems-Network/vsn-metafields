@@ -6,6 +6,7 @@ import pg from "pg";
 import { withOfflineCredentialTransaction } from "../app/offline-credential-transaction.server.js";
 import { withOfflineSessionStorage } from "../app/offline-session-storage.server.js";
 import { refreshOfflineSessionIfNeeded, exchangeOfflineSession } from "../app/offline-session-rotation.server.js";
+import { deleteAuthenticatedShopData, updateAuthenticatedOfflineScope } from "../app/offline-session-lifecycle.server.js";
 import { rotatePersistAndVerify } from "../scripts/database/refresh-production-offline-tokens.mjs";
 
 const url = new URL(process.env.DATABASE_URL || "http://invalid.invalid");
@@ -289,6 +290,38 @@ test("real Postgres: explicit offline exchange creates a new session and rejects
     assert.equal((await stored(pool, row)).refreshToken, rotated.refreshToken);
   } finally {
     try { await pool.query('DELETE FROM "Session" WHERE "id"=$1 AND "shop"=$2', [row.id, row.shop]); }
+    finally { await pool.end(); }
+  }
+});
+
+test("real Postgres: authenticated lifecycle writes share CLI lock and remain shop scoped", { timeout: 20000 }, async () => {
+  const pool = new pg.Pool(poolOptions);
+  const row = syntheticRow(), other = syntheticRow();
+  const session = { id: row.id, shop: row.shop, isOnline: false };
+  try {
+    await insert(pool, row);
+    await insert(pool, other);
+    await rotatePersistAndVerify(input(row, pool, {
+      rotate: async ({ beforeAttempt }) => {
+        await beforeAttempt();
+        await assert.rejects(deleteAuthenticatedShopData(row.shop), /already in progress/);
+        await assert.rejects(updateAuthenticatedOfflineScope(row.shop, session, "read_orders"), /already in progress/);
+        return rotated;
+      },
+    }));
+    await assert.rejects(updateAuthenticatedOfflineScope(other.shop, session, "read_orders"), /identity mismatch/);
+    await assert.rejects(updateAuthenticatedOfflineScope(row.shop, { ...session, isOnline: true }, "read_orders"), /identity mismatch/);
+    assert.equal((await updateAuthenticatedOfflineScope(row.shop, session, "read_orders")).count, 1);
+    assert.equal((await stored(pool, row)).refreshToken, rotated.refreshToken);
+    const scoped = await pool.query('SELECT "scope" FROM "Session" WHERE "id"=$1', [row.id]);
+    assert.equal(scoped.rows[0].scope, "read_orders");
+    await deleteAuthenticatedShopData(row.shop);
+    await deleteAuthenticatedShopData(row.shop);
+    assert.equal((await updateAuthenticatedOfflineScope(row.shop, session, "read_orders")).count, 0);
+    assert.equal((await pool.query('SELECT 1 FROM "Session" WHERE "id"=$1', [row.id])).rowCount, 0);
+    assert.equal((await stored(pool, other)).refreshToken, other.refreshToken);
+  } finally {
+    try { await pool.query('DELETE FROM "Session" WHERE "id" = ANY($1::text[])', [[row.id, other.id]]); }
     finally { await pool.end(); }
   }
 });
