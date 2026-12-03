@@ -3,6 +3,7 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import { randomUUID } from "node:crypto";
 import pg from "pg";
+import { withOfflineCredentialTransaction } from "../app/offline-credential-transaction.server.js";
 import { rotatePersistAndVerify } from "../scripts/database/refresh-production-offline-tokens.mjs";
 
 const url = new URL(process.env.DATABASE_URL || "http://invalid.invalid");
@@ -108,4 +109,73 @@ test("real Postgres: rollback frees lock, failed post-commit probe preserves rot
       await firstPool.query('DELETE FROM "Session" WHERE "id"=$1 AND "shop"=$2', [row.id, row.shop]);
     } finally { await Promise.all([firstPool.end(), secondPool.end()]); }
   }
+});
+
+test("real Postgres: runtime Prisma transaction and CLI use the same lock in both directions", { timeout: 25000 }, async () => {
+  const pool = new pg.Pool(poolOptions);
+  const row = syntheticRow();
+  const entered = deferred(), release = deferred();
+  let runtime;
+  try {
+    await insert(pool, row);
+    runtime = withOfflineCredentialTransaction(row.shop, async (tx) => {
+      const current = await tx.session.findUnique({ where: { id: row.id } });
+      assert.equal(current.refreshToken, row.refreshToken);
+      entered.resolve();
+      await release.promise;
+      await tx.session.update({ where: { id: row.id }, data: {
+        accessToken: rotated.accessToken, refreshToken: rotated.refreshToken,
+      } });
+    });
+    await Promise.race([entered.promise, runtime.then(() => { throw new Error("Runtime transaction ended prematurely"); })]);
+    await assert.rejects(rotatePersistAndVerify(input(row, pool, {
+      rotate: async () => assert.fail("CLI must not call OAuth while runtime holds lock"),
+    })), /already in progress/);
+    assert.equal((await stored(pool, row)).refreshToken, row.refreshToken);
+    release.resolve();
+    await runtime;
+    assert.equal((await stored(pool, row)).refreshToken, rotated.refreshToken);
+    // Reverse direction: CLI owns lock and runtime must not enter callback.
+    await rotatePersistAndVerify(input({ ...row, refreshToken: rotated.refreshToken }, pool, {
+      rotate: async ({ beforeAttempt }) => {
+        await beforeAttempt();
+        await assert.rejects(withOfflineCredentialTransaction(row.shop,
+          async () => assert.fail("Runtime must not enter while CLI holds lock")), /already in progress/);
+        return { ...rotated, refreshToken: "synthetic-final-refresh" };
+      },
+    }));
+    assert.equal((await stored(pool, row)).refreshToken, "synthetic-final-refresh");
+  } finally {
+    release.resolve();
+    if (runtime) await runtime.catch(() => {});
+    try {
+      await pool.query('DELETE FROM "Session" WHERE "id"=$1 AND "shop"=$2', [row.id, row.shop]);
+    } finally { await pool.end(); }
+  }
+});
+
+test("real Postgres: runtime transaction rollback preserves stored pair and releases lock", { timeout: 15000 }, async () => {
+  const pool = new pg.Pool(poolOptions);
+  const row = syntheticRow();
+  try {
+    await insert(pool, row);
+    await assert.rejects(withOfflineCredentialTransaction(row.shop, async (tx) => {
+      await tx.session.update({ where: { id: row.id }, data: { refreshToken: "synthetic-uncommitted" } });
+      throw new Error("synthetic persistence failure");
+    }), /synthetic persistence failure/);
+    assert.equal((await stored(pool, row)).refreshToken, row.refreshToken);
+    assert.equal((await rotatePersistAndVerify(input(row, pool))).ok, true);
+  } finally {
+    try {
+      await pool.query('DELETE FROM "Session" WHERE "id"=$1 AND "shop"=$2', [row.id, row.shop]);
+    } finally { await pool.end(); }
+  }
+});
+
+test("runtime transaction rejects invalid shop and unsupported target before DB access", async () => {
+  const dbFactory = async () => assert.fail("Unexpected database access");
+  for (const shop of ["other.example", "x.example/path.myshopify.com", "SHOP.myshopify.com"]) {
+    await assert.rejects(withOfflineCredentialTransaction(shop, async () => {}, { dbFactory }), /Invalid/);
+  }
+  await assert.rejects(withOfflineCredentialTransaction("valid.myshopify.com", async () => {}, { target: "local-sqlite", dbFactory }), /requires PostgreSQL/);
 });
