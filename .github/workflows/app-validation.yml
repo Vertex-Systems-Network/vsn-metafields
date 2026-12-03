@@ -22,6 +22,7 @@ on:
       - "docs/ai/WORK-UNITS-CONTINUATION-*.md"
       - "config/ai/staging-deploy-request.json"
       - ".github/workflows/cloudflare-staging-deploy.yml"
+      - ".github/workflows/shopify-network-access-candidate.yml"
   push:
     branches:
       - main
@@ -43,6 +44,7 @@ on:
       - "docs/ai/WORK-UNITS-CONTINUATION-*.md"
       - "config/ai/staging-deploy-request.json"
       - ".github/workflows/cloudflare-staging-deploy.yml"
+      - ".github/workflows/shopify-network-access-candidate.yml"
   workflow_dispatch:
 
 permissions:
