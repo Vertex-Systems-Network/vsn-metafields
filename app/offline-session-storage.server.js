@@ -8,10 +8,20 @@ export async function withOfflineSessionStorage(shop, operation, options) {
   if (typeof operation !== "function") throw new Error("Invalid offline session operation.");
   return withOfflineCredentialTransaction(shop, async (tx) => {
     const id = "offline_" + shop;
-    const storage = new PrismaSessionStorage(tx, {
-      connectionRetries: 1,
-      connectionRetryIntervalMs: 10,
-    });
+    // The pinned adapter starts an asynchronous table readiness check in
+    // its constructor. Construct it only when an awaited load/store is
+    // actually needed, after input validation. Otherwise a rejected OAuth
+    // callback can roll back before readiness settles.
+    let storage;
+    const getStorage = () => {
+      if (!storage) {
+        storage = new PrismaSessionStorage(tx, {
+          connectionRetries: 1,
+          connectionRetryIntervalMs: 10,
+        });
+      }
+      return storage;
+    };
     let active = true;
     let saved = false;
     const ensureActive = () => {
@@ -24,7 +34,7 @@ export async function withOfflineSessionStorage(shop, operation, options) {
     const scoped = Object.freeze({
       async loadSession() {
         ensureActive();
-        const session = await storage.loadSession(id);
+        const session = await getStorage().loadSession(id);
         if (session) checkIdentity(session);
         return session;
       },
@@ -38,7 +48,7 @@ export async function withOfflineSessionStorage(shop, operation, options) {
             !(session.refreshTokenExpires instanceof Date) || !Number.isFinite(session.refreshTokenExpires.getTime()))
           throw new Error("Complete expiring offline credential pair required.");
         saved = true;
-        if (!await storage.storeSession(session)) throw new Error("Offline credential persistence failed.");
+        if (!await getStorage().storeSession(session)) throw new Error("Offline credential persistence failed.");
         return true;
       },
     });

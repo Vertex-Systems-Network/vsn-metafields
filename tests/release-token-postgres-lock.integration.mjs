@@ -280,6 +280,9 @@ test("real Postgres: explicit offline exchange creates a new session and rejects
     toObject() { return this; },
   };
   try {
+    await assert.rejects(exchangeOfflineSession(row.shop, async () => {
+      throw new Error("synthetic OAuth failure before persistence");
+    }), /synthetic OAuth failure before persistence/);
     await assert.rejects(exchangeOfflineSession(row.shop, async () => ({ ...next, shop: "foreign.myshopify.com" })), /identity mismatch/);
     assert.equal((await pool.query('SELECT 1 FROM "Session" WHERE "id"=$1', [row.id])).rowCount, 0);
     await exchangeOfflineSession(row.shop, async () => next);
