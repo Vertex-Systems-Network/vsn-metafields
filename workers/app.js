@@ -3,6 +3,7 @@ import * as build from "../build/server/index.js";
 import { createPrismaClient } from "../app/db.server.js";
 import { purgeExpiredJobs } from "../app/bulk-values.server.js";
 import { purgeCompletedRequests } from "../app/privacy-requests.server.js";
+import { AUDIT_PATH, handleStagingReleaseAudit } from "../app/release-subscription-audit.server.js";
 
 const requestHandler = createRequestHandler(build, "production");
 
@@ -24,6 +25,23 @@ async function runRetention() {
 
 export default {
   async fetch(request, env, ctx) {
+    if (new URL(request.url).pathname === AUDIT_PATH) {
+      return handleStagingReleaseAudit(request, env, {
+        readSessions: async (take) => {
+          const db = createPrismaClient();
+          try {
+            return await db.session.findMany({
+              where: { isOnline: false },
+              select: { shop: true, accessToken: true, expires: true },
+              orderBy: [{ shop: "asc" }, { id: "asc" }],
+              take,
+            });
+          } finally {
+            await db.$disconnect();
+          }
+        },
+      });
+    }
     const now = Date.now();
     if (now - lastRetentionAt >= RETENTION_INTERVAL_MS) {
       lastRetentionAt = now;
