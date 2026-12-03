@@ -16,14 +16,14 @@ jobs:
       - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1
         with:
           node-version: "22.13.0"
-      - name: Invalidate stale router family lock entries
+      - name: Invalidate stale router and overridden dependency lock entries
         run: |
           node --input-type=module <<'JS'
           import {readFileSync,writeFileSync} from 'node:fs';
           const lock = JSON.parse(readFileSync('package-lock.json','utf8'));
           const pkg = JSON.parse(readFileSync('package.json','utf8'));
           for(const key of Object.keys(lock.packages)) {
-            if(/(?:^|\/)node_modules\/(?:@react-router\/[^/]+|react-router)$/.test(key)) delete lock.packages[key];
+            if(/(?:^|\/)node_modules\/(?:@react-router\/[^/]+|react-router|body-parser|qs)$/.test(key)) delete lock.packages[key];
           }
           lock.packages[''].dependencies = pkg.dependencies;
           writeFileSync('package-lock.json', JSON.stringify(lock,null,2)+'\n');
