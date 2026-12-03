@@ -19,7 +19,7 @@ async function main() {
   }
   const timestamp = String(Math.floor(Date.now() / 1000));
   const response = await fetch(origin + AUDIT_PATH, {
-    method: "POST", redirect: "error", signal: AbortSignal.timeout(60000),
+    method: "GET", cache: "no-store", redirect: "error", signal: AbortSignal.timeout(60000),
     headers: {
       "X-VSN-Source": sha,
       "X-VSN-Timestamp": timestamp,
@@ -29,7 +29,8 @@ async function main() {
   if (!response.ok) {
     const diagnostic = await response.json().catch(() => ({}));
     const status = Number.isInteger(diagnostic.upstreamStatus) ? diagnostic.upstreamStatus : "none";
-    throw new Error("Staging Worker audit HTTP " + response.status + "; upstream status " + status);
+    const code = typeof diagnostic.code === "string" && /^[a-z_]{1,64}$/.test(diagnostic.code) ? diagnostic.code : "unknown";
+    throw new Error("Staging Worker audit HTTP " + response.status + "; code " + code + "; upstream status " + status);
   }
   const snapshot = await response.json();
   if (snapshot.ok !== true || snapshot.sourceSha !== sha || snapshot.digest !== digest ||

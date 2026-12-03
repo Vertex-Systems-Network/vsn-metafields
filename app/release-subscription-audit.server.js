@@ -29,7 +29,7 @@ export function signStagingAudit(secret, sha, timestamp) {
   // Separate this signing purpose from Shopify webhooks and existing diagnostics.
   const key = createHmac("sha256", secret).update("vsn-staging-release-audit-key-v1").digest();
   return createHmac("sha256", key)
-    .update(["vsn-release-audit-v1", "POST", STAGING_ORIGIN, AUDIT_PATH, sha, timestamp].join("\n"))
+    .update(["vsn-release-audit-v2", "GET", STAGING_ORIGIN, AUDIT_PATH, sha, timestamp].join("\n"))
     .digest("hex");
 }
 
@@ -37,9 +37,11 @@ export async function handleStagingReleaseAudit(request, env, { readSessions, fe
   // This experiment is unavailable in production even with a valid signature.
   if (!stagingIdentity(env) || !env.SHOPIFY_API_SECRET) return reply(404, { ok: false });
   const url = new URL(request.url);
-  if (request.method !== "POST" || url.origin !== STAGING_ORIGIN || url.pathname !== AUDIT_PATH || url.search || request.body !== null) {
-    return reply(400, { ok: false, code: "invalid_request" });
+  if (request.method !== "GET") return reply(405, { ok: false, code: "invalid_method" });
+  if (url.origin !== STAGING_ORIGIN || url.pathname !== AUDIT_PATH || url.search) {
+    return reply(400, { ok: false, code: "invalid_target" });
   }
+  if (request.body !== null) return reply(400, { ok: false, code: "invalid_body" });
   const sha = request.headers.get("X-VSN-Source") || "";
   const timestamp = request.headers.get("X-VSN-Timestamp") || "";
   const signature = request.headers.get("X-VSN-Signature") || "";
