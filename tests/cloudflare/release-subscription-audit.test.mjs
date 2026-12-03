@@ -8,7 +8,7 @@ const now = 1796300000000;
 const sha = "a".repeat(40);
 const env = { APP_ENV: "staging", SHOPIFY_APP_URL: STAGING_ORIGIN, SHOPIFY_API_KEY: "test-staging-id", SHOPIFY_API_SECRET: "test-only-key", APP_COMMIT_SHA: sha, DATABASE_URL: "postgresql://test:test@ep-snowy-surf-b3gxl2wf-pooler.us-east-1.aws.neon.tech/test" };
 const timestamp = String(now / 1000);
-const validRequest = (overrides = {}) => new Request(STAGING_ORIGIN + AUDIT_PATH, { method: "POST", headers: { "X-VSN-Source": sha, "X-VSN-Timestamp": timestamp, "X-VSN-Signature": signStagingAudit(env.SHOPIFY_API_SECRET, sha, timestamp), ...overrides } });
+const validRequest = (overrides = {}) => new Request(STAGING_ORIGIN + AUDIT_PATH, { method: "GET", headers: { "X-VSN-Source": sha, "X-VSN-Timestamp": timestamp, "X-VSN-Signature": signStagingAudit(env.SHOPIFY_API_SECRET, sha, timestamp), ...overrides } });
 const session = { shop: STAGING_SHOP, accessToken: "fake-access-token", expires: new Date(now + 60000) };
 const subscriptions = [{ id: "sub1", status: "ACTIVE", test: false, trialDays: 0, lineItems: [{ id: "line1", plan: { pricingDetails: { __typename: "AppRecurringPricing", price: { amount: "55.00", currencyCode: "USD" }, interval: "EVERY_30_DAYS" } } }] }];
 const payload = { data: { currentAppInstallation: { app: { apiKey: env.SHOPIFY_API_KEY }, activeSubscriptions: subscriptions } } };
@@ -23,6 +23,7 @@ test("signed staging audit makes fixed read only call and returns aggregate only
   const response = await handleStagingReleaseAudit(validRequest(), env, { ...options, readSessions: async (shop, take) => { assert.equal(shop, STAGING_SHOP); assert.equal(take, 2); return [session]; }, fetchImpl: async (url, init) => {
     assert.equal(url, "https://" + STAGING_SHOP + "/admin/api/2026-07/graphql.json");
     assert.equal(init.redirect, "error");
+    assert.equal(init.method, "POST");
     assert.match(JSON.parse(init.body).query, /query StagingSubscriptionSnapshot/);
     assert.doesNotMatch(JSON.parse(init.body).query, /mutation/);
     return Response.json(payload);
@@ -42,7 +43,10 @@ test("rejects production, wrong database, wrong app, missing secret and invalid 
   for (const headers of [{ "X-VSN-Signature": "0".repeat(64) }, { "X-VSN-Timestamp": String(Number(timestamp)-61) }, { "X-VSN-Source": "b".repeat(40) }]) {
     assert.equal((await handleStagingReleaseAudit(validRequest(headers), env, noRead)).status, 401);
   }
-  assert.equal((await handleStagingReleaseAudit(new Request(STAGING_ORIGIN + AUDIT_PATH), env, noRead)).status, 400);
+  assert.equal((await handleStagingReleaseAudit(new Request(STAGING_ORIGIN + AUDIT_PATH, { method: "POST", body: "" }), env, noRead)).status, 405);
+  assert.equal((await handleStagingReleaseAudit(new Request(STAGING_ORIGIN + AUDIT_PATH), env, noRead)).status, 401);
+  assert.equal((await handleStagingReleaseAudit(new Request(STAGING_ORIGIN + AUDIT_PATH + "?shop=other", { headers: validRequest().headers }), env, noRead)).status, 400);
+  assert.equal((await handleStagingReleaseAudit(new Request("https://other.example" + AUDIT_PATH, { headers: validRequest().headers }), env, noRead)).status, 400);
 });
 
 test("fails closed for stale, duplicate, malformed and excessive sessions", async () => {
