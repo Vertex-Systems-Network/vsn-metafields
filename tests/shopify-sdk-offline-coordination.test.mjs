@@ -1,0 +1,128 @@
+import test from "node:test";
+import assert from "node:assert/strict";
+import { resolve } from "node:path";
+import { pathToFileURL } from "node:url";
+import { createOfflineCoordinationHooks } from "../app/sdk-offline-coordination.server.js";
+import { patchRefresh, patchExchange, applyPinnedSdkPatch } from "../scripts/shopify-sdk/patch-offline-coordination.mjs";
+
+const shop = "staging-oath3rth.myshopify.com";
+const env = {
+  VSN_COORDINATED_OFFLINE_AUTH: "1", APP_ENV: "staging",
+  SHOPIFY_APP_URL: "https://vsn-metafields-staging.vertexsystemsnetwork.workers.dev",
+  SHOPIFY_API_KEY: "synthetic-staging-key", SHOPIFY_API_SECRET: "synthetic-secret",
+  APP_COMMIT_SHA: "a".repeat(40),
+  DATABASE_URL: "postgresql://ci@ep-snowy-surf-b3gxl2wf-pooler.c-4.ap-southeast-1.aws.neon.tech/db",
+};
+const logger = { info() {}, debug() {}, warning() {}, error() {} };
+
+test("pinned installed SDK patch is present in both module formats and rejects drift", () => {
+  applyPinnedSdkPatch(process.cwd(), { check: true });
+  assert.throws(() => patchRefresh("unexpected source"), /Unexpected pinned SDK source/);
+  assert.throws(() => patchExchange("unexpected source"), /Unexpected pinned SDK source/);
+});
+
+test("SDK hook activation is disabled by default and rejects nonstaging identity", async () => {
+  assert.deepEqual(createOfflineCoordinationHooks({ APP_ENV: "production" }), {});
+  for (const overrides of [
+    { APP_ENV: "production" }, { SHOPIFY_API_KEY: "f5266ba8dba403005deb695fedad053a" },
+    { SHOPIFY_APP_URL: "https://other.workers.dev" },
+    { DATABASE_URL: "postgresql://ci@foreign.neon.tech/db" },
+    { APP_COMMIT_SHA: "" }, { VSN_DB_TARGET: "local-sqlite" },
+  ]) assert.throws(() => createOfflineCoordinationHooks({ ...env, ...overrides }), /certified isolated staging/);
+  const hooks = createOfflineCoordinationHooks(env, {
+    refresh: async (requestedShop, callback) => callback({ shop: requestedShop, refreshToken: "current" }),
+    exchange: async (requestedShop, callback) => callback({ shop: requestedShop }),
+  });
+  assert.equal(await hooks.vsnRefreshOfflineSession(shop, ({ refreshToken }) => refreshToken), "current");
+  assert.equal(await hooks.vsnExchangeOfflineSession(shop, ({ shop }) => shop), shop);
+  await assert.rejects(hooks.vsnRefreshOfflineSession("other.myshopify.com", () => assert.fail("must not call")), /shop mismatch/);
+});
+
+for (const [format, ext] of [["esm", "mjs"], ["cjs", "js"]]) {
+  const load = async (path) => {
+    const module = await import(pathToFileURL(resolve("node_modules/@shopify/shopify-app-react-router/dist", format, "server", path + "." + ext)).href);
+    return format === "cjs" ? module.default : module;
+  };
+  test(format + ": actual installed SDK refresh invokes coordinated current-token callback without a second write", async () => {
+    const { ensureOfflineTokenIsNotExpired } = await load("helpers/ensure-offline-token-is-not-expired");
+    const old = { refreshToken: "stale-snapshot", isExpired: () => true };
+    const next = { refreshToken: "replacement" };
+    const events = [];
+    const params = {
+      api: { auth: { refreshToken: async ({ shop: actualShop, refreshToken }) => {
+        assert.equal(actualShop, shop);
+        assert.equal(refreshToken, "current-under-lock");
+        events.push("oauth");
+        return { session: next };
+      } } },
+      config: {
+        future: { expiringOfflineAccessTokens: true }, distribution: "app_store",
+        sessionStorage: {
+          vsnRefreshOfflineSession: async (actualShop, callback) => {
+            assert.equal(actualShop, shop);
+            events.push("lock");
+            const result = await callback({ refreshToken: "current-under-lock" });
+            events.push("commit");
+            return result;
+          },
+          storeSession: async () => assert.fail("Uncoordinated second store"),
+        },
+      },
+    };
+    assert.equal(await ensureOfflineTokenIsNotExpired(old, params, shop), next);
+    assert.deepEqual(events, ["lock", "oauth", "commit"]);
+    assert.equal(await ensureOfflineTokenIsNotExpired({ ...old, isExpired: () => false }, params, shop).then((s) => s.refreshToken), "stale-snapshot");
+    // Non-opt-in retains the original refresh/store behavior.
+    const legacyEvents = [];
+    params.api.auth.refreshToken = async ({ refreshToken }) => {
+      assert.equal(refreshToken, old.refreshToken);
+      legacyEvents.push("oauth");
+      return { session: next };
+    };
+    params.config.sessionStorage = { storeSession: async () => legacyEvents.push("store") };
+    assert.equal(await ensureOfflineTokenIsNotExpired(old, params, shop), next);
+    assert.deepEqual(legacyEvents, ["oauth", "store"]);
+  });
+
+  test(format + ": actual installed SDK strategy commits offline before online exchange and afterAuth", async () => {
+    const { createTokenExchangeStrategy } = await load("authenticate/admin/strategies/token-exchange");
+    const offline = { shop, isOnline: false }, online = { shop, isOnline: true };
+    const events = [];
+    let exchanges = 0;
+    const params = {
+      api: { auth: { tokenExchange: async () => {
+        exchanges++;
+        events.push(exchanges === 1 ? "offline-oauth" : "online-oauth");
+        return { session: exchanges === 1 ? offline : online };
+      } } },
+      config: {
+        future: { expiringOfflineAccessTokens: true }, useOnlineTokens: true,
+        sessionStorage: {
+          vsnExchangeOfflineSession: async (actualShop, callback) => {
+            assert.equal(actualShop, shop);
+            events.push("lock");
+            const result = await callback();
+            assert.equal(result, offline);
+            events.push("commit");
+            return result;
+          },
+          storeSession: async (session) => {
+            assert.equal(session, online);
+            events.push("online-store");
+          },
+        },
+        idempotentPromiseHandler: { handlePromise: async () => { events.push("afterAuth"); } },
+      },
+      logger,
+    };
+    const strategy = createTokenExchangeStrategy(params);
+    const request = new Request("https://example.invalid/app");
+    assert.equal(await strategy.authenticate(request, { shop, sessionToken: "synthetic-already-validated" }), online);
+    assert.deepEqual(events, ["lock", "offline-oauth", "commit", "online-oauth", "online-store", "afterAuth"]);
+    // A rejected lock must not fall back to the original OAuth flow.
+    exchanges = 0;
+    params.config.sessionStorage.vsnExchangeOfflineSession = async () => { throw new Error("lock held"); };
+    await assert.rejects(strategy.authenticate(request, { shop, sessionToken: "synthetic-already-validated" }), /lock held/);
+    assert.equal(exchanges, 0);
+  });
+}

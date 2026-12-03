@@ -2,6 +2,8 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import { randomUUID } from "node:crypto";
+import { resolve } from "node:path";
+import { pathToFileURL } from "node:url";
 import pg from "pg";
 import { withOfflineCredentialTransaction } from "../app/offline-credential-transaction.server.js";
 import { withOfflineSessionStorage } from "../app/offline-session-storage.server.js";
@@ -322,6 +324,45 @@ test("real Postgres: authenticated lifecycle writes share CLI lock and remain sh
     assert.equal((await stored(pool, other)).refreshToken, other.refreshToken);
   } finally {
     try { await pool.query('DELETE FROM "Session" WHERE "id" = ANY($1::text[])', [[row.id, other.id]]); }
+    finally { await pool.end(); }
+  }
+});
+
+test("real Postgres: installed SDK refresh hook uses shared lock, current credentials and commit before return", { timeout: 15000 }, async () => {
+  const { ensureOfflineTokenIsNotExpired } = await import(pathToFileURL(resolve(
+    "node_modules/@shopify/shopify-app-react-router/dist/esm/server/helpers/ensure-offline-token-is-not-expired.mjs")).href);
+  const pool = new pg.Pool(poolOptions);
+  const row = syntheticRow();
+  try {
+    await insert(pool, row);
+    const params = {
+      api: { auth: { refreshToken: async ({ shop, refreshToken }) => {
+        assert.equal(shop, row.shop);
+        assert.equal(refreshToken, row.refreshToken);
+        await assert.rejects(rotatePersistAndVerify(input(row, pool, {
+          rotate: async () => assert.fail("CLI must not call OAuth while SDK holds lock"),
+        })), /already in progress/);
+        return { session: {
+          id: row.id, shop, state: "ci-state", isOnline: false, scope: "read_products",
+          accessToken: rotated.accessToken, refreshToken: rotated.refreshToken,
+          expires: new Date(Date.now() + 3600000), refreshTokenExpires: new Date(Date.now() + 86400000),
+          toObject() { return this; },
+        } };
+      } } },
+      config: {
+        future: { expiringOfflineAccessTokens: true }, distribution: "app_store",
+        sessionStorage: {
+          vsnRefreshOfflineSession: refreshOfflineSessionIfNeeded,
+          storeSession: async () => assert.fail("Unexpected second SDK write"),
+        },
+      },
+    };
+    const result = await ensureOfflineTokenIsNotExpired(
+      { refreshToken: "stale-snapshot", isExpired: () => true }, params, row.shop);
+    assert.equal(result.refreshToken, rotated.refreshToken);
+    assert.equal((await stored(pool, row)).refreshToken, rotated.refreshToken);
+  } finally {
+    try { await pool.query('DELETE FROM "Session" WHERE "id"=$1 AND "shop"=$2', [row.id, row.shop]); }
     finally { await pool.end(); }
   }
 });
