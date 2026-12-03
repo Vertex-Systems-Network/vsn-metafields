@@ -22,7 +22,7 @@ test("fingerprint matches legacy normalization and digest", () => {
 test("signed staging audit makes fixed read only call and returns aggregate only", async () => {
   const response = await handleStagingReleaseAudit(validRequest(), env, { ...options, readSessions: async (shop, take) => { assert.equal(shop, STAGING_SHOP); assert.equal(take, 2); return [session]; }, fetchImpl: async (url, init) => {
     assert.equal(url, "https://" + STAGING_SHOP + "/admin/api/2026-07/graphql.json");
-    assert.equal(init.redirect, "error");
+    assert.equal(init.redirect, "manual");
     assert.equal(init.method, "POST");
     assert.match(JSON.parse(init.body).query, /query StagingSubscriptionSnapshot/);
     assert.doesNotMatch(JSON.parse(init.body).query, /mutation/);
@@ -66,4 +66,41 @@ test("rejects a token issued to a different Shopify application", async () => {
   const res = await handleStagingReleaseAudit(validRequest(), env, { ...options, fetchImpl: async () => Response.json({ data: { currentAppInstallation: { app: { apiKey: "other-app" }, activeSubscriptions: [] } } }) });
   assert.equal(res.status, 502);
   assert.equal((await res.json()).code, "shopify_response_invalid");
+});
+
+test("rejects redirects without forwarding token or following Location", async () => {
+  let calls = 0;
+  const res = await handleStagingReleaseAudit(validRequest(), env, { ...options, fetchImpl: async (_url, init) => {
+    calls += 1;
+    assert.equal(init.redirect, "manual");
+    return new Response(null, { status: 302, headers: { Location: "https://untrusted.example/" } });
+  } });
+  assert.equal(calls, 1);
+  assert.equal(res.status, 502);
+  assert.deepEqual(await res.json(), { ok: false, code: "shopify_redirect_rejected", upstreamStatus: 302 });
+});
+
+test("reports sanitized distinct database, transport, parse and fingerprint failures", async () => {
+  const error = () => { throw new Error("never expose credentials"); };
+  const cases = [
+    [{ readSessions: error }, "session_store_read_failed"],
+    [{ fetchImpl: error }, "shopify_transport_failed"],
+    [{ fetchImpl: async () => new Response("not JSON") }, "shopify_response_parse_failed"],
+    [{ fetchImpl: async () => Response.json({ data: { currentAppInstallation: { app: { apiKey: env.SHOPIFY_API_KEY }, activeSubscriptions: [null] } } }) }, "fingerprint_failed"],
+  ];
+  for (const [override, code] of cases) {
+    const res = await handleStagingReleaseAudit(validRequest(), env, { ...options, ...override });
+    assert.equal(res.status, 502);
+    assert.deepEqual(await res.json(), { ok: false, code });
+  }
+});
+
+test("default runtime fetch preserves global receiver", async (t) => {
+  t.mock.method(globalThis, "fetch", function (_url, init) {
+    assert.equal(this, globalThis);
+    assert.equal(init.redirect, "manual");
+    return Promise.resolve(Response.json(payload));
+  });
+  const res = await handleStagingReleaseAudit(validRequest(), env, { now: options.now, readSessions: options.readSessions });
+  assert.equal(res.status, 200);
 });

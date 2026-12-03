@@ -33,7 +33,7 @@ export function signStagingAudit(secret, sha, timestamp) {
     .digest("hex");
 }
 
-export async function handleStagingReleaseAudit(request, env, { readSessions, fetchImpl = fetch, now = Date.now } = {}) {
+export async function handleStagingReleaseAudit(request, env, { readSessions, fetchImpl = (url, init) => globalThis.fetch(url, init), now = Date.now } = {}) {
   // This experiment is unavailable in production even with a valid signature.
   if (!stagingIdentity(env) || !env.SHOPIFY_API_SECRET) return reply(404, { ok: false });
   const url = new URL(request.url);
@@ -53,6 +53,7 @@ export async function handleStagingReleaseAudit(request, env, { readSessions, fe
   if (!timingSafeEqual(Buffer.from(signature, "hex"), Buffer.from(expected, "hex"))) {
     return reply(401, { ok: false, code: "unauthorized" });
   }
+  let failureCode = "session_store_read_failed";
   try {
     const sessions = await readSessions(STAGING_SHOP, 2);
     if (!Array.isArray(sessions) || sessions.length !== 1) {
@@ -69,12 +70,17 @@ export async function handleStagingReleaseAudit(request, env, { readSessions, fe
     }
     const entries = [];
     for (const session of sessions) {
+      failureCode = "shopify_transport_failed";
       const response = await fetchImpl("https://" + session.shop + "/admin/api/2026-07/graphql.json", {
-        method: "POST", redirect: "error", signal: AbortSignal.timeout(10000),
+        method: "POST", redirect: "manual", signal: AbortSignal.timeout(10000),
         headers: { "Content-Type": "application/json", "X-Shopify-Access-Token": session.accessToken },
         body: JSON.stringify({ query: STAGING_SNAPSHOT_QUERY }),
       });
+      // Workers with the current compatibility date do not support redirect:error by default.
+      // Manual redirects must never be followed, particularly with an Admin API token.
+      if (response.status >= 300 && response.status < 400) return reply(502, { ok: false, code: "shopify_redirect_rejected", upstreamStatus: response.status });
       if (!response.ok) return reply(502, { ok: false, code: "shopify_http_failure", upstreamStatus: response.status });
+      failureCode = "shopify_response_parse_failed";
       const payload = await response.json();
       const subscriptions = payload?.data?.currentAppInstallation?.activeSubscriptions;
       if ((payload?.errors != null && (!Array.isArray(payload.errors) || payload.errors.length)) ||
@@ -82,8 +88,9 @@ export async function handleStagingReleaseAudit(request, env, { readSessions, fe
           !Array.isArray(subscriptions)) return reply(502, { ok: false, code: "shopify_response_invalid" });
       entries.push({ shop: session.shop, subscriptions });
     }
+    failureCode = "fingerprint_failed";
     return reply(200, { ok: true, sourceSha: sha, ...subscriptionFingerprint(entries) });
   } catch {
-    return reply(502, { ok: false, code: "audit_failed" });
+    return reply(502, { ok: false, code: failureCode });
   }
 }
