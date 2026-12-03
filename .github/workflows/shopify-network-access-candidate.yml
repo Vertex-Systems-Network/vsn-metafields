@@ -1,0 +1,115 @@
+name: Shopify Network Access Candidate
+# Candidate only: does not publish an app version or touch the Worker/Neon.
+on:
+  workflow_dispatch:
+    inputs:
+      confirm:
+        description: Type CREATE_NETWORK_ACCESS_CANDIDATE (unreleased only)
+        required: true
+        type: string
+      source_sha:
+        description: Exact protected main HEAD SHA
+        required: true
+        type: string
+permissions:
+  contents: read
+  checks: read
+  actions: read
+concurrency:
+  group: production-feature-release
+  cancel-in-progress: false
+jobs:
+  create-candidate:
+    if: github.ref == 'refs/heads/main' && github.event.inputs.confirm == 'CREATE_NETWORK_ACCESS_CANDIDATE'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    environment: cloudflare-production
+    env:
+      CI: 'true'
+      EXPECTED_SOURCE_SHA: ${{ inputs.source_sha }}
+      BASELINE_SHA: 6f1bc7fe5b387e85340b00e8ff7d084c2fddad9d
+      BASELINE_VERSION: production-release-6f1bc7fe5b38-3
+      PRODUCTION_APP_URL: https://vsn-metafields-production.vertexsystemsnetwork.workers.dev
+    steps:
+      - name: Checkout protected main
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          ref: main
+          fetch-depth: 0
+          persist-credentials: false
+      - name: Verify exact protected source and previously released baseline
+        shell: bash
+        run: |
+          set -euo pipefail
+          [[ "$EXPECTED_SOURCE_SHA" =~ ^[0-9a-f]{40}$ ]]
+          test "$(git rev-parse HEAD)" = "$EXPECTED_SOURCE_SHA"
+          test "$GITHUB_SHA" = "$EXPECTED_SOURCE_SHA"
+          git merge-base --is-ancestor "$BASELINE_SHA" HEAD
+          git diff --exit-code "$BASELINE_SHA" HEAD -- extensions/
+          python - <<'PY'
+          import subprocess, tomllib
+          path = 'shopify.app.cloudflare-production.toml'
+          def config(ref):
+              return tomllib.loads(subprocess.check_output(['git', 'show', f'{ref}:{path}'], text=True))
+          import os
+          before = config(os.environ['BASELINE_SHA'])
+          after = config('HEAD')
+          if 'network_access' in before or after.pop('network_access', None) != {'allowed_sources': []}:
+              raise SystemExit('Unexpected network declaration delta')
+          if before != after:
+              raise SystemExit('Non-network Shopify configuration changed')
+          if after.get('client_id') != 'f5266ba8dba403005deb695fedad053a' or after.get('application_url') != os.environ['PRODUCTION_APP_URL']:
+              raise SystemExit('Unexpected production app identity or URL')
+          print('network_access_only_config_delta=pass')
+          PY
+      - name: Require green exact-main CI
+        env:
+          GH_TOKEN: ${{ github.token }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          gh api "repos/$GITHUB_REPOSITORY/actions/runs?branch=main&head_sha=$EXPECTED_SOURCE_SHA&event=push&per_page=100" > /tmp/network-candidate-runs.json
+          python - <<'PY'
+          import json, os
+          runs = json.load(open('/tmp/network-candidate-runs.json'))['workflow_runs']
+          required = {'App Validation', 'AI Native Quality Gates'}
+          latest = {}
+          for r in runs:
+              if r['head_sha'] == os.environ['EXPECTED_SOURCE_SHA'] and r['head_branch'] == 'main' and r['event'] == 'push' and r['name'] in required:
+                  if r['name'] not in latest or r['id'] > latest[r['name']]['id']:
+                      latest[r['name']] = r
+          if set(latest) != required or any(r['status'] != 'completed' or r['conclusion'] != 'success' for r in latest.values()):
+              raise SystemExit('Required exact-main CI is not green')
+          print('network_candidate_ci=pass')
+          PY
+      - name: Verify existing live Worker remains on baseline
+        shell: bash
+        run: |
+          set -euo pipefail
+          SHA="$(curl -fsS --retry 3 --retry-all-errors "$PRODUCTION_APP_URL/healthz" | python -c 'import json,sys;print(json.load(sys.stdin)["commitSha"])')"
+          test "$SHA" = "$BASELINE_SHA"
+      - name: Setup Node 22
+        uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1
+        with:
+          node-version: '22.13.0'
+          cache: npm
+      - name: Install and validate storefront contracts
+        run: |
+          npm ci
+          npm run test:contracts
+      - name: Create an unreleased Shopify version
+        env:
+          SHOPIFY_APP_AUTOMATION_TOKEN: ${{ secrets.SHOPIFY_APP_AUTOMATION_TOKEN }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          test -n "${SHOPIFY_APP_AUTOMATION_TOKEN:-}"
+          VERSION="network-access-${EXPECTED_SOURCE_SHA:0:12}-r${GITHUB_RUN_NUMBER}a${GITHUB_RUN_ATTEMPT}"
+          npx --yes @shopify/cli@5.0.1 app deploy --config cloudflare-production --no-release --no-input --version "$VERSION" --source-control-url "$GITHUB_SERVER_URL/$GITHUB_REPOSITORY/commit/$EXPECTED_SOURCE_SHA" --message 'Unreleased storefront network access candidate'
+          printf '%s\n' "Candidate: $VERSION" "Repository baseline: $BASELINE_VERSION" 'Released: no' 'Live release requires separate review, active-version verification and existing production safeguards.' >> "$GITHUB_STEP_SUMMARY"
+      - name: Confirm live Worker is unchanged
+        shell: bash
+        run: |
+          set -euo pipefail
+          SHA="$(curl -fsS --retry 3 --retry-all-errors "$PRODUCTION_APP_URL/healthz" | python -c 'import json,sys;print(json.load(sys.stdin)["commitSha"])')"
+          test "$SHA" = "$BASELINE_SHA"
