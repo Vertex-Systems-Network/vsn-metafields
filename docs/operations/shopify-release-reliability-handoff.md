@@ -1,0 +1,25 @@
+# Active engineering handoff — Shopify release IP reliability (#493)
+
+Last verified checkpoint: 2026-12-04 PKT. This is a resume guide, not deployment authority. Always reconcile current GitHub branches, PRs, Actions and actual environment before taking action. Follow AGENTS.md and docs/development-release-flow.md. Issue: https://github.com/Vertex-Systems-Network/vsn-metafields/issues/493
+
+## Goal and constraints
+
+Eliminate intermittent Shopify Admin API IP allowlist failures in the existing release pipeline without paid networking, additional infrastructure or a new deployment workflow, where technically feasible. Keep Local SQLite → isolated staging Cloudflare/Neon/Shopify → protected main/manual production. Preserve every merchant subscription and business data. Do not disable Shopify IP enforcement or widen the allowlist as a workaround. Do not touch package pricing; the owner discussed lower rates but has not specified or approved new prices. Never publish an app version just to recheck a subscription.
+
+## Verified evidence
+
+- Original storefront network declaration issue #488: production Shopify release `production-release-369b807ea1a5-4`, production main `369b807ea1a502da86672697aa1652539ad13166`, run 47110352612 attempt 4. Owner provided dashboard evidence of active `allowed_sources: []`. Final read-only audit failed HTTP 403; no need to republish solely for that check. Keep issue open until evidence gap is resolved.
+- Production GitHub runners had rotating Microsoft and Amazon egress; temporary Microsoft ASN 8075 and existing IP rules remain. Do not remove or add rules before verified compatible production egress and operator approval.
+- Phase 1 completed: PRs #494–#497 merged into development. Exact staging SHA `b8d5d803db2bcb90676b52c1048bd5395d49faa8`, run [47193564034](https://github.com/Vertex-Systems-Network/vsn-metafields/actions/runs/47193564034), job 144565368348, all steps passed. Direct staging baseline and signed Worker snapshot fingerprint parity, shop count 1, active subscription count 1. Metafield lifecycle and META-007 acceptance passed (direct staging transactions, not cross-instance browser E2E).
+- Prior errors resolved in that run: 401 baseline selected all historical offline rows; certified staging shop now isolated, 400 empty POST request contract changed to signed GET, 502 Worker transport compatibility addressed with manual redirect rejection and bound fetch. Exact root causes of the previous runtime exceptions were not independently isolated.
+- This proves read-only staging connectivity on one run, not exclusive static outbound IP, production allowlist behavior, or full META-011/META-012 closure.
+
+## Resume point / next actions
+
+1. Phase 2 (in progress): review current token persistence PR from branch `fix/release-token-persistence-handoff`. Production CLI currently rotated and probed before saving; change saves via CAS before independent probe. Verify exact-head CI and independent review; do not execute against production. Mock tests do not prove real OAuth failure recovery. Existing production script retry semantics and concurrency with app SDK refresh remain separate risks; review ambiguous transport outcomes, no blind retry of potentially consumed refresh token, per-shop serialization across all refresh paths and recovery plan. Database failure after Shopify rotation cannot be made atomic across providers.
+2. Test safe refresh in isolated staging; existing staging preflight already persists before probe. Design staging-only Worker refresh operation with bounded scope and dedicated authentication, reviewed replay/rate controls, no arbitrary URL/query and no token export. Do not activate production endpoint yet.
+3. Phase 3: design production bootstrap because old live Worker lacks audit endpoint. Existing production-feature-release.yml calls direct refresh + snapshots before and after Worker deploy and after Shopify release. Preserve all-shop fingerprint, exact-SHA green CI, migrations, rollback, health, release gates and independent review. Dedicated production credentials and authorized egress verification required. No new workflow or paid infrastructure without owner approval. Worker Free has no exclusive static egress guarantee.
+4. Phase 4: verify repeated production egress and all-shop parity, then only with owner approval remove unnecessary temporary allowlist entries. If free routing cannot meet the security requirement, report limitation rather than weaken enforcement. Production deployment requires explicit request.
+5. Track ordinary pending META work separately: docs/engineering-status.md generated acceptance table and docs/ai/METAFIELDS-WORK-UNITS.md remain authoritative. Do not falsely advance their acceptance counts due to this incident work.
+
+When starting a new AI chat, read this document, issue #493, latest development/main heads and exact CI/deploy evidence first. Do not infer a deploy from a merge. Do not expose credentials or merchant data. Update this handoff and issue with verified milestones, PRs, open risks and next resume point.
