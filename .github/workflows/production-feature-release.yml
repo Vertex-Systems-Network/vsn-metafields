@@ -343,12 +343,12 @@ jobs:
         run: |
           set -euo pipefail
           VERSION="production-release-${EXPECTED_SOURCE_SHA:0:12}-${GITHUB_RUN_NUMBER}"
-          npx --yes @shopify/cli@4.8.2 app deploy \
+          npx --yes @shopify/cli@5.0.1 app deploy \
             --config cloudflare-production \
             --no-release \
             --version "$VERSION" \
             --message "Production feature release $EXPECTED_SOURCE_SHA"
-          npx --yes @shopify/cli@4.8.2 app release \
+          npx --yes @shopify/cli@5.0.1 app release \
             --config cloudflare-production \
             --version "$VERSION" \
             --allow-updates

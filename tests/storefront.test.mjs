@@ -614,3 +614,24 @@ test("META-006 theme grids reflow for the real section width rather than viewpor
   // query and resize the originating container, only its descendants.
   assert.doesNotMatch(css, /\.vsn-reference-cards\s*\{\s*display:\s*grid/);
 });
+
+
+test("storefront network access declares no external request origins", () => {
+  for (const name of ["shopify.app.toml", "shopify.app.local.example.toml", "shopify.app.cloudflare-staging.toml", "shopify.app.cloudflare-production.toml"]) {
+    const config = readFileSync(name, "utf8");
+    const declaration = config.match(/^\[network_access\]\s*\n([\s\S]*?)(?=^\[|$)/m);
+    assert.ok(declaration, name);
+    assert.match(config, /^\[network_access\]\n(?:#[^\n]*\n)*allowed_sources = \[\]\s*$/m, name);
+    assert.doesNotMatch(config, /^allowed_navigation_hosts\s*=/m, name);
+    assert.doesNotMatch(config, /^\[app_proxy\]/m, name);
+  }
+  const script = readFileSync(`${root}/assets/vsn-metafields.js`, "utf8");
+  assert.match(script, /const url = new URL\(location\.href\);\s*url\.searchParams\.set\(\x27variant\x27/);
+  assert.match(script, /fetch\(url, \{ signal: controller\.signal, credentials: \x27same-origin\x27 \}\)/);
+  assert.equal((script.match(/\bfetch\s*\(/g) ?? []).length, 1);
+  assert.doesNotMatch(script, /https?:\/\/|XMLHttpRequest|WebSocket|EventSource|sendBeacon/);
+  const media = readFileSync(`${root}/snippets/vsn-media-item.liquid`, "utf8");
+  assert.match(media, /image_url/);
+  assert.match(media, /video_tag/);
+  assert.doesNotMatch(media, /<iframe|external_video_tag|https?:\/\//i);
+});
