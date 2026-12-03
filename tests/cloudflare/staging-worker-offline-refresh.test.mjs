@@ -107,3 +107,54 @@ test("fresh session only probes; failed postcommit proof preserves pair; redirec
   await assert.rejects(reconcileWorkerOfflineToken(env, redirect.options), /OAuth refresh failed/);
   assert.deepEqual(redirect.events, ["lock", "oauth"]);
 });
+
+test("signed refresh cannot be redirected to another origin or replayed across configured shop identities", async () => {
+  const signed = request();
+  const foreign = new Request("https://other.example.workers.dev" + REFRESH_PATH, {
+    method: "POST", headers: signed.headers,
+  });
+  assert.equal((await handleStagingReleaseRefresh(foreign, env, disabled)).status, 400);
+  assert.equal((await handleStagingReleaseRefresh(request(), {
+    ...env, STAGING_SHOP: "other-stage.myshopify.com",
+  }, disabled)).status, 401);
+});
+
+test("incomplete OAuth pair or ambiguous transport failure stops without retry or proof", async () => {
+  for (const fetchImpl of [
+    async () => Response.json({ access_token: "new-access" }),
+    async () => { throw new Error("synthetic transport failure"); },
+  ]) {
+    const h = harness();
+    let calls = 0;
+    await assert.rejects(reconcileWorkerOfflineToken(env, {
+      ...h.options, fetchImpl: async () => { calls++; return fetchImpl(); },
+    }));
+    assert.equal(calls, 1);
+    assert.deepEqual(h.events, ["lock"]);
+    assert.equal(h.current().refreshToken, "old-refresh");
+  }
+});
+
+test("fresh but revoked token fails closed rather than starting another OAuth operation", async () => {
+  const h = harness({ ...initial, expires: new Date(now + 3600000) }, { probeStatus: 401 });
+  await assert.rejects(reconcileWorkerOfflineToken(env, h.options), /verification failed/);
+  assert.deepEqual(h.events, ["lock", "commit", "probe"]);
+  assert.equal(h.current().refreshToken, "old-refresh");
+});
+
+test("missing, expired-refresh or incorrectly scoped session identity never calls upstream", async () => {
+  for (const row of [
+    { ...initial, id: "offline_other.myshopify.com" },
+    { ...initial, shop: "other.myshopify.com" },
+    { ...initial, isOnline: true },
+    { ...initial, refreshTokenExpires: new Date(now - 1) },
+  ]) {
+    const h = harness(row);
+    await assert.rejects(reconcileWorkerOfflineToken(env, { ...h.options, fetchImpl: never }), /session is not ready/);
+    assert.deepEqual(h.events, ["lock"]);
+  }
+  await assert.rejects(reconcileWorkerOfflineToken(env, {
+    transaction: async (_shop, callback) => callback({ session: { findMany: async () => [] } }),
+    fetchImpl: never,
+  }), /session is not ready/);
+});
