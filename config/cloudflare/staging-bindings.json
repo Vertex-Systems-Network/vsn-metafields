@@ -94,5 +94,17 @@
     "forbidden_production_shop": "vertex-systems-network.myshopify.com",
     "require_exactly_one_non_production_shop": true,
     "expected_shop": "staging-oath3rth.myshopify.com"
+  },
+  "coordinated_refresh_acceptance": {
+    "default_enabled": false,
+    "manual_dispatch_only": true,
+    "dispatch_input": "coordinated_refresh",
+    "approval_variable": "VSN_STAGING_REFRESH_ACCEPTANCE_ALLOWED",
+    "required_secret": "VSN_STAGING_REFRESH_SECRET",
+    "worker_variables": [
+      "VSN_COORDINATED_OFFLINE_AUTH",
+      "VSN_STAGING_WORKER_REFRESH"
+    ],
+    "direct_bootstrap_preflight_retained": true
   }
 }
