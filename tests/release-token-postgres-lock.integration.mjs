@@ -4,6 +4,7 @@ import assert from "node:assert/strict";
 import { randomUUID } from "node:crypto";
 import pg from "pg";
 import { withOfflineCredentialTransaction } from "../app/offline-credential-transaction.server.js";
+import { withOfflineSessionStorage } from "../app/offline-session-storage.server.js";
 import { rotatePersistAndVerify } from "../scripts/database/refresh-production-offline-tokens.mjs";
 
 const url = new URL(process.env.DATABASE_URL || "http://invalid.invalid");
@@ -178,4 +179,62 @@ test("runtime transaction rejects invalid shop and unsupported target before DB 
     await assert.rejects(withOfflineCredentialTransaction(shop, async () => {}, { dbFactory }), /Invalid/);
   }
   await assert.rejects(withOfflineCredentialTransaction("valid.myshopify.com", async () => {}, { target: "local-sqlite", dbFactory }), /requires PostgreSQL/);
+});
+
+test("real Postgres: transaction-bound SDK storage preserves offline identity and commits the complete pair", { timeout: 15000 }, async () => {
+  const pool = new pg.Pool(poolOptions);
+  const row = syntheticRow();
+  let escaped;
+  try {
+    await insert(pool, row);
+    const result = await withOfflineSessionStorage(row.shop, async (storage) => {
+      escaped = storage;
+      const session = await storage.loadSession();
+      assert.equal(session.id, row.id);
+      assert.equal(session.shop, row.shop);
+      assert.equal(session.isOnline, false);
+      assert.equal(session.refreshToken, row.refreshToken);
+      session.accessToken = rotated.accessToken;
+      session.refreshToken = rotated.refreshToken;
+      session.expires = new Date(Date.now() + 3600000);
+      session.refreshTokenExpires = new Date(Date.now() + 86400000);
+      assert.equal(await storage.storeSession(session), true);
+      assert.equal((await stored(pool, row)).refreshToken, row.refreshToken);
+      assert.equal((await storage.loadSession()).refreshToken, rotated.refreshToken);
+      await assert.rejects(storage.storeSession(session), /Only one/);
+      return "committed";
+    });
+    assert.equal(result, "committed");
+    assert.deepEqual(await stored(pool, row), { accessToken: rotated.accessToken, refreshToken: rotated.refreshToken });
+    await assert.rejects(escaped.loadSession(), /transaction is closed/);
+  } finally {
+    try { await pool.query('DELETE FROM "Session" WHERE "id"=$1 AND "shop"=$2', [row.id, row.shop]); }
+    finally { await pool.end(); }
+  }
+});
+
+test("real Postgres: scoped SDK storage rejects other shop, online and incomplete tokens; rollback leaves original pair", { timeout: 15000 }, async () => {
+  const pool = new pg.Pool(poolOptions);
+  const row = syntheticRow(), other = syntheticRow();
+  try {
+    await insert(pool, row);
+    await insert(pool, other);
+    await assert.rejects(withOfflineSessionStorage(row.shop, async (storage) => {
+      const session = await storage.loadSession();
+      await assert.rejects(storage.storeSession({ ...session, shop: other.shop }), /identity mismatch/);
+      await assert.rejects(storage.storeSession({ ...session, id: other.id }), /identity mismatch/);
+      await assert.rejects(storage.storeSession({ ...session, isOnline: true }), /identity mismatch/);
+      await assert.rejects(storage.storeSession({ ...session, refreshToken: "" }), /Complete expiring/);
+      session.accessToken = rotated.accessToken;
+      session.refreshToken = rotated.refreshToken;
+      await storage.storeSession(session);
+      throw new Error("synthetic failure before commit");
+    }), /synthetic failure before commit/);
+    assert.equal((await stored(pool, row)).refreshToken, row.refreshToken);
+    assert.equal((await stored(pool, other)).refreshToken, other.refreshToken);
+    assert.equal((await rotatePersistAndVerify(input(row, pool))).ok, true);
+  } finally {
+    try { await pool.query('DELETE FROM "Session" WHERE "id" = ANY($1::text[])', [[row.id, other.id]]); }
+    finally { await pool.end(); }
+  }
 });
