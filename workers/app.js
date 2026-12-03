@@ -6,6 +6,10 @@ import { purgeExpiredJobs } from "../app/bulk-values.server.js";
 import { purgeCompletedRequests } from "../app/privacy-requests.server.js";
 import { AUDIT_PATH, handleStagingReleaseAudit } from "../app/release-subscription-audit.server.js";
 
+import { REFRESH_PATH, handleStagingReleaseRefresh } from "../app/staging-release-refresh.server.js";
+import { claimReleaseRefresh } from "../app/release-refresh-gate.server.js";
+import { reconcileWorkerOfflineToken } from "../app/staging-worker-offline-token.server.js";
+
 const requestHandler = createRequestHandler(build, "production");
 
 // Production runs without a cron trigger (the account's cron quota is shared),
@@ -26,6 +30,21 @@ async function runRetention() {
 
 export default {
   async fetch(request, env, ctx) {
+    if (new URL(request.url).pathname === REFRESH_PATH) {
+      const sameBindings = ["DATABASE_URL", "APP_ENV", "SHOPIFY_APP_URL", "SHOPIFY_API_KEY",
+        "SHOPIFY_API_SECRET", "SCOPES", "APP_COMMIT_SHA", "VSN_DB_TARGET",
+        "VSN_COORDINATED_OFFLINE_AUTH", "VSN_STAGING_WORKER_REFRESH", "VSN_STAGING_REFRESH_SECRET"]
+        .every((key) => process.env[key] === env[key]);
+      if (!sameBindings) return new Response(null, { status: 404 });
+      return handleStagingReleaseRefresh(request, env, {
+        claim: async (signedAt) => {
+          const db = createPrismaClient();
+          try { return await claimReleaseRefresh(db, signedAt); }
+          finally { await db.$disconnect(); }
+        },
+        reconcile: () => reconcileWorkerOfflineToken(env),
+      });
+    }
     if (new URL(request.url).pathname === AUDIT_PATH) {
       return handleStagingReleaseAudit(request, env, {
         readSessions: async (shop, take) => {

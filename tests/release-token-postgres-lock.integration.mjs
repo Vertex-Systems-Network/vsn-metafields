@@ -2,6 +2,8 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import { randomUUID } from "node:crypto";
+import { claimReleaseRefresh } from "../app/release-refresh-gate.server.js";
+import { createPrismaClient } from "../app/db.server.js";
 import { resolve } from "node:path";
 import { pathToFileURL } from "node:url";
 import pg from "pg";
@@ -364,5 +366,23 @@ test("real Postgres: installed SDK refresh hook uses shared lock, current creden
   } finally {
     try { await pool.query('DELETE FROM "Session" WHERE "id"=$1 AND "shop"=$2', [row.id, row.shop]); }
     finally { await pool.end(); }
+  }
+});
+
+test("real Postgres: release refresh claim blocks concurrent replay and cooldown across clients", { timeout: 15000 }, async () => {
+  const a = createPrismaClient(), b = createPrismaClient();
+  const id = "staging-offline-refresh-v1";
+  try {
+    await a.releaseRefreshGate.deleteMany({ where: { id } });
+    const stamp = new Date();
+    const results = await Promise.all([claimReleaseRefresh(a, stamp), claimReleaseRefresh(b, stamp)]);
+    assert.equal(results.filter(Boolean).length, 1);
+    assert.equal(await claimReleaseRefresh(b, new Date(stamp.getTime() + 1000)), false);
+    await a.releaseRefreshGate.update({ where: { id }, data: { lastAcceptedAt: new Date(Date.now() - 120000) } });
+    assert.equal(await claimReleaseRefresh(b, stamp), false);
+    assert.equal(await claimReleaseRefresh(b, new Date(stamp.getTime() + 1000)), true);
+  } finally {
+    try { await a.releaseRefreshGate.deleteMany({ where: { id } }); }
+    finally { await Promise.all([a.$disconnect(), b.$disconnect()]); }
   }
 });
