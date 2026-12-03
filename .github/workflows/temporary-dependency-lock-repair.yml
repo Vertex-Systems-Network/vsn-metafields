@@ -1,0 +1,36 @@
+name: Dependency lock repair (temporary)
+on:
+  push:
+    branches:
+      - fix/network-release-dependency-security
+permissions:
+  contents: read
+jobs:
+  regenerate:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1
+        with:
+          node-version: "22.13.0"
+      - name: Resolve lockfile from npm registry
+        run: npm install --package-lock-only --ignore-scripts --no-audit --no-fund
+      - name: Print lockfile delta
+        run: |
+          node --input-type=module <<'JS'
+          import {readFileSync} from 'node:fs';
+          import {execFileSync} from 'node:child_process';
+          const old = JSON.parse(execFileSync('git',['show','HEAD:package-lock.json'],{encoding:'utf8'}));
+          const next = JSON.parse(readFileSync('package-lock.json','utf8'));
+          const changed = Object.entries(next.packages).filter(([k,v])=>JSON.stringify(old.packages[k])!==JSON.stringify(v));
+          const removed = Object.keys(old.packages).filter(k=>!(k in next.packages));
+          const delta = JSON.stringify({changed,removed,order:Object.keys(next.packages)});
+          for(let i=0;i<delta.length;i+=4000) console.log('LOCK_DELTA_'+String(i/4000).padStart(4,'0')+'='+delta.slice(i,i+4000));
+          JS
+      - name: Audit repaired production tree
+        run: npm audit --omit=dev --audit-level=high
+      - name: Audit repaired full tree
+        run: npm audit --audit-level=high
