@@ -1,5 +1,5 @@
 /* global globalThis: readonly */
-import { STAGING_SHOP } from "./release-subscription-audit.server.js";
+import { readStagingIdentity } from "./staging-identity.server.js";
 import { validRefreshEnvironment } from "./staging-release-refresh.server.js";
 import { withOfflineCredentialTransaction } from "./offline-credential-transaction.server.js";
 const REQUIRED = ["read_products", "write_products", "read_orders", "write_metaobjects", "write_metaobject_definitions"];
@@ -12,7 +12,7 @@ export async function reconcileWorkerOfflineToken(env, {
   if (!validRefreshEnvironment(env)) throw new Error("Staging refresh environment unavailable.");
   const required = scopes(env.SCOPES);
   if (!includesScopes(required, REQUIRED)) throw new Error("Staging scope configuration incomplete.");
-  const shop = STAGING_SHOP;
+  const { shop } = readStagingIdentity(env);
   const state = await transaction(shop, async (db) => {
     const rows = await db.session.findMany({ where: { shop, isOnline: false }, take: 2,
       select: { id: true, shop: true, isOnline: true, scope: true, accessToken: true,

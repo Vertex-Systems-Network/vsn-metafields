@@ -40,6 +40,36 @@
     {
       "name": "SCOPES",
       "scope": "worker_variable"
+    },
+    {
+      "name": "STAGING_SHOP",
+      "scope": "worker_variable",
+      "constraint": "certified_staging_identity"
+    },
+    {
+      "name": "PRODUCTION_SHOP",
+      "scope": "worker_variable",
+      "constraint": "certified_staging_identity"
+    },
+    {
+      "name": "STAGING_APP_URL",
+      "scope": "worker_variable",
+      "constraint": "certified_staging_identity"
+    },
+    {
+      "name": "PRODUCTION_SHOPIFY_API_KEY",
+      "scope": "worker_variable",
+      "constraint": "certified_staging_identity"
+    },
+    {
+      "name": "STAGING_NEON_ENDPOINT_ID",
+      "scope": "worker_variable",
+      "constraint": "certified_staging_identity"
+    },
+    {
+      "name": "PRODUCTION_NEON_ENDPOINT_ID",
+      "scope": "worker_variable",
+      "constraint": "certified_staging_identity"
     }
   ],
   "forbidden": {
@@ -62,6 +92,7 @@
   "session_resolution": {
     "mode": "database_distinct_shop",
     "forbidden_production_shop": "vertex-systems-network.myshopify.com",
-    "require_exactly_one_non_production_shop": true
+    "require_exactly_one_non_production_shop": true,
+    "expected_shop": "staging-oath3rth.myshopify.com"
   }
 }

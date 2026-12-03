@@ -31,7 +31,9 @@ async function runRetention() {
 export default {
   async fetch(request, env, ctx) {
     if (new URL(request.url).pathname === REFRESH_PATH) {
-      const sameBindings = ["DATABASE_URL", "APP_ENV", "SHOPIFY_APP_URL", "SHOPIFY_API_KEY",
+      const sameBindings = ["DATABASE_URL", "DIRECT_URL", "APP_ENV", "SHOPIFY_APP_URL", "SHOPIFY_API_KEY",
+        "STAGING_APP_URL", "STAGING_SHOP", "PRODUCTION_SHOP", "PRODUCTION_SHOPIFY_API_KEY",
+        "STAGING_NEON_ENDPOINT_ID", "PRODUCTION_NEON_ENDPOINT_ID",
         "SHOPIFY_API_SECRET", "SCOPES", "APP_COMMIT_SHA", "VSN_DB_TARGET",
         "VSN_COORDINATED_OFFLINE_AUTH", "VSN_STAGING_WORKER_REFRESH", "VSN_STAGING_REFRESH_SECRET"]
         .every((key) => process.env[key] === env[key]);

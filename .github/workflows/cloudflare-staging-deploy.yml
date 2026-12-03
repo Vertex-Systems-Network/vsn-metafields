@@ -38,9 +38,7 @@ jobs:
       SHOPIFY_API_SECRET: ${{ secrets.SHOPIFY_API_SECRET }}
       SHOPIFY_API_KEY: ${{ secrets.SHOPIFY_API_KEY }}
       SHOPIFY_APP_URL: ${{ secrets.SHOPIFY_APP_URL }}
-      STAGING_SHOP: staging-oath3rth.myshopify.com
       SCOPES: ${{ secrets.SCOPES }}
-      STAGING_NEON_ENDPOINT_ID: ep-snowy-surf-b3gxl2wf
 
     steps:
       - name: Checkout development source
@@ -67,6 +65,9 @@ jobs:
       - name: Pin staging database SSL mode
         shell: bash
         run: python scripts/cloudflare/pin-staging-neon-ssl.py
+
+      - name: Load certified staging identity from configuration
+        run: python scripts/cloudflare/load-staging-identity.py
 
       - name: Require staging-only credentials and bindings
         shell: bash
@@ -177,7 +178,7 @@ jobs:
         shell: bash
         run: |
           set -euo pipefail
-          npx --yes wrangler@4.141.0 deploy             --secrets-file /tmp/vsn-metafields-staging-secrets.json             --var "SHOPIFY_API_KEY:$SHOPIFY_API_KEY"             --var "SHOPIFY_APP_URL:$SHOPIFY_APP_URL"             --var "SCOPES:$SCOPES"             --var "APP_ENV:staging"             --var "APP_COMMIT_SHA:$APP_COMMIT_SHA"
+          npx --yes wrangler@4.141.0 deploy             --secrets-file /tmp/vsn-metafields-staging-secrets.json             --var "SHOPIFY_API_KEY:$SHOPIFY_API_KEY"             --var "SHOPIFY_APP_URL:$SHOPIFY_APP_URL"             --var "SCOPES:$SCOPES"             --var "APP_ENV:staging"             --var "APP_COMMIT_SHA:$APP_COMMIT_SHA" --var "STAGING_SHOP:$STAGING_SHOP" --var "PRODUCTION_SHOP:$PRODUCTION_SHOP" --var "STAGING_APP_URL:$STAGING_APP_URL" --var "PRODUCTION_SHOPIFY_API_KEY:$PRODUCTION_SHOPIFY_API_KEY" --var "STAGING_NEON_ENDPOINT_ID:$STAGING_NEON_ENDPOINT_ID" --var "PRODUCTION_NEON_ENDPOINT_ID:$PRODUCTION_NEON_ENDPOINT_ID"
 
       - name: Verify deployed staging runtime contract
         shell: bash

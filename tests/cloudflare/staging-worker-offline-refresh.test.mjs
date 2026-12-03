@@ -2,26 +2,33 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import { handleStagingReleaseRefresh, REFRESH_PATH, signStagingRefresh } from "../../app/staging-release-refresh.server.js";
 import { reconcileWorkerOfflineToken } from "../../app/staging-worker-offline-token.server.js";
-import { STAGING_ORIGIN, STAGING_SHOP } from "../../app/release-subscription-audit.server.js";
+import { readStagingIdentity } from "../../app/staging-identity.server.js";
+const STAGING_ORIGIN = "https://ci-stage.example.workers.dev";
+const STAGING_SHOP = "ci-stage.myshopify.com";
 const now = 1796330000000, stamp = String(now / 1000);
 const required = "read_products,write_products,read_orders,write_metaobjects,write_metaobject_definitions";
-const env = { APP_ENV: "staging", SHOPIFY_APP_URL: STAGING_ORIGIN, SHOPIFY_API_KEY: "ci-stage",
+const env = { APP_ENV: "staging", SHOPIFY_APP_URL: STAGING_ORIGIN,
+  STAGING_APP_URL: STAGING_ORIGIN, STAGING_SHOP, PRODUCTION_SHOP: "ci-prod.myshopify.com",
+  PRODUCTION_SHOPIFY_API_KEY: "ci-prod", STAGING_NEON_ENDPOINT_ID: "ep-ci-stage",
+  PRODUCTION_NEON_ENDPOINT_ID: "ep-ci-prod", DIRECT_URL: "postgresql://ci@ep-ci-stage.region.neon.tech/db", SHOPIFY_API_KEY: "ci-stage",
   SHOPIFY_API_SECRET: "ci-shopify", APP_COMMIT_SHA: "a".repeat(40),
   VSN_COORDINATED_OFFLINE_AUTH: "1", VSN_STAGING_WORKER_REFRESH: "1",
   VSN_STAGING_REFRESH_SECRET: "ab".repeat(32), SCOPES: required,
-  DATABASE_URL: "postgresql://ci@ep-snowy-surf-b3gxl2wf-pooler.c-4.ap-southeast-1.aws.neon.tech/db" };
+  DATABASE_URL: "postgresql://ci@ep-ci-stage-pooler.region.neon.tech/db" };
 function request({ timestamp = stamp, sha = env.APP_COMMIT_SHA, secret = env.VSN_STAGING_REFRESH_SECRET,
   method = "POST", suffix = "", body } = {}) {
   return new Request(STAGING_ORIGIN + REFRESH_PATH + suffix, { method, body,
     headers: { "X-VSN-Source": sha, "X-VSN-Timestamp": timestamp,
-      "X-VSN-Signature": signStagingRefresh(secret, sha, timestamp) } });
+      "X-VSN-Signature": signStagingRefresh(secret, sha, timestamp, readStagingIdentity(env)) } });
 }
 const never = () => assert.fail("Unauthorized operation");
 const disabled = { claim: never, reconcile: never, now: () => now };
 test("staging identity and both opt-in gates required", async () => {
   for (const override of [{ APP_ENV: "production" }, { VSN_STAGING_WORKER_REFRESH: "0" },
-    { VSN_COORDINATED_OFFLINE_AUTH: "0" }, { SHOPIFY_API_KEY: "f5266ba8dba403005deb695fedad053a" },
-    { DATABASE_URL: "postgresql://ci@foreign.neon.tech/db" }, { VSN_STAGING_REFRESH_SECRET: "" }])
+    { VSN_COORDINATED_OFFLINE_AUTH: "0" }, { SHOPIFY_API_KEY: "ci-prod" },
+    { DATABASE_URL: "postgresql://ci@foreign.neon.tech/db" }, { VSN_STAGING_REFRESH_SECRET: "" }, { STAGING_SHOP: "" }, { STAGING_SHOP: env.PRODUCTION_SHOP },
+    { STAGING_NEON_ENDPOINT_ID: env.PRODUCTION_NEON_ENDPOINT_ID }, { DIRECT_URL: env.DATABASE_URL },
+    { STAGING_APP_URL: "" }, { PRODUCTION_SHOPIFY_API_KEY: "" }])
     assert.equal((await handleStagingReleaseRefresh(request(), { ...env, ...override }, disabled)).status, 404);
 });
 test("wrong signature, stale timestamp, source, method, query and body never claim or rotate", async () => {
