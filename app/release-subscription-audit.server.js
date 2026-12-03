@@ -1,3 +1,4 @@
+/* global globalThis: readonly */
 import { createHmac, timingSafeEqual } from "node:crypto";
 import { Buffer } from "node:buffer";
 import { subscriptionFingerprint } from "./release-subscription-fingerprint.server.js";
