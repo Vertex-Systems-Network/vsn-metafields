@@ -321,18 +321,22 @@ test("configured webhooks authenticate and shop cleanup is complete and scoped",
   }
 
   const uninstall = read("app/routes/webhooks.app.uninstalled.jsx");
-  assert.match(
-    uninstall,
-    /deleteMany\(\{\s*where:\s*\{\s*shop\s*\}\s*\}\)/
-  );
-  assert.match(uninstall, /db\.session\.deleteMany\(\{ where: \{ shop \} \}\)/);
-  assert.doesNotMatch(uninstall, /if \(session\)/);
   const shopRedact = read("app/routes/webhooks.shop.redact.jsx");
-  assert.match(shopRedact, /db\.metafieldJob\.deleteMany\(\{ where: \{ shop \} \}\)/);
-  assert.match(shopRedact, /db\.session\.deleteMany\(\{ where: \{ shop \} \}\)/);
+  const scopeUpdate = read("app/routes/webhooks.app.scopes_update.jsx");
+  const lifecycle = read("app/offline-session-lifecycle.server.js");
+  for (const source of [uninstall, shopRedact]) {
+    assert.match(source, /await authenticate\.webhook\(request\)[\s\S]*await deleteAuthenticatedShopData\(shop\)/);
+    assert.doesNotMatch(source, /if \(session\)/);
+  }
+  assert.match(scopeUpdate, /await authenticate\.webhook\(request\)[\s\S]*await updateAuthenticatedOfflineScope\(shop, session,/);
+  assert.match(lifecycle, /withOfflineCredentialTransaction\(shop,/);
+  assert.match(lifecycle, /db\.privacyRequest\.deleteMany\(\{ where: \{ shop \} \}\)/);
+  assert.match(lifecycle, /db\.metafieldJob\.deleteMany\(\{ where: \{ shop \} \}\)/);
+  assert.match(lifecycle, /db\.session\.deleteMany\(\{ where: \{ shop \} \}\)/);
+  assert.match(lifecycle, /where: \{ id: session\.id, shop, isOnline: false \}/);
   const customerRedact = read("app/routes/webhooks.customers.redact.jsx");
   assert.match(customerRedact, /redactCustomerJobs\(db, shop, payload\)/);
-  assert.doesNotMatch(uninstall + shopRedact, /deleteMany\(\s*\{\s*\}\s*\)/);
+  assert.doesNotMatch(lifecycle, /deleteMany\(\s*\{\s*\}\s*\)/);
 });
 
 test("Pro billing configuration stays centralized at 5 trial days and $60 across API and UI", () => {
