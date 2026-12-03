@@ -182,14 +182,18 @@ test("public SDK admin validates signed JWT before storage/exchange and uses the
   const events = [];
   const sdk = testApp(guardedStorage(events, undefined));
   const request = (token) => new Request(env.SHOPIFY_APP_URL + "/app?shop=untrusted.myshopify.com", {
-    headers: { Authorization: "Bearer " + token, "User-Agent": "Mozilla/5.0" },
+    headers: { Authorization: "Bearer " + token, "User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36" },
   });
   for (const token of [
     signedJwt({}, "wrong-signing-key"),
     signedJwt({ aud: "wrong-app" }),
     signedJwt({ exp: Math.floor(Date.now() / 1000) - 60 }),
   ]) {
-    await assert.rejects(sdk.authenticate.admin(request(token)), (error) => error instanceof Response && error.status === 401);
+    await assert.rejects(sdk.authenticate.admin(request(token)), (error) => {
+      assert.ok(error instanceof Response, "Expected SDK authentication Response, got " + error?.name);
+      assert.equal(error.status, 401, "Invalid JWT must reach authentication and return 401");
+      return true;
+    });
     assert.deepEqual(events, []);
   }
   await assert.rejects(sdk.authenticate.admin(request(signedJwt())), /synthetic-stop-before-exchange/);
