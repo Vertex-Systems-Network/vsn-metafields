@@ -1,6 +1,7 @@
 #!/usr/bin/env node
 
 import fs from "node:fs";
+import { pathToFileURL } from "node:url";
 import pg from "pg";
 
 const { Pool } = pg;
@@ -194,6 +195,63 @@ async function refreshOfflineToken({
   );
 }
 
+export async function rotatePersistAndVerify({ row, pool, clientId, clientSecret, rotate = refreshOfflineToken, probe = subscriptionProbe, clock = Date.now }) {
+  const shop = row.shop;
+  const refreshToken = row.refreshToken;
+  // Persist the rotated pair before any independent network verification.
+  // A failed verification must block release, not discard the new refresh token.
+  const rotated = await rotate({
+    shop,
+    refreshToken,
+    clientId,
+    clientSecret,
+  });
+
+  const nextExpiresAt = new Date(clock() + rotated.expiresIn * 1000);
+  const nextRefreshExpiresAt = new Date(
+    clock() + rotated.refreshExpiresIn * 1000
+  );
+
+  const updated = await pool.query(
+    `UPDATE "Session"
+     SET "accessToken" = $1,
+         "expires" = $2,
+         "refreshToken" = $3,
+         "refreshTokenExpires" = $4,
+         "scope" = COALESCE($5, "scope")
+     WHERE "id" = $6
+       AND "refreshToken" = $7
+       AND "shop" = $8
+       AND "isOnline" = false
+     RETURNING "id"`,
+    [
+      rotated.accessToken,
+      nextExpiresAt,
+      rotated.refreshToken,
+      nextRefreshExpiresAt,
+      rotated.scope,
+      row.id,
+      refreshToken,
+      shop,
+    ]
+  );
+
+  if (updated.rowCount !== 1) {
+    fail(
+      `Refreshed token pair could not be atomically persisted for ${shop}; stop and reconcile Session state before retrying.`
+    );
+  }
+
+  const verify = await probe(shop, rotated.accessToken);
+  if (!verify.ok) {
+    fail(
+      `Refreshed production offline token failed verification for ${shop}: HTTP ${verify.status}.`
+    );
+  }
+
+  return verify;
+}
+
 async function main() {
   const databaseUrl = process.env.DATABASE_URL || "";
   const clientId = process.env.SHOPIFY_API_KEY || "";
@@ -279,52 +337,7 @@ async function main() {
         }
       }
 
-      const rotated = await refreshOfflineToken({
-        shop,
-        refreshToken,
-        clientId,
-        clientSecret,
-      });
-
-      const verify = await subscriptionProbe(shop, rotated.accessToken);
-      if (!verify.ok) {
-        fail(
-          `Refreshed production offline token failed verification for ${shop}: HTTP ${verify.status}.`
-        );
-      }
-
-      const nextExpiresAt = new Date(Date.now() + rotated.expiresIn * 1000);
-      const nextRefreshExpiresAt = new Date(
-        Date.now() + rotated.refreshExpiresIn * 1000
-      );
-
-      const updated = await pool.query(
-        `UPDATE "Session"
-         SET "accessToken" = $1,
-             "expires" = $2,
-             "refreshToken" = $3,
-             "refreshTokenExpires" = $4,
-             "scope" = COALESCE($5, "scope")
-         WHERE "id" = $6
-           AND "refreshToken" = $7
-           AND "isOnline" = false
-         RETURNING "id"`,
-        [
-          rotated.accessToken,
-          nextExpiresAt,
-          rotated.refreshToken,
-          nextRefreshExpiresAt,
-          rotated.scope,
-          row.id,
-          refreshToken,
-        ]
-      );
-
-      if (updated.rowCount !== 1) {
-        fail(
-          `Refreshed token pair could not be atomically persisted for ${shop}; stop and reconcile Session state before retrying.`
-        );
-      }
+      const verify = await rotatePersistAndVerify({ row, pool, clientId, clientSecret });
 
       refreshed += 1;
       console.log(
@@ -378,4 +391,6 @@ async function main() {
   }
 }
 
-await main();
+if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) {
+  await main();
+}

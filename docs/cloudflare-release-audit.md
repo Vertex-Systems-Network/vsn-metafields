@@ -8,3 +8,7 @@ Tracks #493. The live storefront declaration is already released. This change te
 - Next: handle safe token refresh, bootstrap compatibility, dedicated production credentials and existing release job integration separately. Workers Free has no exclusive static outbound IP guarantee; verify actual approved egress before removing temporary ASNs. Never disable Shopify enforcement or publish another app version merely to obtain audit evidence.
 
 - Worker runtime compatibility: the configured 2026-09-28 compatibility date predates default `fetch_redirect_error` support (2026-12-22; see Cloudflare changelog 2026-11-28). Use `redirect: "manual"` and reject all 3xx responses without following Location. Call global fetch with its receiver; distinguish sanitized session-store, transport, response parse and fingerprint failures. No compatibility flag/date changes or token forwarding.
+
+## Current checkpoint
+
+Phase 1 staging parity passed: run 47193564034, exact source b8d5d803db2bcb90676b52c1048bd5395d49faa8. See [active engineering handoff](operations/shopify-release-reliability-handoff.md) for Phase 2–4 and safety gates. Do not infer production readiness from this staging result.
