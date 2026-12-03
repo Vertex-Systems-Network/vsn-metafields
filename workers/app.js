@@ -1,3 +1,4 @@
+import process from "node:process";
 import { createRequestHandler } from "react-router";
 import * as build from "../build/server/index.js";
 import { createPrismaClient } from "../app/db.server.js";
@@ -28,6 +29,7 @@ export default {
     if (new URL(request.url).pathname === AUDIT_PATH) {
       return handleStagingReleaseAudit(request, env, {
         readSessions: async (take) => {
+          if (process.env.DATABASE_URL !== env.DATABASE_URL) throw new Error("Staging database binding mismatch");
           const db = createPrismaClient();
           try {
             return await db.session.findMany({
