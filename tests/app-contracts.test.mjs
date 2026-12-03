@@ -691,7 +691,10 @@ test("production cutover package preserves Shopify identity, billing, database, 
   assert.match(subscriptionAudit, /activeSubscriptions/);
   assert.match(subscriptionAudit, /"isOnline" = false/);
   assert.match(subscriptionAudit, /X-Shopify-Access-Token/);
-  assert.match(subscriptionAudit, /createHash\("sha256"\)/);
+  const subscriptionFingerprint = read("app/release-subscription-fingerprint.server.js");
+  assert.match(subscriptionAudit, /subscriptionFingerprint\(snapshot\)/);
+  assert.match(subscriptionFingerprint, /createHash\("sha256"\)/);
+  assert.match(subscriptionFingerprint, /JSON\.stringify\(snapshot\)/);
   assert.match(subscriptionAudit, /EXPECTED_SUBSCRIPTION_SNAPSHOT_DIGEST/);
   assert.match(subscriptionAudit, /production_existing_subscriptions_preserved=pass/);
   assert.match(subscriptionAudit, /production_subscription_credentials_logged=false/);
