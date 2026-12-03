@@ -18,6 +18,7 @@ import {
   enableStandardTemplate,
 } from "../app/standard-definitions.server.js";
 import { hasActivePlan } from "../app/active-plan.server.js";
+import { readStagingIdentity } from "../app/staging-identity.server.js";
 import * as capabilities from "../app/metafield-capabilities.js";
 import { selectPosition } from "../app/select-position.js";
 import {
@@ -177,13 +178,17 @@ test("actual standard action refuses forged template IDs or different owners wit
   }
 });
 test("signed staging acceptance exercises two bounded catalog pages inside one Worker invocation", async () => {
-  const original = {
-    url: process.env.SHOPIFY_APP_URL,
-    secret: process.env.SHOPIFY_API_SECRET,
+  const fixture = {
+    APP_ENV: "staging", APP_COMMIT_SHA: "a".repeat(40),
+    STAGING_SHOP: "staging-contract.myshopify.com", PRODUCTION_SHOP: "ci-prod.myshopify.com",
+    SHOPIFY_APP_URL: "https://ci-stage.example.workers.dev", STAGING_APP_URL: "https://ci-stage.example.workers.dev",
+    SHOPIFY_API_KEY: "ci-stage", PRODUCTION_SHOPIFY_API_KEY: "ci-prod", SHOPIFY_API_SECRET: "synthetic-contract-secret",
+    STAGING_NEON_ENDPOINT_ID: "ep-ci-stage", PRODUCTION_NEON_ENDPOINT_ID: "ep-ci-prod",
+    DATABASE_URL: "postgresql://ci@ep-ci-stage-pooler.region.neon.tech/db",
+    DIRECT_URL: "postgresql://ci@ep-ci-stage.region.neon.tech/db", VSN_DB_TARGET: "neon",
   };
-  process.env.SHOPIFY_APP_URL =
-    "https://vsn-metafields-staging.vertexsystemsnetwork.workers.dev";
-  process.env.SHOPIFY_API_SECRET = "synthetic-contract-secret";
+  const original = Object.fromEntries(Object.keys(fixture).map((key) => [key, process.env[key]]));
+  Object.assign(process.env, fixture);
   try {
     const calls = [];
     const admin = {
@@ -224,6 +229,7 @@ test("signed staging acceptance exercises two bounded catalog pages inside one W
         },
       },
       "../standard-definitions.server.js": { getStandardTemplatePage },
+      "../staging-identity.server.js": { readStagingIdentity },
     };
     const module = { exports: {} };
     new Function("require", "module", "exports", code)(
@@ -271,10 +277,10 @@ test("signed staging acceptance exercises two bounded catalog pages inside one W
     assert.equal(denied.status, 401);
     assert.equal(calls.length, 0);
   } finally {
-    if (original.url === undefined) delete process.env.SHOPIFY_APP_URL;
-    else process.env.SHOPIFY_APP_URL = original.url;
-    if (original.secret === undefined) delete process.env.SHOPIFY_API_SECRET;
-    else process.env.SHOPIFY_API_SECRET = original.secret;
+    for (const [key, value] of Object.entries(original)) {
+      if (value === undefined) delete process.env[key];
+      else process.env[key] = value;
+    }
   }
 });
 test("key suggestions and grouped labels preserve Shopify identities and safe key limits", () => {

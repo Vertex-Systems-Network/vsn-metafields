@@ -1,14 +1,13 @@
 import { PrismaPg } from "@prisma/adapter-pg";
 import { PrismaClient } from "@prisma/client";
 import process from "node:process";
-import { normalizeExpectedStagingShop, resolveStagingShop } from "./staging-shop-selection.mjs";
+import { readStagingIdentity } from "../../app/staging-identity.server.js";
+import { resolveStagingShop } from "./staging-shop-selection.mjs";
 
 const connectionString = process.env.DATABASE_URL;
-const expectedShop = normalizeExpectedStagingShop(process.env.STAGING_SHOP);
-
-if (!connectionString) {
-  throw new Error("DATABASE_URL is required.");
-}
+const identity = readStagingIdentity(process.env);
+if (!identity) throw new Error("Certified staging identity required.");
+const expectedShop = identity.shop;
 
 const prisma = new PrismaClient({
   adapter: new PrismaPg({ connectionString }),
@@ -20,7 +19,7 @@ try {
     select: { shop: true },
     take: 1,
   });
-  process.stdout.write(resolveStagingShop(rows, expectedShop));
+  process.stdout.write(resolveStagingShop(rows, expectedShop, process.env.PRODUCTION_SHOP));
 } finally {
   await prisma.$disconnect();
 }
