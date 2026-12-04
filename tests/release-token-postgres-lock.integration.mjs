@@ -2,7 +2,7 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import { randomUUID } from "node:crypto";
-import { claimReleaseRefresh } from "../app/release-refresh-gate.server.js";
+import { claimReleaseRefresh, claimProductionReleaseAudit } from "../app/release-refresh-gate.server.js";
 import { reconcileWorkerOfflineToken } from "../app/staging-worker-offline-token.server.js";
 import { createPrismaClient } from "../app/db.server.js";
 import { resolve } from "node:path";
@@ -440,5 +440,24 @@ test("real Postgres: Worker refresh shares CLI lock, persists pair before proof,
   } finally {
     try { await pool.query('DELETE FROM "Session" WHERE "id"=$1 AND "shop"=$2', [row.id, row.shop]); }
     finally { await pool.end(); }
+  }
+});
+
+test("real Postgres: production audit claims are durable, bounded, and separate from staging", { timeout: 20000 }, async () => {
+  const a = createPrismaClient(), b = createPrismaClient();
+  const id = "production-subscription-audit-v1";
+  try {
+    await a.releaseRefreshGate.deleteMany({ where: { id } });
+    const stamp = new Date();
+    const results = await Promise.all([claimProductionReleaseAudit(a, stamp), claimProductionReleaseAudit(b, stamp)]);
+    assert.equal(results.filter(Boolean).length, 1);
+    assert.equal(await claimProductionReleaseAudit(b, new Date(stamp.getTime() + 1000)), false);
+    assert.equal(await a.releaseRefreshGate.count({ where: { id } }), 1);
+    await a.releaseRefreshGate.update({ where: { id }, data: { lastAcceptedAt: new Date(Date.now() - 120000) } });
+    assert.equal(await claimProductionReleaseAudit(b, stamp), false);
+    assert.equal(await claimProductionReleaseAudit(b, new Date(stamp.getTime() + 1000)), true);
+  } finally {
+    try { await a.releaseRefreshGate.deleteMany({ where: { id } }); }
+    finally { await Promise.all([a.$disconnect(), b.$disconnect()]); }
   }
 });

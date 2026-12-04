@@ -7,8 +7,10 @@ import { purgeCompletedRequests } from "../app/privacy-requests.server.js";
 import { AUDIT_PATH, handleStagingReleaseAudit } from "../app/release-subscription-audit.server.js";
 
 import { REFRESH_PATH, handleStagingReleaseRefresh } from "../app/staging-release-refresh.server.js";
-import { claimReleaseRefresh } from "../app/release-refresh-gate.server.js";
+import { claimReleaseRefresh, claimProductionReleaseAudit } from "../app/release-refresh-gate.server.js";
 import { reconcileWorkerOfflineToken } from "../app/staging-worker-offline-token.server.js";
+
+import { PRODUCTION_AUDIT_PATH, handleProductionReleaseAudit } from "../app/production-release-audit.server.js";
 
 const requestHandler = createRequestHandler(build, "production");
 
@@ -30,6 +32,27 @@ async function runRetention() {
 
 export default {
   async fetch(request, env, ctx) {
+    if (new URL(request.url).pathname === PRODUCTION_AUDIT_PATH) {
+      return handleProductionReleaseAudit(request, env, {
+        runtimeEnv: process.env,
+        claim: async (signedAt) => {
+          const db = createPrismaClient();
+          try { return await claimProductionReleaseAudit(db, signedAt); }
+          finally { await db.$disconnect(); }
+        },
+        readSessions: async (take) => {
+          const db = createPrismaClient();
+          try {
+            return await db.session.findMany({
+              where: { isOnline: false },
+              select: { id: true, shop: true, isOnline: true, accessToken: true, expires: true },
+              orderBy: [{ shop: "asc" }, { id: "asc" }],
+              take,
+            });
+          } finally { await db.$disconnect(); }
+        },
+      });
+    }
     if (new URL(request.url).pathname === REFRESH_PATH) {
       return handleStagingReleaseRefresh(request, env, {
         runtimeEnv: process.env,
