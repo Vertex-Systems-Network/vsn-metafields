@@ -13,3 +13,19 @@ export async function claimReleaseRefresh(db, signedAt) {
   `;
   return result.length === 1;
 }
+
+/** Separate durable replay/cooldown namespace; never consume the staging refresh claim. */
+export async function claimProductionReleaseAudit(db, signedAt) {
+  if (!(signedAt instanceof Date) || !Number.isFinite(signedAt.getTime()))
+    throw new Error("Invalid release audit timestamp.");
+  const result = await db.$queryRaw`
+    INSERT INTO "ReleaseRefreshGate" ("id", "lastSignedAt", "lastAcceptedAt")
+    VALUES ('production-subscription-audit-v1', ${signedAt}, CURRENT_TIMESTAMP)
+    ON CONFLICT ("id") DO UPDATE
+    SET "lastSignedAt" = EXCLUDED."lastSignedAt", "lastAcceptedAt" = CURRENT_TIMESTAMP
+    WHERE "ReleaseRefreshGate"."lastSignedAt" < EXCLUDED."lastSignedAt"
+      AND "ReleaseRefreshGate"."lastAcceptedAt" <= CURRENT_TIMESTAMP - interval '90 seconds'
+    RETURNING "id"
+  `;
+  return result.length === 1;
+}

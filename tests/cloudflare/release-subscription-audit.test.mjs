@@ -112,3 +112,80 @@ test("default runtime fetch preserves global receiver", async (t) => {
   const res = await handleStagingReleaseAudit(validRequest(), env, { now: options.now, readSessions: options.readSessions });
   assert.equal(res.status, 200);
 });
+
+import { PRODUCTION_AUDIT_PATH, MAX_PRODUCTION_AUDIT_SHOPS, handleProductionReleaseAudit,
+  readProductionAuditIdentity, signProductionAudit } from "../../app/production-release-audit.server.js";
+const prodOrigin = "https://ci-prod.example.workers.dev";
+const prod = { APP_ENV: "production", VSN_DB_TARGET: "neon", VSN_PRODUCTION_WORKER_AUDIT: "1",
+  SHOPIFY_API_KEY: "ci-prod", PRODUCTION_SHOPIFY_API_KEY: "ci-prod",
+  SHOPIFY_API_SECRET: "synthetic-production-key", SHOPIFY_APP_URL: prodOrigin,
+  PRODUCTION_APP_URL: prodOrigin, STAGING_APP_URL: STAGING_ORIGIN, STAGING_SHOP,
+  DATABASE_URL: "postgresql://ci@ep-ci-prod-pooler.region.neon.tech/db",
+  DIRECT_URL: "postgresql://ci@ep-ci-prod.region.neon.tech/db",
+  PRODUCTION_NEON_ENDPOINT_ID: "ep-ci-prod", STAGING_NEON_ENDPOINT_ID: "ep-ci-stage", APP_COMMIT_SHA: sha };
+const prodRow = (shop) => ({ ...session, id: "offline_" + shop, shop, isOnline: false });
+const prodRows = [prodRow("one.myshopify.com"), prodRow("two.myshopify.com")];
+const prodRequest = (headers = {}, suffix = "") => new Request(prodOrigin + PRODUCTION_AUDIT_PATH + suffix, {
+  headers: { "X-VSN-Source": sha, "X-VSN-Timestamp": timestamp,
+    "X-VSN-Signature": signProductionAudit(prod.SHOPIFY_API_SECRET, sha, timestamp, readProductionAuditIdentity(prod)), ...headers },
+});
+const prodPayload = { data: { currentAppInstallation: { app: { apiKey: prod.SHOPIFY_API_KEY }, activeSubscriptions: subscriptions } } };
+const prodOpts = { now: () => now, claim: async () => true, readSessions: async () => prodRows,
+  fetchImpl: async () => Response.json(prodPayload) };
+const never = () => assert.fail("Unexpected database or Shopify access");
+
+test("production audit defaults disabled and rejects staging or invalid bindings before DB access", async () => {
+  for (const override of [{ VSN_PRODUCTION_WORKER_AUDIT: "" }, { APP_ENV: "staging" },
+    { VSN_DB_TARGET: "local-sqlite" }, { SHOPIFY_API_KEY: "foreign" }, { STAGING_NEON_ENDPOINT_ID: "ep-ci-prod" },
+    { DIRECT_URL: prod.DATABASE_URL }, { PRODUCTION_APP_URL: STAGING_ORIGIN }, { SHOPIFY_API_SECRET: "" }])
+    assert.equal((await handleProductionReleaseAudit(prodRequest(), { ...prod, ...override }, {
+      ...prodOpts, claim: never, readSessions: never, fetchImpl: never,
+    })).status, 404);
+  const forbidden = { ...prodOpts, claim: never, readSessions: never, fetchImpl: never };
+  for (const headers of [{ "X-VSN-Signature": "0".repeat(64) }, { "X-VSN-Source": "b".repeat(40) },
+    { "X-VSN-Timestamp": String(Number(timestamp) - 61) },
+    { "X-VSN-Signature": signStagingAudit(prod.SHOPIFY_API_SECRET, sha, timestamp, readStagingIdentity(env)) }])
+    assert.equal((await handleProductionReleaseAudit(prodRequest(headers), prod, forbidden)).status, 401);
+  assert.equal((await handleProductionReleaseAudit(prodRequest({}, "?shop=other"), prod, forbidden)).status, 400);
+  assert.equal((await handleProductionReleaseAudit(prodRequest(), prod, { ...forbidden,
+    runtimeEnv: { ...prod, DATABASE_URL: prod.DIRECT_URL } })).status, 503);
+});
+
+test("production audit claims before reading all shops, fixed query only, aggregate parity", async () => {
+  let claimed = false;
+  const calls = [];
+  const response = await handleProductionReleaseAudit(prodRequest(), prod, { ...prodOpts,
+    claim: async (stamp) => { assert.equal(stamp.getTime(), now); claimed = true; return true; },
+    readSessions: async (take) => { assert.equal(claimed, true); assert.equal(take, MAX_PRODUCTION_AUDIT_SHOPS + 1); return prodRows; },
+    fetchImpl: async (url, init) => {
+      calls.push(url);
+      assert.equal(init.redirect, "manual");
+      assert.equal(init.method, "POST");
+      assert.doesNotMatch(JSON.parse(init.body).query, /mutation/);
+      return Response.json(prodPayload);
+    },
+  });
+  assert.equal(response.status, 200);
+  assert.deepEqual(calls, prodRows.map(row => "https://" + row.shop + "/admin/api/2026-07/graphql.json"));
+  assert.deepEqual(await response.json(), { ok: true, sourceSha: sha,
+    ...subscriptionFingerprint(prodRows.map(row => ({ shop: row.shop, subscriptions }))) });
+  assert.equal((await handleProductionReleaseAudit(prodRequest(), prod, { ...prodOpts,
+    claim: async () => false, readSessions: never, fetchImpl: never })).status, 429);
+});
+
+test("production audit rejects incomplete shop coverage and upstream failures without partial digest", async () => {
+  for (const rows of [[], [...prodRows, prodRows[0]], [prodRow(STAGING_SHOP)],
+    [{ ...prodRows[0], accessToken: "" }], [{ ...prodRows[0], expires: new Date(now - 1) }],
+    Array.from({ length: MAX_PRODUCTION_AUDIT_SHOPS + 1 }, (_, i) => prodRow("shop-" + i + ".myshopify.com"))]) {
+    assert.equal((await handleProductionReleaseAudit(prodRequest(), prod, { ...prodOpts,
+      readSessions: async () => rows, fetchImpl: never })).status, 409);
+  }
+  for (const failure of [() => new Response("private", { status: 403 }),
+    () => new Response(null, { status: 302, headers: { Location: "https://foreign.example/" } }),
+    () => Response.json(payload)]) {
+    const response = await handleProductionReleaseAudit(prodRequest(), prod, { ...prodOpts,
+      fetchImpl: async (url) => url.includes("two.myshopify.com") ? failure() : Response.json(prodPayload) });
+    assert.equal(response.status, 502);
+    assert.deepEqual(await response.json(), { ok: false, code: "shopify_read_failed" });
+  }
+});
