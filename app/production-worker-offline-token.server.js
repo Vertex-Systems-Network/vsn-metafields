@@ -9,9 +9,10 @@ const hasScopes = (granted, required) => required.every(scope => granted.include
 const validDate = value => value instanceof Date && Number.isFinite(value.getTime());
 const nonempty = value => typeof value === "string" && value.trim().length > 0;
 
-// Internal candidate only. No route or workflow invokes this function yet.
-// Never enable until production SDK exchange/refresh uses the same lock and
-// the signed durable release claim and explicit activation are reviewed.
+// Invoked only by the explicitly enabled, signed production release route.
+// The time budget is an admission boundary, not cancellation of an in-flight
+// OAuth/persistence transaction. Never discard a rotated pair to meet a deadline.
+const START_BUDGET_MS = 120000;
 export async function reconcileProductionOfflineTokens(env, {
   readSessions, transaction = withOfflineCredentialTransaction,
   fetchImpl = (url, init) => globalThis.fetch(url, init), clock = Date.now,
@@ -22,6 +23,11 @@ export async function reconcileProductionOfflineTokens(env, {
       env.VSN_COORDINATED_OFFLINE_AUTH !== "1" || !hasScopes(required, REQUIRED))
     throw new Error("Production reconciliation is disabled or invalid.");
 
+  const deadline = clock() + START_BUDGET_MS;
+  const requireBudget = () => {
+    if (clock() >= deadline) throw new Error("Production reconciliation time budget exhausted.");
+  };
+
   function ready(row, now) {
     return row && SHOP.test(row.shop || "") && row.shop !== identity.stagingShop &&
       row.id === "offline_" + row.shop && row.isOnline === false &&
@@ -30,10 +36,11 @@ export async function reconcileProductionOfflineTokens(env, {
       row.refreshTokenExpires.getTime() > now;
   }
 
-  async function inventory() {
+  async function inventory(final = false) {
     const rows = await readSessions(MAX_PRODUCTION_AUDIT_SHOPS + 1);
     if (!Array.isArray(rows) || !rows.length || rows.length > MAX_PRODUCTION_AUDIT_SHOPS ||
-        rows.some(row => !ready(row, clock())) ||
+        rows.some(row => !ready(row, clock()) || (final &&
+          (row.expires.getTime() <= clock() || !hasScopes(scopes(row.scope), required)))) ||
         new Set(rows.map(row => row.shop)).size !== rows.length)
       throw new Error("Production offline session inventory is incomplete.");
     return rows.map(row => row.shop).sort();
@@ -43,6 +50,7 @@ export async function reconcileProductionOfflineTokens(env, {
   let refreshed = 0;
   let subscriptionCount = 0;
   for (const shop of shops) {
+    requireBudget();
     // Re-read current credentials under the same per-shop lock as the CLI/SDK.
     // Never use credentials from the initial inventory for OAuth.
     const state = await transaction(shop, async db => {
@@ -55,6 +63,7 @@ export async function reconcileProductionOfflineTokens(env, {
       if (row.expires.getTime() - now > 300000 && hasScopes(scopes(row.scope), required))
         return { accessToken: row.accessToken, refreshed: false };
 
+      requireBudget();
       // No automatic retry after ambiguous provider response. Reconcile stored
       // state before any subsequent authorized attempt.
       const response = await fetchImpl("https://" + shop + "/admin/oauth/access_token", {
@@ -98,7 +107,9 @@ export async function reconcileProductionOfflineTokens(env, {
     refreshed += Number(state.refreshed);
     subscriptionCount += installation.activeSubscriptions.length;
   }
-  const final = await inventory();
+  requireBudget();
+  const final = await inventory(true);
+  requireBudget();
   if (final.length !== shops.length || final.some((shop, i) => shop !== shops[i]))
     throw new Error("Production offline shop inventory changed during reconciliation.");
   return { verified: true, refreshedCount: refreshed, shopCount: shops.length, subscriptionCount };
