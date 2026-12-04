@@ -15,7 +15,7 @@ const response = await fetch(identity.origin + REFRESH_PATH, {
 if (!response.ok) {
   const payload = await response.json().catch(() => null);
   const knownCodes = new Set(["refresh_disabled", "runtime_binding_mismatch", "invalid_method", "invalid_target",
-    "invalid_body", "unauthorized", "claim_failed", "replay_or_cooldown",
+    "invalid_body", "unauthorized", "source_mismatch", "signed_timestamp_outside_window", "claim_failed", "replay_or_cooldown",
     "verification_failed", "refresh_or_verification_failed"]);
   const knownBindings = new Set(["DATABASE_URL", "DIRECT_URL", "APP_ENV", "SHOPIFY_APP_URL", "SHOPIFY_API_KEY",
     "STAGING_APP_URL", "STAGING_SHOP", "PRODUCTION_SHOP", "PRODUCTION_SHOPIFY_API_KEY",

@@ -260,6 +260,7 @@ jobs:
         run: |
           set -euo pipefail
           test "$VSN_STAGING_WORKER_REFRESH" = "1"
+          python scripts/cloudflare/verify-staging-refresh-readiness.py
           STAGING_WORKER_SOURCE_SHA="$APP_COMMIT_SHA" node scripts/cloudflare/refresh-staging-worker-offline-token.mjs
 
       - name: Resolve isolated staging shop from session store

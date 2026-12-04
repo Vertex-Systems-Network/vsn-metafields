@@ -427,3 +427,26 @@ test("production signed refresh does not reconcile when client disconnects durin
   });
   assert.equal(result.status, 502);
 });
+
+test("only valid signed staging requests receive fixed source or freshness diagnostics, never claim", async () => {
+  for (const [req, code] of [
+    [request({ sha: "b".repeat(40) }), "source_mismatch"],
+    [request({ timestamp: String(Number(stamp) - 61) }), "signed_timestamp_outside_window"],
+    [request({ sha: "b".repeat(40), secret: "wrong" }), "unauthorized"],
+    [request({ timestamp: String(Number(stamp) - 61), secret: "wrong" }), "unauthorized"],
+  ]) {
+    const response = await handleStagingReleaseRefresh(req, env, disabled);
+    assert.equal(response.status, 401);
+    assert.deepEqual(await response.json(), { ok: false, code });
+  }
+});
+
+test("staging refresh signed freshness is rechecked after durable claim before OAuth", async () => {
+  let clock = now, claims = 0;
+  const response = await handleStagingReleaseRefresh(request(), env, {
+    now: () => clock, claim: async () => { claims++; clock += 61000; return true; }, reconcile: never,
+  });
+  assert.equal(claims, 1);
+  assert.equal(response.status, 401);
+  assert.deepEqual(await response.json(), { ok: false, code: "signed_timestamp_outside_window" });
+});
