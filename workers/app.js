@@ -38,12 +38,14 @@ export default {
     if (new URL(request.url).pathname === PRODUCTION_REFRESH_PATH) {
       return handleProductionReleaseRefresh(request, env, {
         runtimeEnv: process.env,
+        keepAlive: promise => ctx.waitUntil(promise),
         claim: async (signedAt) => {
           const db = createPrismaClient();
           try { return await claimProductionReleaseRefresh(db, signedAt); }
           finally { await db.$disconnect(); }
         },
-        reconcile: () => reconcileProductionOfflineTokens(env, {
+        reconcile: ({ signal }) => reconcileProductionOfflineTokens(env, {
+          signal,
           readSessions: async (take) => {
             const db = createPrismaClient();
             try {
