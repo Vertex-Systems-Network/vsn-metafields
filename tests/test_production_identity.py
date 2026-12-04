@@ -19,7 +19,7 @@ class ProductionIdentityTests(unittest.TestCase):
         self.root = Path(self.temp.name)
         for name in ("shopify.app.toml", "shopify.app.cloudflare-production.toml",
                      "shopify.app.cloudflare-staging.toml", "wrangler.production.jsonc",
-                     "config/cloudflare/production-cutover.json"):
+                     "config/cloudflare/production-cutover.json", "config/cloudflare/staging-bindings.json"):
             target = self.root / name
             target.parent.mkdir(parents=True, exist_ok=True)
             shutil.copyfile(ROOT / name, target)
@@ -42,6 +42,14 @@ class ProductionIdentityTests(unittest.TestCase):
         self.assertEqual(result["WORKER_NAME"], self.contract["production_worker"]["name"])
         self.assertEqual(result["EXPECTED_PRODUCTION_ENDPOINT_ID"], self.production)
         self.assertEqual(result, MODULE.identity_bindings(self.root, {"DATABASE_URL": self.env["DATABASE_URL"]}))
+        self.assertEqual(result["PRODUCTION_APP_URL"], result["SHOPIFY_APP_URL"])
+        self.assertEqual(result["PRODUCTION_SHOPIFY_API_KEY"], result["SHOPIFY_API_KEY"])
+        self.assertEqual(result["PRODUCTION_NEON_ENDPOINT_ID"], result["EXPECTED_PRODUCTION_ENDPOINT_ID"])
+        stage = json.loads((self.root / "config/cloudflare/staging-bindings.json").read_text())
+        self.assertEqual(result["STAGING_SHOP"], stage["session_resolution"]["expected_shop"])
+        self.assertNotIn("VSN_COORDINATED_OFFLINE_AUTH", result)
+        self.assertNotIn("VSN_PRODUCTION_WORKER_AUDIT", result)
+        self.assertNotIn("VSN_PRODUCTION_WORKER_REFRESH", result)
         self.assertNotIn("DATABASE_URL", result)
         self.assertNotIn("DIRECT_URL", result)
 
@@ -52,6 +60,9 @@ class ProductionIdentityTests(unittest.TestCase):
                           {"DIRECT_URL": self.url(self.staging)},
                           {"DATABASE_URL": ""},
                           {"SHOPIFY_API_KEY": "foreign"},
+                          {"PRODUCTION_APP_URL": "https://foreign.workers.dev"},
+                          {"PRODUCTION_NEON_ENDPOINT_ID": self.staging},
+                          {"STAGING_SHOP": "foreign.myshopify.com"},
                           {"SHOPIFY_APP_URL": "https://foreign.workers.dev"}):
             with self.subTest(overrides=tuple(overrides)), self.assertRaises(ValueError):
                 MODULE.identity_bindings(self.root, dict(self.env, **overrides))
@@ -68,6 +79,20 @@ class ProductionIdentityTests(unittest.TestCase):
             self.contract_path.write_text(json.dumps(changed))
             with self.subTest(key=key), self.assertRaises(ValueError):
                 MODULE.identity_bindings(self.root, self.env)
+
+    def test_rejects_staging_exclusion_drift(self):
+        path = self.root / "config/cloudflare/staging-bindings.json"
+        contract = json.loads(path.read_text())
+        for replacement in ("foreign", contract["session_resolution"]["forbidden_production_shop"]):
+            changed = json.loads(json.dumps(contract))
+            changed["session_resolution"]["expected_shop"] = replacement
+            path.write_text(json.dumps(changed))
+            with self.assertRaisesRegex(ValueError, "staging shop identity"):
+                MODULE.identity_bindings(self.root, self.env)
+        contract["worker_name"] = "foreign"
+        path.write_text(json.dumps(contract))
+        with self.assertRaisesRegex(ValueError, "staging Worker identity"):
+            MODULE.identity_bindings(self.root, self.env)
 
     def test_rejects_scope_drift(self):
         path = self.root / "shopify.app.cloudflare-production.toml"
