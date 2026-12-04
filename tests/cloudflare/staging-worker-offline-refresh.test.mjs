@@ -204,3 +204,99 @@ test("Worker runtime compares effective default DB target, all other bindings ex
     assert.deepEqual(await unauthenticated.json(), { ok: false, code: "unauthorized" });
   }
 });
+
+import { reconcileProductionOfflineTokens } from "../../app/production-worker-offline-token.server.js";
+const prodOrigin = "https://ci-prod.example.workers.dev";
+const production = { ...env, APP_ENV: "production", VSN_DB_TARGET: "neon",
+  VSN_PRODUCTION_WORKER_AUDIT: "1", VSN_PRODUCTION_WORKER_REFRESH: "1",
+  VSN_STAGING_WORKER_REFRESH: "0", SHOPIFY_API_KEY: "ci-prod",
+  PRODUCTION_APP_URL: prodOrigin, SHOPIFY_APP_URL: prodOrigin,
+  DATABASE_URL: "postgresql://ci@ep-ci-prod-pooler.region.neon.tech/db",
+  DIRECT_URL: "postgresql://ci@ep-ci-prod.region.neon.tech/db" };
+const productionRow = shop => ({ ...initial, id: "offline_" + shop, shop });
+function productionHarness({ rows = [productionRow("one.myshopify.com"), productionRow("two.myshopify.com")],
+  failProof = false, incomplete = false } = {}) {
+  const current = new Map(rows.map(row => [row.shop, { ...row }]));
+  const events = [];
+  const options = {
+    clock: () => now,
+    readSessions: async take => { assert.equal(take, 21); return [...current.values()]; },
+    transaction: async (shop, callback) => {
+      events.push("lock:" + shop);
+      const result = await callback({ session: {
+        findMany: async () => [current.get(shop)],
+        updateMany: async ({ where, data }) => {
+          assert.equal(where.refreshToken, current.get(shop).refreshToken);
+          assert.deepEqual(Object.keys(data).sort(), ["accessToken", "expires", "refreshToken", "refreshTokenExpires", "scope"].sort());
+          current.set(shop, { ...current.get(shop), ...data });
+          events.push("persist:" + shop);
+          return { count: 1 };
+        },
+      } });
+      events.push("commit:" + shop);
+      return result;
+    },
+    fetchImpl: async (url, init) => {
+      const shop = new URL(url).hostname;
+      assert.equal(init.redirect, "manual");
+      if (url.endsWith("/admin/oauth/access_token")) {
+        events.push("oauth:" + shop);
+        assert.equal(init.body.get("refresh_token"), current.get(shop).refreshToken);
+        return Response.json(incomplete ? { access_token: "incomplete" } :
+          { access_token: "replacement-access", refresh_token: "replacement-refresh",
+            expires_in: 3600, refresh_token_expires_in: 86400, scope: required });
+      }
+      assert.equal(events.at(-1), "commit:" + shop);
+      assert.equal(init.headers["X-Shopify-Access-Token"], current.get(shop).accessToken);
+      events.push("probe:" + shop);
+      return Response.json({ data: { currentAppInstallation: { app: { apiKey: production.SHOPIFY_API_KEY },
+        accessScopes: required.split(",").map(handle => ({ handle })), activeSubscriptions: [{ id: "synthetic" }] } } },
+        { status: failProof ? 403 : 200 });
+    },
+  };
+  return { current, events, options };
+}
+
+test("production reconciliation disabled by default; isolated identity and coordination flags required", async () => {
+  for (const override of [{ VSN_PRODUCTION_WORKER_REFRESH: "" }, { VSN_PRODUCTION_WORKER_AUDIT: "0" },
+    { VSN_COORDINATED_OFFLINE_AUTH: "0" }, { APP_ENV: "staging" },
+    { SCOPES: "read_products" }, { DATABASE_URL: env.DATABASE_URL }])
+    await assert.rejects(reconcileProductionOfflineTokens({ ...production, ...override }, {
+      readSessions: never, transaction: never, fetchImpl: never,
+    }), /disabled or invalid/);
+});
+
+test("production reconciliation serializes every shop, commits pairs before proofs and emits counts only", async () => {
+  const h = productionHarness({ rows: [productionRow("one.myshopify.com"),
+    { ...productionRow("two.myshopify.com"), expires: new Date(now + 3600000) }] });
+  assert.deepEqual(await reconcileProductionOfflineTokens(production, h.options),
+    { verified: true, refreshedCount: 1, shopCount: 2, subscriptionCount: 2 });
+  assert.deepEqual(h.events, ["lock:one.myshopify.com", "oauth:one.myshopify.com", "persist:one.myshopify.com",
+    "commit:one.myshopify.com", "probe:one.myshopify.com", "lock:two.myshopify.com",
+    "commit:two.myshopify.com", "probe:two.myshopify.com"]);
+});
+
+test("production reconciliation stops on ambiguous or failed proof without re-rotating committed pair", async () => {
+  const h = productionHarness({ failProof: true });
+  await assert.rejects(reconcileProductionOfflineTokens(production, h.options), /verification failed/);
+  assert.equal(h.current.get("one.myshopify.com").refreshToken, "replacement-refresh");
+  assert.equal(h.current.get("two.myshopify.com").refreshToken, "old-refresh");
+  const incomplete = productionHarness({ incomplete: true });
+  await assert.rejects(reconcileProductionOfflineTokens(production, incomplete.options), /Incomplete production OAuth pair/);
+  assert.deepEqual(incomplete.events, ["lock:one.myshopify.com", "oauth:one.myshopify.com"]);
+});
+
+test("invalid production inventory fails before OAuth; changing final inventory blocks success", async () => {
+  const row = productionRow("one.myshopify.com");
+  for (const rows of [[], [row, row], [productionRow(STAGING_SHOP)],
+    [{ ...row, refreshTokenExpires: new Date(now - 1) }],
+    Array.from({ length: 21 }, (_, i) => productionRow("shop-" + i + ".myshopify.com"))])
+    await assert.rejects(reconcileProductionOfflineTokens(production, {
+      readSessions: async () => rows, transaction: never, fetchImpl: never,
+    }), /inventory is incomplete/);
+  const h = productionHarness();
+  let reads = 0;
+  await assert.rejects(reconcileProductionOfflineTokens(production, { ...h.options,
+    readSessions: async () => ++reads === 1 ? [...h.current.values()] : [h.current.get("one.myshopify.com")],
+  }), /inventory changed/);
+});
