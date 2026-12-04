@@ -7,14 +7,16 @@ function reply(status, data) {
 }
 export function validRefreshEnvironment(env) {
   return Boolean(readStagingIdentity(env) &&
-    env.VSN_STAGING_WORKER_REFRESH === "1" && env.VSN_COORDINATED_OFFLINE_AUTH === "1" &&
-    /^[a-f0-9]{64}$/.test(env.VSN_STAGING_REFRESH_SECRET || "") &&
-    env.VSN_STAGING_REFRESH_SECRET !== env.SHOPIFY_API_SECRET);
+    env.VSN_STAGING_WORKER_REFRESH === "1" && env.VSN_COORDINATED_OFFLINE_AUTH === "1");
 }
 export function signStagingRefresh(secret, sha, timestamp, identity) {
-  if (!identity?.origin || !identity?.shop) throw new Error("Certified staging identity required.");
-  return createHmac("sha256", Buffer.from(secret, "hex")).update([
-    "vsn-staging-offline-refresh-v1", "POST", identity.origin, REFRESH_PATH, identity.shop, sha, timestamp,
+  if (typeof secret !== "string" || !secret.trim() || !identity?.origin || !identity?.shop)
+    throw new Error("Certified staging identity and existing Shopify secret required.");
+  // Derive an operation-specific key; do not use raw webhook signatures or
+  // the existing read-only audit key for the mutating refresh operation.
+  const key = createHmac("sha256", secret).update("vsn-staging-offline-refresh-key-v2").digest();
+  return createHmac("sha256", key).update([
+    "vsn-staging-offline-refresh-v2", "POST", identity.origin, REFRESH_PATH, identity.shop, sha, timestamp,
   ].join("\n")).digest("hex");
 }
 async function emptyBody(request) {
@@ -41,7 +43,7 @@ export async function handleStagingReleaseRefresh(request, env, { claim, reconci
   const fresh = () => Math.abs(Math.floor(now() / 1000) - Number(stamp)) <= 60;
   if (sha !== env.APP_COMMIT_SHA || !/^\d{10}$/.test(stamp) || !fresh() ||
       !/^[a-f0-9]{64}$/.test(signature)) return reply(401, { ok: false, code: "unauthorized" });
-  const expected = signStagingRefresh(env.VSN_STAGING_REFRESH_SECRET, sha, stamp, identity);
+  const expected = signStagingRefresh(env.SHOPIFY_API_SECRET, sha, stamp, identity);
   if (!timingSafeEqual(Buffer.from(signature, "hex"), Buffer.from(expected, "hex")))
     return reply(401, { ok: false, code: "unauthorized" });
   try {
