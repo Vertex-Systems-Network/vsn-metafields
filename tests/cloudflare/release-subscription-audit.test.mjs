@@ -189,3 +189,66 @@ test("production audit rejects incomplete shop coverage and upstream failures wi
     assert.deepEqual(await response.json(), { ok: false, code: "shopify_read_failed" });
   }
 });
+
+import { requestProductionWorkerRelease, releaseResultOutputs } from "../../scripts/cloudflare/production-worker-release.mjs";
+import { signProductionRefresh, PRODUCTION_REFRESH_PATH } from "../../app/production-release-refresh.server.js";
+import { readProductionIdentity } from "../../app/production-identity.server.js";
+
+test("production Worker client verifies exact source and baseline, emits existing workflow output names", async () => {
+  const digest = "d".repeat(64);
+  const expected = { EXPECTED_SUBSCRIPTION_SNAPSHOT_DIGEST: digest,
+    EXPECTED_SUBSCRIPTION_SHOP_COUNT: "2", EXPECTED_ACTIVE_SUBSCRIPTION_COUNT: "3" };
+  const options = { now: () => now, fetchImpl: async (url, init) => {
+    assert.equal(url, prodOrigin + PRODUCTION_AUDIT_PATH);
+    assert.equal(init.method, "GET");
+    assert.equal(init.redirect, "error");
+    assert.equal(init.headers["X-VSN-Source"], sha);
+    assert.equal(init.headers["X-VSN-Signature"], signProductionAudit(prod.SHOPIFY_API_SECRET, sha, timestamp, readProductionIdentity(prod)));
+    return Response.json({ ok: true, sourceSha: sha, digest, shopCount: 2, activeCount: 3, private: "not exported" });
+  } };
+  const result = await requestProductionWorkerRelease("audit-verify", { ...prod, ...expected }, options);
+  assert.deepEqual(result, { digest, shopCount: 2, activeCount: 3 });
+  assert.deepEqual(releaseResultOutputs("audit-verify", result), { env: {}, output: {
+    subscription_snapshot_digest: digest, subscription_shop_count: 2, subscription_active_count: 3,
+  } });
+  assert.deepEqual(await requestProductionWorkerRelease("audit-snapshot", prod, options), result);
+  await assert.rejects(requestProductionWorkerRelease("audit-verify", prod, { fetchImpl: never }), /baseline required/);
+  await assert.rejects(requestProductionWorkerRelease("audit-verify", {
+    ...prod, ...expected, EXPECTED_ACTIVE_SUBSCRIPTION_COUNT: "4",
+  }, options), /snapshot changed/);
+  await assert.rejects(requestProductionWorkerRelease("audit-snapshot", { ...prod, ...expected }, { fetchImpl: never }), /Unexpected subscription baseline/);
+});
+
+test("production Worker client refresh signs distinct operation and emits refresh metadata only", async () => {
+  const env = { ...prod, VSN_PRODUCTION_WORKER_REFRESH: "1", VSN_COORDINATED_OFFLINE_AUTH: "1",
+    SCOPES: "read_products,write_products,read_orders,write_metaobjects,write_metaobject_definitions" };
+  const result = await requestProductionWorkerRelease("refresh", env, { now: () => now, fetchImpl: async (url, init) => {
+    assert.equal(url, prodOrigin + PRODUCTION_REFRESH_PATH);
+    assert.equal(init.method, "POST");
+    assert.equal(init.body, undefined);
+    assert.equal(init.headers["X-VSN-Signature"], signProductionRefresh(env.SHOPIFY_API_SECRET, sha, timestamp, readProductionIdentity(env)));
+    return Response.json({ ok: true, verified: true, sourceSha: sha, shopCount: 2, refreshedCount: 1, subscriptionCount: 3, token: "private" });
+  } });
+  assert.deepEqual(result, { shopCount: 2, refreshedCount: 1, subscriptionCount: 3 });
+  assert.deepEqual(releaseResultOutputs("refresh", result), {
+    env: { SESSION_CREDENTIAL_REFRESH_PERFORMED: "true" },
+    output: { production_offline_tokens_refreshed: 1, production_offline_tokens_unchanged: 1, production_offline_tokens_ready: 2 },
+  });
+  await assert.rejects(requestProductionWorkerRelease("refresh", prod, { fetchImpl: never }), /explicitly enabled/);
+});
+
+test("production Worker client refuses invalid identity, stale source and failed/ambiguous request without fallback", async () => {
+  await assert.rejects(requestProductionWorkerRelease("audit-snapshot", { ...prod, APP_ENV: "staging" }, { fetchImpl: never }), /explicitly enabled/);
+  for (const response of [
+    () => new Response("private upstream body", { status: 404 }),
+    () => new Response("private upstream body", { status: 429 }),
+    () => Response.json({ ok: true, sourceSha: "b".repeat(40), digest: "d".repeat(64), shopCount: 1, activeCount: 0 }),
+    () => { throw new Error("private transport"); },
+  ]) {
+    let calls = 0;
+    await assert.rejects(requestProductionWorkerRelease("audit-snapshot", prod, { now: () => now,
+      fetchImpl: async () => { calls++; return response(); },
+    }), error => !error.message.includes("private"));
+    assert.equal(calls, 1);
+  }
+});
