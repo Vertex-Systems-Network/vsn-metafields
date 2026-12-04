@@ -2,7 +2,7 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import { createHmac } from "node:crypto";
 import { signStagingAudit } from "../../app/release-subscription-audit.server.js";
-import { handleStagingReleaseRefresh, REFRESH_PATH, signStagingRefresh } from "../../app/staging-release-refresh.server.js";
+import { handleStagingReleaseRefresh, REFRESH_PATH, signStagingRefresh, refreshRuntimeMismatch } from "../../app/staging-release-refresh.server.js";
 import { reconcileWorkerOfflineToken } from "../../app/staging-worker-offline-token.server.js";
 import { readStagingIdentity } from "../../app/staging-identity.server.js";
 const STAGING_ORIGIN = "https://ci-stage.example.workers.dev";
@@ -179,4 +179,28 @@ test("existing Shopify secret signs only the domain-separated refresh operation"
     assert.equal((await handleStagingReleaseRefresh(req, env, disabled)).status, 401);
   }
   assert.throws(() => signStagingRefresh("", env.APP_COMMIT_SHA, stamp, identity), /Shopify secret required/);
+});
+
+test("Worker runtime compares effective default DB target, all other bindings exactly", async () => {
+  const explicit = { ...env, VSN_DB_TARGET: "neon" };
+  assert.equal(refreshRuntimeMismatch(explicit, env), null);
+  assert.equal(refreshRuntimeMismatch(env, { ...env, VSN_DB_TARGET: "" }), null);
+  const accepted = await handleStagingReleaseRefresh(request(), explicit, {
+    ...disabled, runtimeEnv: env, claim: async () => true,
+    reconcile: async () => ({ verified: true, refreshed: false, subscriptionCount: 0 }),
+  });
+  assert.equal(accepted.status, 200);
+  for (const [key, value] of Object.entries({
+    VSN_DB_TARGET: "local-sqlite", SHOPIFY_API_SECRET: "different-secret",
+    DATABASE_URL: "postgresql://ci@different.neon.tech/db",
+    VSN_COORDINATED_OFFLINE_AUTH: "0", APP_COMMIT_SHA: "b".repeat(40),
+  })) {
+    const runtimeEnv = { ...env, [key]: value };
+    const denied = await handleStagingReleaseRefresh(request(), env, { ...disabled, runtimeEnv });
+    assert.equal(denied.status, 503);
+    assert.deepEqual(await denied.json(), { ok: false, code: "runtime_binding_mismatch", binding: key });
+    const unauthenticated = await handleStagingReleaseRefresh(request({ secret: "wrong" }), env, { ...disabled, runtimeEnv });
+    assert.equal(unauthenticated.status, 401);
+    assert.deepEqual(await unauthenticated.json(), { ok: false, code: "unauthorized" });
+  }
 });

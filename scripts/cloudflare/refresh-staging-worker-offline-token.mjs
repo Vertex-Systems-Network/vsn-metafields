@@ -12,7 +12,19 @@ const response = await fetch(identity.origin + REFRESH_PATH, {
   headers: { "X-VSN-Source": sha, "X-VSN-Timestamp": timestamp,
     "X-VSN-Signature": signStagingRefresh(secret, sha, timestamp, identity) },
 });
-if (!response.ok) throw new Error("Staging Worker refresh failed with HTTP " + response.status + "; reconcile before rerun.");
+if (!response.ok) {
+  const payload = await response.json().catch(() => null);
+  const knownCodes = new Set(["refresh_disabled", "runtime_binding_mismatch", "invalid_method", "invalid_target",
+    "invalid_body", "unauthorized", "claim_failed", "replay_or_cooldown",
+    "verification_failed", "refresh_or_verification_failed"]);
+  const knownBindings = new Set(["DATABASE_URL", "DIRECT_URL", "APP_ENV", "SHOPIFY_APP_URL", "SHOPIFY_API_KEY",
+    "STAGING_APP_URL", "STAGING_SHOP", "PRODUCTION_SHOP", "PRODUCTION_SHOPIFY_API_KEY",
+    "STAGING_NEON_ENDPOINT_ID", "PRODUCTION_NEON_ENDPOINT_ID", "SHOPIFY_API_SECRET", "SCOPES",
+    "APP_COMMIT_SHA", "VSN_COORDINATED_OFFLINE_AUTH", "VSN_STAGING_WORKER_REFRESH", "VSN_DB_TARGET", "runtime_identity"]);
+  const code = knownCodes.has(payload?.code) ? payload.code : "unknown";
+  const binding = code === "runtime_binding_mismatch" && knownBindings.has(payload?.binding) ? "; binding " + payload.binding : "";
+  throw new Error("Staging Worker refresh failed with HTTP " + response.status + "; code " + code + binding + "; reconcile before rerun.");
+}
 const result = await response.json();
 if (result?.ok !== true || result.verified !== true || result.sourceSha !== sha ||
     typeof result.refreshed !== "boolean" || !Number.isSafeInteger(result.subscriptionCount) ||
