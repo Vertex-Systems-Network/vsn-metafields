@@ -11,6 +11,7 @@ import { HELP_SCREENSHOTS, WORKSPACE_SCREENSHOTS, THEME_SCREENSHOTS } from "../a
 import { THEME_HELP } from "../app/theme-help.js";
 import { APP_NAME, APP_VERSION, appDisplayName, appEnvironmentTag, appDisplayVersion } from "../app/product-config.js";
 import { requestAppName } from "../app/product-identity.server.js";
+import { productionReleaseMode } from "../app/production-release-mode.server.js";
 import { getWorkspaceContentLayout } from "../app/workspace-content-layout.js";
 
 const require = createRequire(import.meta.url);
@@ -117,6 +118,7 @@ test("actual page loaders, metadata and health use trusted server identity, igno
       "../product-identity.server": { requestAppName },
       "../../product-identity.server": { requestAppName },
       "../billing-config": { PRO_PLAN },
+      "../production-release-mode.server.js": { productionReleaseMode },
     };
     new Function("require", "module", "exports", code)((id) => { assert.ok(id in deps, id); return deps[id]; }, module, module.exports);
     return module.exports;
@@ -134,9 +136,32 @@ test("actual page loaders, metadata and health use trusted server identity, igno
     const data = await response.json();
     assert.equal(data.displayName, appDisplayName(APP_ENV));
     assert.equal(data.commitSha, "tested-sha");
+    assert.equal(data.productionReleaseMode, APP_ENV === "production" ? "legacy" : undefined);
     assert.equal(data.plan.amount, 60);
     assert.equal(response.headers.get("Cache-Control"), "no-store");
     assert.ok(!JSON.stringify(data).includes("must-not-leak"));
+  }
+  const origin = "https://ci-prod.example.workers.dev";
+  const enabled = { APP_ENV: "production", APP_COMMIT_SHA: "a".repeat(40),
+    VSN_DB_TARGET: "neon", SHOPIFY_APP_URL: origin, PRODUCTION_APP_URL: origin,
+    SHOPIFY_API_KEY: "ci-prod", PRODUCTION_SHOPIFY_API_KEY: "ci-prod",
+    SHOPIFY_API_SECRET: "must-not-leak", STAGING_APP_URL: "https://ci-stage.example.workers.dev",
+    STAGING_SHOP: "ci-stage.myshopify.com", PRODUCTION_NEON_ENDPOINT_ID: "ep-ci-prod",
+    STAGING_NEON_ENDPOINT_ID: "ep-ci-stage",
+    DATABASE_URL: "postgresql://ci:db-secret@ep-ci-prod-pooler.region.neon.tech/db",
+    DIRECT_URL: "postgresql://ci:db-secret@ep-ci-prod.region.neon.tech/db",
+    SCOPES: "read_products,write_products,read_orders,write_metaobjects,write_metaobject_definitions",
+    VSN_COORDINATED_OFFLINE_AUTH: "1", VSN_PRODUCTION_WORKER_AUDIT: "1", VSN_PRODUCTION_WORKER_REFRESH: "1" };
+  for (const [env, expected] of [[enabled, "worker"],
+    [{ ...enabled, VSN_PRODUCTION_WORKER_REFRESH: "0" }, "invalid"],
+    [{ ...enabled, DIRECT_URL: enabled.DATABASE_URL }, "invalid"]]) {
+    const response = await health.loader({ context: { cloudflare: { env } } });
+    const data = await response.json();
+    assert.equal(data.productionReleaseMode, expected);
+    assert.equal(data.commitSha, enabled.APP_COMMIT_SHA);
+    assert.equal(data.plan.amount, 60);
+    assert.equal(response.headers.get("Cache-Control"), "no-store");
+    assert.doesNotMatch(JSON.stringify(data), /must-not-leak|db-secret|ci-stage\.myshopify\.com|ep-ci-prod|ci-prod\.example/);
   }
 });
 test("workspace server rendering uses the same environment title in its header and footer", async () => {
