@@ -3,7 +3,7 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import { randomUUID } from "node:crypto";
 import { createOfflineCoordinationHooks } from "../app/sdk-offline-coordination.server.js";
-import { claimReleaseRefresh, claimProductionReleaseAudit } from "../app/release-refresh-gate.server.js";
+import { claimReleaseRefresh, claimProductionReleaseAudit, claimProductionReleaseRefresh } from "../app/release-refresh-gate.server.js";
 import { reconcileWorkerOfflineToken } from "../app/staging-worker-offline-token.server.js";
 import { createPrismaClient } from "../app/db.server.js";
 import { resolve } from "node:path";
@@ -469,6 +469,25 @@ test("real Postgres: production audit claims are durable, bounded, and separate 
     await a.releaseRefreshGate.update({ where: { id }, data: { lastAcceptedAt: new Date(Date.now() - 120000) } });
     assert.equal(await claimProductionReleaseAudit(b, stamp), false);
     assert.equal(await claimProductionReleaseAudit(b, new Date(stamp.getTime() + 1000)), true);
+  } finally {
+    try { await a.releaseRefreshGate.deleteMany({ where: { id } }); }
+    finally { await Promise.all([a.$disconnect(), b.$disconnect()]); }
+  }
+});
+
+test("real Postgres: production mutation claim rejects replay and enforces separate long cooldown", { timeout: 20000 }, async () => {
+  const a = createPrismaClient(), b = createPrismaClient();
+  const id = "production-offline-refresh-v1";
+  try {
+    await a.releaseRefreshGate.deleteMany({ where: { id } });
+    const stamp = new Date(), next = new Date(stamp.getTime() + 1000);
+    const results = await Promise.all([claimProductionReleaseRefresh(a, stamp), claimProductionReleaseRefresh(b, stamp)]);
+    assert.equal(results.filter(Boolean).length, 1);
+    await a.releaseRefreshGate.update({ where: { id }, data: { lastAcceptedAt: new Date(Date.now() - 120000) } });
+    assert.equal(await claimProductionReleaseRefresh(b, next), false);
+    await a.releaseRefreshGate.update({ where: { id }, data: { lastAcceptedAt: new Date(Date.now() - 960000) } });
+    assert.equal(await claimProductionReleaseRefresh(b, stamp), false);
+    assert.equal(await claimProductionReleaseRefresh(b, next), true);
   } finally {
     try { await a.releaseRefreshGate.deleteMany({ where: { id } }); }
     finally { await Promise.all([a.$disconnect(), b.$disconnect()]); }

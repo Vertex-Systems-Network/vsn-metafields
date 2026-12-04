@@ -300,3 +300,65 @@ test("invalid production inventory fails before OAuth; changing final inventory 
     readSessions: async () => ++reads === 1 ? [...h.current.values()] : [h.current.get("one.myshopify.com")],
   }), /inventory changed/);
 });
+
+import { readProductionIdentity } from "../../app/production-identity.server.js";
+import { signProductionAudit } from "../../app/production-release-audit.server.js";
+import { PRODUCTION_REFRESH_PATH, signProductionRefresh, handleProductionReleaseRefresh } from "../../app/production-release-refresh.server.js";
+const productionRequest = ({ signature, timestamp = stamp, sha = production.APP_COMMIT_SHA,
+  method = "POST", suffix = "", body } = {}) => new Request(prodOrigin + PRODUCTION_REFRESH_PATH + suffix, {
+  method, body, headers: { "X-VSN-Source": sha, "X-VSN-Timestamp": timestamp,
+    "X-VSN-Signature": signature || signProductionRefresh(production.SHOPIFY_API_SECRET, sha, timestamp, readProductionIdentity(production)) },
+});
+const prodDisabled = { claim: never, reconcile: never, now: () => now };
+test("production signed refresh rejects disabled flags, staging, identity mismatch and foreign signatures before claim", async () => {
+  for (const override of [{ VSN_PRODUCTION_WORKER_REFRESH: "0" }, { VSN_PRODUCTION_WORKER_AUDIT: "0" },
+    { VSN_COORDINATED_OFFLINE_AUTH: "0" }, { APP_ENV: "staging" }, { DIRECT_URL: production.DATABASE_URL }])
+    assert.equal((await handleProductionReleaseRefresh(productionRequest(), { ...production, ...override }, prodDisabled)).status, 404);
+  for (const [req, status] of [
+    [productionRequest({ signature: "0".repeat(64) }), 401],
+    [productionRequest({ signature: signProductionAudit(production.SHOPIFY_API_SECRET, production.APP_COMMIT_SHA, stamp, readProductionIdentity(production)) }), 401],
+    [productionRequest({ timestamp: String(Number(stamp) - 61) }), 401],
+    [productionRequest({ sha: "b".repeat(40) }), 401],
+    [productionRequest({ method: "GET" }), 405],
+    [productionRequest({ suffix: "?shop=other" }), 400],
+    [productionRequest({ body: "not-empty" }), 400],
+  ]) assert.equal((await handleProductionReleaseRefresh(req, production, prodDisabled)).status, status);
+  assert.equal((await handleProductionReleaseRefresh(productionRequest(), production, {
+    ...prodDisabled, runtimeEnv: { ...production, SCOPES: "read_products" },
+  })).status, 503);
+});
+
+test("production signed refresh claims once, returns aggregate only and rejects replay or invalid results", async () => {
+  let claims = 0, calls = 0;
+  const opts = { now: () => now, claim: async signedAt => { assert.equal(signedAt.getTime(), now); return ++claims === 1; },
+    reconcile: async () => { calls++; return { verified: true, shopCount: 2, refreshedCount: 1, subscriptionCount: 3, token: "private" }; } };
+  const success = await handleProductionReleaseRefresh(productionRequest({ body: "" }), production, opts);
+  assert.equal(success.status, 200);
+  assert.deepEqual(await success.json(), { ok: true, sourceSha: production.APP_COMMIT_SHA,
+    verified: true, shopCount: 2, refreshedCount: 1, subscriptionCount: 3 });
+  assert.equal((await handleProductionReleaseRefresh(productionRequest(), production, opts)).status, 429);
+  assert.equal(calls, 1);
+  for (const reconcile of [async () => ({ verified: true, shopCount: 1, refreshedCount: 2, subscriptionCount: 0 }),
+    async () => { throw Error("private"); }]) {
+    const response = await handleProductionReleaseRefresh(productionRequest(), production, {
+      now: () => now, claim: async () => true, reconcile,
+    });
+    assert.equal(response.status, 502);
+    assert.doesNotMatch(JSON.stringify(await response.json()), /private/);
+  }
+});
+
+test("production refresh stops admitting new work after time budget, preserves committed pairs", async () => {
+  const h = productionHarness();
+  let clock = now;
+  await assert.rejects(reconcileProductionOfflineTokens(production, {
+    ...h.options, clock: () => clock,
+    fetchImpl: async (url, init) => {
+      const result = await h.options.fetchImpl(url, init);
+      if (url.includes("/graphql.json")) clock += 121000;
+      return result;
+    },
+  }), /time budget exhausted/);
+  assert.equal(h.current.get("one.myshopify.com").refreshToken, "replacement-refresh");
+  assert.equal(h.current.get("two.myshopify.com").refreshToken, "old-refresh");
+});

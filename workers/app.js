@@ -7,10 +7,13 @@ import { purgeCompletedRequests } from "../app/privacy-requests.server.js";
 import { AUDIT_PATH, handleStagingReleaseAudit } from "../app/release-subscription-audit.server.js";
 
 import { REFRESH_PATH, handleStagingReleaseRefresh } from "../app/staging-release-refresh.server.js";
-import { claimReleaseRefresh, claimProductionReleaseAudit } from "../app/release-refresh-gate.server.js";
+import { claimReleaseRefresh, claimProductionReleaseAudit, claimProductionReleaseRefresh } from "../app/release-refresh-gate.server.js";
 import { reconcileWorkerOfflineToken } from "../app/staging-worker-offline-token.server.js";
 
 import { PRODUCTION_AUDIT_PATH, handleProductionReleaseAudit } from "../app/production-release-audit.server.js";
+
+import { PRODUCTION_REFRESH_PATH, handleProductionReleaseRefresh } from "../app/production-release-refresh.server.js";
+import { reconcileProductionOfflineTokens } from "../app/production-worker-offline-token.server.js";
 
 const requestHandler = createRequestHandler(build, "production");
 
@@ -32,6 +35,30 @@ async function runRetention() {
 
 export default {
   async fetch(request, env, ctx) {
+    if (new URL(request.url).pathname === PRODUCTION_REFRESH_PATH) {
+      return handleProductionReleaseRefresh(request, env, {
+        runtimeEnv: process.env,
+        claim: async (signedAt) => {
+          const db = createPrismaClient();
+          try { return await claimProductionReleaseRefresh(db, signedAt); }
+          finally { await db.$disconnect(); }
+        },
+        reconcile: () => reconcileProductionOfflineTokens(env, {
+          readSessions: async (take) => {
+            const db = createPrismaClient();
+            try {
+              return await db.session.findMany({
+                where: { isOnline: false },
+                select: { id: true, shop: true, isOnline: true, scope: true, accessToken: true,
+                  expires: true, refreshToken: true, refreshTokenExpires: true },
+                orderBy: [{ shop: "asc" }, { id: "asc" }],
+                take,
+              });
+            } finally { await db.$disconnect(); }
+          },
+        }),
+      });
+    }
     if (new URL(request.url).pathname === PRODUCTION_AUDIT_PATH) {
       return handleProductionReleaseAudit(request, env, {
         runtimeEnv: process.env,
