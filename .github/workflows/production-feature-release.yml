@@ -46,6 +46,12 @@ jobs:
       subscription_digest: ${{ steps.pre-subscriptions.outputs.subscription_snapshot_digest }}
       subscription_shop_count: ${{ steps.pre-subscriptions.outputs.subscription_shop_count }}
       subscription_active_count: ${{ steps.pre-subscriptions.outputs.subscription_active_count }}
+      previous_version_id: ${{ steps.pre-recovery-evidence.outputs.version_id }}
+      previous_source_sha: ${{ steps.previous-identity.outputs.source_sha }}
+      previous_release_mode: ${{ steps.previous-identity.outputs.release_mode }}
+      released_version_id: ${{ steps.worker-recovery-evidence.outputs.version_id }}
+      session_count: ${{ steps.migrations.outputs.session_count }}
+      pending_migrations: ${{ steps.migrations.outputs.pending_migrations }}
     env:
       CI: "true"
       EXPECTED_SOURCE_SHA: ${{ github.event.inputs.source_sha }}
@@ -165,6 +171,7 @@ jobs:
         run: npx prisma validate
 
       - name: Verify current live Worker and record rollback version
+        id: previous-identity
         shell: bash
         run: |
           set -euo pipefail
@@ -184,6 +191,8 @@ jobs:
           with open(os.environ["GITHUB_ENV"], "a", encoding="utf-8") as handle:
               handle.write(f"PREVIOUS_SOURCE_SHA={sha}\n")
               handle.write(f"PREVIOUS_RELEASE_MODE={live_mode}\n")
+          with open(os.environ["GITHUB_OUTPUT"], "a", encoding="utf-8") as handle:
+              handle.write(f"source_sha={sha}\nrelease_mode={live_mode}\n")
           print(f"production_previous_source={sha}")
           PY
           npx --yes wrangler@4.141.0 deployments list --name "$WORKER_NAME" --json > /tmp/deployments.json
@@ -227,6 +236,21 @@ jobs:
         env:
           MODE: before
         run: node scripts/database/verify-additive-migrations.mjs
+
+      - name: Record verified pre-deployment recovery evidence
+        id: pre-recovery-evidence
+        env:
+          EXPECTED_SUBSCRIPTION_SNAPSHOT_DIGEST: ${{ steps.pre-subscriptions.outputs.subscription_snapshot_digest }}
+          EXPECTED_SUBSCRIPTION_SHOP_COUNT: ${{ steps.pre-subscriptions.outputs.subscription_shop_count }}
+          EXPECTED_ACTIVE_SUBSCRIPTION_COUNT: ${{ steps.pre-subscriptions.outputs.subscription_active_count }}
+          EXPECTED_SESSION_COUNT: ${{ steps.migrations.outputs.session_count }}
+          PENDING_MIGRATIONS: ${{ steps.migrations.outputs.pending_migrations }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          npx --yes wrangler@4.141.0 deployments list --name "$WORKER_NAME" --json > /tmp/recovery-deployments.json
+          curl -fsS --retry 5 --retry-all-errors "$SHOPIFY_APP_URL/healthz" > /tmp/recovery-health.json
+          node scripts/cloudflare/record-production-release-evidence.mjs before /tmp/recovery-deployments.json /tmp/recovery-health.json
 
       - name: Apply additive production migrations
         shell: bash
@@ -344,6 +368,21 @@ jobs:
             bash scripts/cloudflare/run-production-worker-release.sh "$EXPECTED_SOURCE_SHA" audit-verify
           fi
 
+      - name: Record verified Worker recovery evidence
+        id: worker-recovery-evidence
+        env:
+          EXPECTED_SUBSCRIPTION_SNAPSHOT_DIGEST: ${{ steps.pre-subscriptions.outputs.subscription_snapshot_digest }}
+          EXPECTED_SUBSCRIPTION_SHOP_COUNT: ${{ steps.pre-subscriptions.outputs.subscription_shop_count }}
+          EXPECTED_ACTIVE_SUBSCRIPTION_COUNT: ${{ steps.pre-subscriptions.outputs.subscription_active_count }}
+          EXPECTED_SESSION_COUNT: ${{ steps.migrations.outputs.session_count }}
+          PENDING_MIGRATIONS: ${{ steps.migrations.outputs.pending_migrations }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          npx --yes wrangler@4.141.0 deployments list --name "$WORKER_NAME" --json > /tmp/recovery-deployments.json
+          curl -fsS --retry 5 --retry-all-errors "$SHOPIFY_APP_URL/healthz" > /tmp/recovery-health.json
+          node scripts/cloudflare/record-production-release-evidence.mjs worker /tmp/recovery-deployments.json /tmp/recovery-health.json
+
       - name: Roll back the Worker if any post-deploy check failed
         if: failure() && env.WORKER_DEPLOYED == 'true'
         shell: bash
@@ -430,6 +469,7 @@ jobs:
           test "$SHA" = "$EXPECTED_SOURCE_SHA" || { echo "Production Worker is not on $EXPECTED_SOURCE_SHA." >&2; exit 1; }
 
       - name: Release production Shopify app config and theme extension
+        id: shopify-release
         shell: bash
         run: |
           set -euo pipefail
@@ -444,6 +484,7 @@ jobs:
             --version "$VERSION" \
             --allow-updates
           echo "production_shopify_version=$VERSION"
+          echo "version=$VERSION" >> "$GITHUB_OUTPUT"
 
       - name: Verify existing merchant subscriptions are unchanged after app release
         env:
@@ -460,3 +501,26 @@ jobs:
             sleep 100
             bash scripts/cloudflare/run-production-worker-release.sh "$EXPECTED_SOURCE_SHA" audit-verify
           fi
+
+      - name: Record completed production recovery evidence
+        id: complete-recovery-evidence
+        env:
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+          PREVIOUS_VERSION_ID: ${{ needs.release-worker.outputs.previous_version_id }}
+          PREVIOUS_SOURCE_SHA: ${{ needs.release-worker.outputs.previous_source_sha }}
+          PREVIOUS_RELEASE_MODE: ${{ needs.release-worker.outputs.previous_release_mode }}
+          RELEASED_VERSION_ID: ${{ needs.release-worker.outputs.released_version_id }}
+          SHOPIFY_RELEASE_VERSION: ${{ steps.shopify-release.outputs.version }}
+          EXPECTED_SUBSCRIPTION_SNAPSHOT_DIGEST: ${{ needs.release-worker.outputs.subscription_digest }}
+          EXPECTED_SUBSCRIPTION_SHOP_COUNT: ${{ needs.release-worker.outputs.subscription_shop_count }}
+          EXPECTED_ACTIVE_SUBSCRIPTION_COUNT: ${{ needs.release-worker.outputs.subscription_active_count }}
+          EXPECTED_SESSION_COUNT: ${{ needs.release-worker.outputs.session_count }}
+          PENDING_MIGRATIONS: ${{ needs.release-worker.outputs.pending_migrations }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          npx --yes wrangler@4.141.0 deployments list --name "$WORKER_NAME" --json > /tmp/recovery-deployments.json
+          curl -fsS --retry 5 --retry-all-errors "$SHOPIFY_APP_URL/healthz" > /tmp/recovery-health.json
+          node scripts/cloudflare/record-production-release-evidence.mjs complete /tmp/recovery-deployments.json /tmp/recovery-health.json
+

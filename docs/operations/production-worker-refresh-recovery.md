@@ -1,0 +1,44 @@
+# Production Worker refresh recovery (candidate)
+
+Tracking: #493. No production execution is authorized by this document.
+
+A failed signed refresh can occur before OAuth, after provider rotation but before
+persistence, after commit but before verification, or after partial multi-shop
+completion. An HTTP failure or cooldown expiry is not evidence that retrying is safe.
+Do not restore a previous token pair, delete the claim, rerun OAuth blindly, reinstall
+a merchant, downgrade to legacy, or mutate billing.
+
+## Read-only inspection
+
+The new `scripts/cloudflare/inspect-production-refresh-recovery.mjs --inspect`
+uses a certified production identity, existing direct Neon URL, explicit coordinated
+release flags and exact source SHA. Use only within a separately authorized recovery
+operation with the existing protected production environment; it is not wired into a
+workflow. It uses repeatable-read READ ONLY, bounded aggregate queries and no Shopify
+calls. It returns counts of malformed/duplicate session rows, missing pairs, expired
+refresh/access credentials, near-expiry access, missing scopes, and remaining durable
+claim cooldown. No shop names, session IDs, tokens or raw errors are emitted. Inventory
+over the 20-shop limit is incomplete; counts are bounded, not a complete inventory.
+
+A green stored-credentials result does not prove provider validity, absence of an
+in-flight SDK operation, subscription parity, or authorization to retry. All results
+explicitly state provider_verified=false and retry_authorized=false. Compare a signed
+read-only audit against the already captured release baseline when the Worker is
+healthy and the audit claim allows it. Never create a replacement baseline to mask
+changed subscriptions. If credentials may have been consumed remotely without a
+durable commit, escalate for separately authorized Shopify recovery; a database
+snapshot cannot reconstruct a lost provider response.
+
+## Emergency version recovery
+
+The feature workflow already records the single previous Worker version and exact
+served SHA/mode; its automatic rollback verifies that identity. If that rollback fails,
+freeze releases and retain the run evidence. The historical pre-hotfix version is not
+a certified coordinated recovery target. A separate reviewed recovery procedure must
+establish the exact compatible Worker version/source, current database compatibility,
+subscription baseline and explicit approval before any rollback. Do not reopen the
+consumed historical cutover window or modify the IP allowlist.
+
+No new secrets, workflow, migration, paid service or live deployment is introduced.
+Disposable Postgres and offline test coverage are required; live behavior remains
+unverified.

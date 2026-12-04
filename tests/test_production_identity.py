@@ -156,6 +156,35 @@ class ProductionIdentityTests(unittest.TestCase):
             self.assertFalse(module.accepted_jobs([job]))
             step["conclusion"] = "success"
 
+    def test_historical_production_mutations_share_release_serialization_and_guards(self):
+        paths = {
+            "cloudflare-production-runtime-hotfix.yml": ("Verify current live Worker before hotfix", "Refresh expired production offline Shopify tokens"),
+            "cloudflare-production-version-rollback.yml": ("Refuse historical rollback on coordinated or unrelated runtime", "Activate certified rollback version"),
+            "cloudflare-production-deploy.yml": ("Require unconsumed pre-cutover policy", "Resolve production Neon direct URL"),
+            "production-offline-token-migration.yml": ("Require unconsumed pre-cutover policy", "Migrate and verify production offline tokens"),
+            "shopify-production-rollback-railway.yml": ("Require repository-authorized Railway recovery", "Release Railway rollback version"),
+        }
+        for filename, (guard, operation) in paths.items():
+            workflow = (ROOT / ".github/workflows" / filename).read_text()
+            self.assertIn("group: production-feature-release", workflow)
+            self.assertIn("cancel-in-progress: false", workflow)
+            self.assertLess(workflow.index(guard), workflow.index(operation))
+            if filename in ("cloudflare-production-runtime-hotfix.yml", "cloudflare-production-version-rollback.yml"):
+                self.assertIn('payload.get("productionReleaseMode", "legacy") != "legacy"', workflow)
+
+    def test_historical_policy_denies_consumed_cutover_and_closed_railway(self):
+        spec = importlib.util.spec_from_file_location("historical_policy", ROOT / "scripts/cloudflare/require-historical-production-policy.py")
+        module = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(module)
+        self.assertFalse(module.allowed(self.contract, "pre-cutover"))
+        self.assertFalse(module.allowed(self.contract, "railway-rollback"))
+        self.assertFalse(module.allowed(self.contract, "unknown"))
+        historical = {"status": "prepared_not_authorized", "shopify": {"live_target": "railway"},
+                      "candidate": {"released": False}}
+        self.assertTrue(module.allowed(historical, "pre-cutover"))
+        self.assertFalse(module.allowed(dict(historical, status="released_post_cutover_verified"), "pre-cutover"))
+        self.assertFalse(module.allowed(dict(historical, candidate={"released": True}), "pre-cutover"))
+
     def test_hotfix_uses_protected_main_identity_before_detached_source(self):
         workflow = (ROOT / ".github/workflows/cloudflare-production-runtime-hotfix.yml").read_text()
         loader = "load-production-identity.py"

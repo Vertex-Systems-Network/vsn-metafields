@@ -362,3 +362,68 @@ test("production refresh stops admitting new work after time budget, preserves c
   assert.equal(h.current.get("one.myshopify.com").refreshToken, "replacement-refresh");
   assert.equal(h.current.get("two.myshopify.com").refreshToken, "old-refresh");
 });
+
+test("production refresh missing required scopes fails before durable claim", async () => {
+  for (const SCOPES of ["read_products", required + ",read_products", required + ","]) {
+    assert.equal((await handleProductionReleaseRefresh(productionRequest(), { ...production, SCOPES }, prodDisabled)).status, 404);
+  }
+});
+
+test("production refresh registers bounded keep-alive before reconciliation, not for rejected requests", async () => {
+  const events = [];
+  const opts = { now: () => now, claim: async () => { events.push("claim"); return true; },
+    keepAlive: promise => { assert.ok(promise instanceof Promise); events.push("keepAlive"); },
+    reconcile: async ({ signal }) => { assert.equal(signal.aborted, false); events.push("reconcile");
+      return { verified: true, shopCount: 1, refreshedCount: 0, subscriptionCount: 0 }; } };
+  assert.equal((await handleProductionReleaseRefresh(productionRequest({ signature: "0".repeat(64) }), production, opts)).status, 401);
+  assert.deepEqual(events, []);
+  assert.equal((await handleProductionReleaseRefresh(productionRequest(), production, opts)).status, 200);
+  assert.deepEqual(events, ["claim", "keepAlive", "reconcile"]);
+  const failed = await handleProductionReleaseRefresh(productionRequest(), production, {
+    ...opts, keepAlive: () => { throw Error("private runtime error"); }, reconcile: never,
+  });
+  assert.equal(failed.status, 502);
+  assert.doesNotMatch(JSON.stringify(await failed.json()), /private/);
+});
+
+test("production refresh disconnect before OAuth admits no mutation; after OAuth preserves committed pair", async () => {
+  const early = new AbortController();
+  early.abort();
+  await assert.rejects(reconcileProductionOfflineTokens(production, {
+    signal: early.signal, readSessions: never, transaction: never, fetchImpl: never,
+  }), /client disconnected/);
+  const duringLock = new AbortController(), lockHarness = productionHarness();
+  await assert.rejects(reconcileProductionOfflineTokens(production, {
+    ...lockHarness.options, signal: duringLock.signal,
+    transaction: (shop, callback) => lockHarness.options.transaction(shop, db => {
+      duringLock.abort(); return callback(db);
+    }),
+    fetchImpl: never,
+  }), /client disconnected/);
+  assert.equal(lockHarness.current.get("one.myshopify.com").refreshToken, "old-refresh");
+  const duringOAuth = new AbortController(), h = productionHarness();
+  await assert.rejects(reconcileProductionOfflineTokens(production, {
+    ...h.options, signal: duringOAuth.signal,
+    fetchImpl: async (url, init) => {
+      assert.ok(url.endsWith("/admin/oauth/access_token"));
+      assert.notEqual(init.signal, duringOAuth.signal);
+      const result = await h.options.fetchImpl(url, init);
+      duringOAuth.abort();
+      return result;
+    },
+  }), /client disconnected/);
+  assert.deepEqual(h.events, ["lock:one.myshopify.com", "oauth:one.myshopify.com",
+    "persist:one.myshopify.com", "commit:one.myshopify.com"]);
+  assert.equal(h.current.get("one.myshopify.com").refreshToken, "replacement-refresh");
+  assert.equal(h.current.get("two.myshopify.com").refreshToken, "old-refresh");
+});
+
+test("production signed refresh does not reconcile when client disconnects during claim", async () => {
+  const controller = new AbortController();
+  const req = new Request(productionRequest(), { signal: controller.signal });
+  const result = await handleProductionReleaseRefresh(req, production, {
+    now: () => now, claim: async () => { controller.abort(); return true; },
+    reconcile: never,
+  });
+  assert.equal(result.status, 502);
+});

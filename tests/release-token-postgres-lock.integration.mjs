@@ -493,3 +493,34 @@ test("real Postgres: production mutation claim rejects replay and enforces separ
     finally { await Promise.all([a.$disconnect(), b.$disconnect()]); }
   }
 });
+
+import { inspectRecoverySnapshot } from "../scripts/cloudflare/inspect-production-refresh-recovery.mjs";
+test("real Postgres: read-only recovery inventory detects partial readiness and leaves credentials/claim untouched", { timeout: 20000 }, async () => {
+  const pool = new pg.Pool(poolOptions);
+  const row = syntheticRow(), id = "production-offline-refresh-v1";
+  const required = ["read_products"];
+  const staging = "ci-stage-only.myshopify.com";
+  try {
+    await insert(pool, row);
+    await pool.query('DELETE FROM "ReleaseRefreshGate" WHERE "id"=$1', [id]);
+    await pool.query('INSERT INTO "ReleaseRefreshGate" ("id","lastSignedAt","lastAcceptedAt") VALUES ($1,CURRENT_TIMESTAMP,CURRENT_TIMESTAMP)', [id]);
+    const before = await stored(pool, row);
+    const originalClaim = (await pool.query('SELECT * FROM "ReleaseRefreshGate" WHERE "id"=$1', [id])).rows[0];
+    const client = await pool.connect();
+    try {
+      const snapshot = await inspectRecoverySnapshot(client, staging, required);
+      assert.ok(snapshot.near_expiry_count >= 1);
+      assert.equal(snapshot.stored_credentials_ready, false);
+      assert.equal(snapshot.provider_verified, false);
+      assert.equal(snapshot.retry_authorized, false);
+      assert.ok(snapshot.cooldown_seconds > 0);
+    } finally { client.release(); }
+    assert.deepEqual(await stored(pool, row), before);
+    assert.deepEqual((await pool.query('SELECT * FROM "ReleaseRefreshGate" WHERE "id"=$1', [id])).rows[0], originalClaim);
+  } finally {
+    try {
+      await pool.query('DELETE FROM "Session" WHERE "id"=$1 AND "shop"=$2', [row.id, row.shop]);
+      await pool.query('DELETE FROM "ReleaseRefreshGate" WHERE "id"=$1', [id]);
+    } finally { await pool.end(); }
+  }
+});
