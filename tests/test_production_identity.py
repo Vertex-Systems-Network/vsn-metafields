@@ -1,0 +1,89 @@
+"""Offline production release identity tests; no provider calls or live credentials."""
+import importlib.util
+import json
+import shutil
+import tempfile
+import unittest
+from pathlib import Path
+
+ROOT = Path(__file__).resolve().parents[1]
+SPEC = importlib.util.spec_from_file_location("production_identity", ROOT / "scripts/cloudflare/load-production-identity.py")
+MODULE = importlib.util.module_from_spec(SPEC)
+SPEC.loader.exec_module(MODULE)
+
+
+class ProductionIdentityTests(unittest.TestCase):
+    def setUp(self):
+        self.temp = tempfile.TemporaryDirectory()
+        self.addCleanup(self.temp.cleanup)
+        self.root = Path(self.temp.name)
+        for name in ("shopify.app.toml", "shopify.app.cloudflare-production.toml",
+                     "shopify.app.cloudflare-staging.toml", "wrangler.production.jsonc",
+                     "config/cloudflare/production-cutover.json"):
+            target = self.root / name
+            target.parent.mkdir(parents=True, exist_ok=True)
+            shutil.copyfile(ROOT / name, target)
+        self.contract_path = self.root / "config/cloudflare/production-cutover.json"
+        self.contract = json.loads(self.contract_path.read_text())
+        db = self.contract["database"]
+        self.production = db["production_endpoint_id"]
+        self.staging = db["staging_endpoint_id"]
+        self.env = {"DATABASE_URL": self.url(self.production + "-pooler"),
+                    "DIRECT_URL": self.url(self.production)}
+
+    @staticmethod
+    def url(host):
+        return "postgresql://synthetic:unused@" + host + ".example.neon.tech/db"
+
+    def test_loads_existing_certified_values_and_optional_direct_url(self):
+        result = MODULE.identity_bindings(self.root, self.env)
+        self.assertEqual(result["SHOPIFY_API_KEY"], self.contract["shopify"]["client_id"])
+        self.assertEqual(result["SHOPIFY_APP_URL"], self.contract["shopify"]["live_url"])
+        self.assertEqual(result["WORKER_NAME"], self.contract["production_worker"]["name"])
+        self.assertEqual(result["EXPECTED_PRODUCTION_ENDPOINT_ID"], self.production)
+        self.assertEqual(result, MODULE.identity_bindings(self.root, {"DATABASE_URL": self.env["DATABASE_URL"]}))
+        self.assertNotIn("DATABASE_URL", result)
+        self.assertNotIn("DIRECT_URL", result)
+
+    def test_rejects_wrong_database_and_conflicting_bindings(self):
+        for overrides in ({"DATABASE_URL": self.url(self.staging + "-pooler")},
+                          {"DATABASE_URL": self.url(self.production)},
+                          {"DIRECT_URL": self.url(self.production + "-pooler")},
+                          {"DIRECT_URL": self.url(self.staging)},
+                          {"DATABASE_URL": ""},
+                          {"SHOPIFY_API_KEY": "foreign"},
+                          {"SHOPIFY_APP_URL": "https://foreign.workers.dev"}):
+            with self.subTest(overrides=tuple(overrides)), self.assertRaises(ValueError):
+                MODULE.identity_bindings(self.root, dict(self.env, **overrides))
+
+    def test_rejects_contract_identity_drift(self):
+        for section, key, replacement in (
+            ("shopify", "client_id", "foreign"),
+            ("shopify", "live_url", "https://foreign.workers.dev"),
+            ("production_worker", "name", "foreign"),
+            ("database", "production_endpoint_id", self.staging),
+        ):
+            changed = json.loads(json.dumps(self.contract))
+            changed[section][key] = replacement
+            self.contract_path.write_text(json.dumps(changed))
+            with self.subTest(key=key), self.assertRaises(ValueError):
+                MODULE.identity_bindings(self.root, self.env)
+
+    def test_rejects_scope_drift(self):
+        path = self.root / "shopify.app.cloudflare-production.toml"
+        path.write_text(path.read_text().replace('scopes = "read_products,', 'scopes = "read_customers,read_products,'))
+        with self.assertRaisesRegex(ValueError, "scope contract"):
+            MODULE.identity_bindings(self.root, self.env)
+
+    def test_both_release_jobs_load_before_production_operations(self):
+        workflow = (ROOT / ".github/workflows/production-feature-release.yml").read_text()
+        worker, app = workflow.split("  release-shopify-app:", 1)
+        loader = "load-production-identity.py"
+        self.assertEqual(workflow.count(loader), 2)
+        self.assertLess(worker.index("Require green CI"), worker.index(loader))
+        self.assertLess(worker.index(loader), worker.index("Resolve production Neon direct URL"))
+        self.assertLess(app.index("Require exact released source"), app.index(loader))
+        self.assertLess(app.index(loader), app.index("Release production Shopify app config"))
+        for binding in ("SHOPIFY_API_KEY", "SHOPIFY_APP_URL", "SCOPES", "WORKER_NAME",
+                        "STAGING_NEON_ENDPOINT_ID", "EXPECTED_PRODUCTION_ENDPOINT_ID"):
+            self.assertNotRegex(workflow, r"(?m)^      " + binding + r":")
