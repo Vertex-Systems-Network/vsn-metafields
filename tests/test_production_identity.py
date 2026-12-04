@@ -114,6 +114,48 @@ class ProductionIdentityTests(unittest.TestCase):
             self.assertNotRegex(workflow, r"(?m)^      " + binding + r":")
 
 
+    def test_worker_release_modes_and_guards(self):
+        workflow = (ROOT / ".github/workflows/production-feature-release.yml").read_text()
+        worker, app = workflow.split("  release-shopify-app:", 1)
+        self.assertIn("default: legacy", workflow)
+        self.assertIn("actions: read", workflow)
+        self.assertLess(worker.index("Require green CI"), worker.index("verify-production-staging-evidence.py"))
+        self.assertLess(worker.index("verify-production-staging-evidence.py"), worker.index("Refresh expired production offline"))
+        self.assertIn('live_mode != ("worker" if mode == "worker" else "legacy")', worker)
+        self.assertIn('"$PREVIOUS_SOURCE_SHA" refresh', worker)
+        self.assertIn('"$PREVIOUS_SOURCE_SHA" audit-snapshot', worker)
+        self.assertIn('"$EXPECTED_SOURCE_SHA" audit-verify', worker)
+        self.assertIn('"$EXPECTED_SOURCE_SHA" audit-verify', app)
+        self.assertIn('if: inputs.release_mode == \'bootstrap\'', worker)
+        self.assertIn('"$EXPECTED_SOURCE_SHA" refresh', worker)
+        self.assertIn('sleep 100', worker)
+        self.assertIn('sleep 100', app)
+        self.assertIn('failure() && env.WORKER_DEPLOYED', worker)
+        self.assertIn('payload.get("commitSha") != os.environ["PREVIOUS_SOURCE_SHA"]', worker)
+        self.assertIn('payload.get("productionReleaseMode") != expected_mode', worker)
+        self.assertEqual(worker.count('node scripts/cloudflare/audit-production-subscriptions.mjs'), 2)
+        self.assertEqual(app.count('node scripts/cloudflare/audit-production-subscriptions.mjs'), 1)
+        self.assertNotIn("|| node scripts/cloudflare/audit-production-subscriptions.mjs", workflow)
+
+    def test_staging_evidence_requires_manual_success_and_actual_refresh_step(self):
+        spec = importlib.util.spec_from_file_location("staging_evidence", ROOT / "scripts/cloudflare/verify-production-staging-evidence.py")
+        module = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(module)
+        run = {"event": "workflow_dispatch", "head_branch": "development", "status": "completed",
+               "conclusion": "success", "path": ".github/workflows/cloudflare-staging-deploy.yml",
+               "head_sha": "a" * 40, "id": 123, "run_attempt": 1}
+        self.assertTrue(module.eligible_run(run))
+        for override in ({"event": "push"}, {"head_branch": "main"}, {"conclusion": "failure"},
+                         {"head_sha": "invalid"}, {"path": ".github/workflows/app-validation.yml"}):
+            self.assertFalse(module.eligible_run(dict(run, **override)))
+        steps = [{"name": name, "conclusion": "success"} for name in module.REQUIRED_STEPS]
+        job = {"name": "deploy-staging", "conclusion": "success", "steps": steps}
+        self.assertTrue(module.accepted_jobs([job]))
+        for step in steps:
+            step["conclusion"] = "skipped"
+            self.assertFalse(module.accepted_jobs([job]))
+            step["conclusion"] = "success"
+
     def test_hotfix_uses_protected_main_identity_before_detached_source(self):
         workflow = (ROOT / ".github/workflows/cloudflare-production-runtime-hotfix.yml").read_text()
         loader = "load-production-identity.py"
