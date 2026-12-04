@@ -1215,10 +1215,18 @@ test("production runtime entitlement hotfix is exact-source and subscription-saf
   assert.match(hotfix, /production_merchant_reinstall_required=false/);
   assert.match(hotfix, /production_rollback_window_reset_required=true/);
   assert.match(hotfix, /wrangler@4\.141\.0 deploy/);
-  assert.match(
-    hotfix,
-    /SHOPIFY_APP_URL:\s*https:\/\/vsn-metafields-production\.vertexsystemsnetwork\.workers\.dev/
-  );
+  // The protected-main identity loader now binds the certified URL before
+  // checking out historical runtime source; do not require a duplicate literal.
+  assert.match(hotfix, /run: python scripts\/cloudflare\/load-production-identity\.py/);
+  assert.doesNotMatch(hotfix, /^\s+SHOPIFY_APP_URL:\s*https:/m);
+  assert.ok(hotfix.indexOf("Require exact prepared runtime hotfix") < hotfix.indexOf("load-production-identity.py"));
+  assert.ok(hotfix.indexOf("load-production-identity.py") < hotfix.indexOf("git checkout --detach"));
+  assert.ok(hotfix.indexOf("Verify detached hotfix identity") < hotfix.indexOf("Refresh expired production offline Shopify tokens"));
+  assert.match(hotfix, /"SHOPIFY_APP_URL": app\["application_url"\]/);
+  assert.match(hotfix, /os\.environ\.get\(key\) != value/);
+  assert.equal((hotfix.match(/url = os\.environ\["SHOPIFY_APP_URL"\] \+ "\/healthz"/g) || []).length, 2);
+  assert.match(hotfix, /--var "SHOPIFY_APP_URL:\$SHOPIFY_APP_URL"/);
+  assert.match(hotfix, /--name "\$WORKER_NAME"/);
   assert.doesNotMatch(hotfix, /npx --yes @shopify\/cli/);
   assert.doesNotMatch(hotfix, /appSubscriptionCreate|appSubscriptionCancel/);
   assert.doesNotMatch(hotfix, /prisma migrate deploy/);
