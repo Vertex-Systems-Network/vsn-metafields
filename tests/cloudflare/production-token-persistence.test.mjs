@@ -120,3 +120,67 @@ test("ambiguous commit stops release without probing or repeating OAuth", async 
   await assert.rejects(rotatePersistAndVerify(input), /commit failed/);
   assert.deepEqual(events, ["begin", "lock", "rotate", "persist", "commit", "rollback", "discard"]);
 });
+
+import { inspectRecoverySnapshot, inspectProductionRecovery } from "../../scripts/cloudflare/inspect-production-refresh-recovery.mjs";
+const recoveryEnv = { APP_ENV: "production", VSN_DB_TARGET: "neon",
+  SHOPIFY_APP_URL: "https://ci-prod.example.workers.dev", PRODUCTION_APP_URL: "https://ci-prod.example.workers.dev",
+  SHOPIFY_API_KEY: "ci-prod", PRODUCTION_SHOPIFY_API_KEY: "ci-prod", SHOPIFY_API_SECRET: "synthetic",
+  APP_COMMIT_SHA: "a".repeat(40), STAGING_APP_URL: "https://ci-stage.example.workers.dev",
+  STAGING_SHOP: "ci-stage.myshopify.com", STAGING_NEON_ENDPOINT_ID: "ep-ci-stage", PRODUCTION_NEON_ENDPOINT_ID: "ep-ci-prod",
+  DATABASE_URL: "postgresql://ci@ep-ci-prod-pooler.region.neon.tech/db", DIRECT_URL: "postgresql://ci@ep-ci-prod.region.neon.tech/db",
+  VSN_COORDINATED_OFFLINE_AUTH: "1", VSN_PRODUCTION_WORKER_REFRESH: "1", VSN_PRODUCTION_WORKER_AUDIT: "1",
+  SCOPES: "read_products,write_products,read_orders,write_metaobjects,write_metaobject_definitions" };
+const recoveryRow = { shop_count: 2, offline_row_count: 2, invalid_identity_count: 0, duplicate_row_count: 0,
+  missing_pair_count: 0, invalid_refresh_expiry_count: 0, expired_access_count: 0, near_expiry_count: 0,
+  missing_scope_count: 0 };
+function recoveryClient({ row = recoveryRow, cooldown = 100, fail = false } = {}) {
+  const events = [];
+  return { events, client: { connect: async () => events.push("connect"), end: async () => events.push("end"),
+    query: async (sql, params) => {
+      if (sql.includes("WITH bounded")) {
+        events.push("inventory");
+        assert.deepEqual(params, [recoveryEnv.STAGING_SHOP, recoveryEnv.SCOPES.split(","), 21]);
+        if (fail) throw Error("private provider data");
+        return { rows: [{ ...row, accessToken: "must-not-export" }] };
+      }
+      if (sql.includes('FROM public."ReleaseRefreshGate"')) {
+        events.push("gate");
+        return { rows: cooldown === null ? [] : [{ cooldown_seconds: cooldown }] };
+      }
+      events.push(sql);
+      return {};
+    } } };
+}
+
+test("recovery inspection is explicitly production-only, read-only, aggregate and never authorizes retry", async () => {
+  const h = recoveryClient();
+  const result = await inspectProductionRecovery(recoveryEnv, { clientFactory: async url => {
+    assert.equal(url, recoveryEnv.DIRECT_URL);
+    return h.client;
+  } });
+  assert.deepEqual(result, { ...recoveryRow, inventory_complete: true, stored_credentials_ready: true,
+    cooldown_seconds: 100, refresh_claim_present: true, provider_verified: false, retry_authorized: false });
+  assert.deepEqual(h.events, ["connect", "BEGIN ISOLATION LEVEL REPEATABLE READ READ ONLY",
+    "SET LOCAL statement_timeout = '10s'", "inventory", "gate", "COMMIT", "end"]);
+  for (const override of [{ APP_ENV: "staging" }, { DIRECT_URL: recoveryEnv.DATABASE_URL },
+    { VSN_PRODUCTION_WORKER_REFRESH: "0" }, { SCOPES: "read_products" }])
+    await assert.rejects(inspectProductionRecovery({ ...recoveryEnv, ...override }, {
+      clientFactory: async () => assert.fail("Unexpected DB connection"),
+    }), /certified coordinated production/i);
+});
+
+test("recovery inspection identifies partial readiness and capacity without claiming provider proof", async () => {
+  for (const row of [{ ...recoveryRow, expired_access_count: 1 }, { ...recoveryRow, near_expiry_count: 1 },
+    { ...recoveryRow, missing_pair_count: 1 }, { ...recoveryRow, missing_scope_count: 1 },
+    { ...recoveryRow, offline_row_count: 21, shop_count: 21 }]) {
+    const h = recoveryClient({ row, cooldown: null });
+    const result = await inspectRecoverySnapshot(h.client, recoveryEnv.STAGING_SHOP, recoveryEnv.SCOPES.split(","));
+    assert.equal(result.stored_credentials_ready, false);
+    assert.equal(result.provider_verified, false);
+    assert.equal(result.retry_authorized, false);
+    assert.equal(result.refresh_claim_present, false);
+  }
+  const h = recoveryClient({ fail: true });
+  await assert.rejects(inspectRecoverySnapshot(h.client, recoveryEnv.STAGING_SHOP, recoveryEnv.SCOPES.split(",")));
+  assert.equal(h.events.at(-1), "ROLLBACK");
+});

@@ -2,6 +2,7 @@ import { createHmac, timingSafeEqual } from "node:crypto";
 import { Buffer } from "node:buffer";
 import { readProductionIdentity } from "./production-identity.server.js";
 import { MAX_PRODUCTION_AUDIT_SHOPS } from "./production-release-audit.server.js";
+import { validProductionRefreshScopes } from "./production-refresh-scopes.server.js";
 
 export const PRODUCTION_REFRESH_PATH = "/internal/production-release-offline-refresh";
 const BINDINGS = ["APP_ENV", "VSN_DB_TARGET", "VSN_PRODUCTION_WORKER_AUDIT",
@@ -13,7 +14,7 @@ const BINDINGS = ["APP_ENV", "VSN_DB_TARGET", "VSN_PRODUCTION_WORKER_AUDIT",
 export function validProductionRefreshEnvironment(env) {
   return Boolean(readProductionIdentity(env) && env.VSN_PRODUCTION_WORKER_AUDIT === "1" &&
     env.VSN_PRODUCTION_WORKER_REFRESH === "1" && env.VSN_COORDINATED_OFFLINE_AUTH === "1" &&
-    typeof env.SCOPES === "string" && /^[a-z_]+(?:,[a-z_]+)*$/.test(env.SCOPES));
+    validProductionRefreshScopes(env.SCOPES));
 }
 
 export function signProductionRefresh(secret, sha, timestamp, identity) {
@@ -45,7 +46,7 @@ async function emptyBody(request) {
 }
 
 export async function handleProductionReleaseRefresh(request, env, {
-  claim, reconcile, runtimeEnv = env, now = Date.now,
+  claim, reconcile, runtimeEnv = env, now = Date.now, keepAlive = () => {},
 } = {}) {
   if (!validProductionRefreshEnvironment(env)) return reply(404, { ok: false });
   const identity = readProductionIdentity(env);
@@ -66,13 +67,23 @@ export async function handleProductionReleaseRefresh(request, env, {
     return reply(503, { ok: false, code: "runtime_binding_mismatch" });
   try {
     if (!await emptyBody(request)) return reply(400, { ok: false, code: "invalid_body" });
+    if (request.signal?.aborted) return reply(409, { ok: false, code: "client_disconnected" });
     if (!fresh()) return reply(401, { ok: false, code: "unauthorized" });
     if (!await claim(new Date(Number(stamp) * 1000)))
       return reply(429, { ok: false, code: "replay_or_cooldown" });
     if (!fresh()) return reply(401, { ok: false, code: "unauthorized" });
   } catch { return reply(503, { ok: false, code: "claim_failed" }); }
   try {
-    const result = await reconcile();
+    // Register the authenticated operation before admitting any OAuth work.
+    // Cloudflare waitUntil only provides a bounded disconnect grace period.
+    let admitted = false;
+    const work = Promise.resolve().then(() => {
+      if (!admitted || request.signal?.aborted) throw new Error("Production refresh not admitted.");
+      return reconcile({ signal: request.signal });
+    });
+    keepAlive(work.then(() => {}, () => {}));
+    admitted = true;
+    const result = await work;
     if (result?.verified !== true || !Number.isSafeInteger(result.shopCount) ||
         result.shopCount < 1 || result.shopCount > MAX_PRODUCTION_AUDIT_SHOPS ||
         !Number.isSafeInteger(result.refreshedCount) || result.refreshedCount < 0 ||
