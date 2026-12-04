@@ -3,41 +3,18 @@ import { createHmac, timingSafeEqual } from "node:crypto";
 import { Buffer } from "node:buffer";
 import { STAGING_SNAPSHOT_QUERY } from "./release-subscription-audit.server.js";
 import { subscriptionFingerprint } from "./release-subscription-fingerprint.server.js";
+import { readProductionIdentity } from "./production-identity.server.js";
 
 export const PRODUCTION_AUDIT_PATH = "/internal/production-release-subscription-audit";
 export const MAX_PRODUCTION_AUDIT_SHOPS = 20;
 const SHOP = /^[a-z0-9][a-z0-9-]{0,62}\.myshopify\.com$/;
-const KEY = /^[a-zA-Z0-9_-]+$/;
-const ENDPOINT = /^ep-[a-z0-9-]+$/;
 const BINDINGS = ["APP_ENV", "VSN_DB_TARGET", "VSN_PRODUCTION_WORKER_AUDIT", "SHOPIFY_API_KEY",
   "PRODUCTION_SHOPIFY_API_KEY", "SHOPIFY_API_SECRET", "SHOPIFY_APP_URL", "PRODUCTION_APP_URL",
   "STAGING_APP_URL", "STAGING_SHOP", "DATABASE_URL", "DIRECT_URL",
   "PRODUCTION_NEON_ENDPOINT_ID", "STAGING_NEON_ENDPOINT_ID", "APP_COMMIT_SHA"];
 
 export function readProductionAuditIdentity(env) {
-  const { PRODUCTION_APP_URL: origin, STAGING_APP_URL: stagingOrigin, STAGING_SHOP: stagingShop,
-    PRODUCTION_NEON_ENDPOINT_ID: endpoint, STAGING_NEON_ENDPOINT_ID: stagingEndpoint,
-    PRODUCTION_SHOPIFY_API_KEY: appKey } = env;
-  if (env.APP_ENV !== "production" || env.VSN_DB_TARGET !== "neon" ||
-      env.VSN_PRODUCTION_WORKER_AUDIT !== "1" || !KEY.test(appKey || "") ||
-      env.SHOPIFY_API_KEY !== appKey || typeof env.SHOPIFY_API_SECRET !== "string" ||
-      !env.SHOPIFY_API_SECRET.trim() || !/^[a-f0-9]{40}$/.test(env.APP_COMMIT_SHA || "") ||
-      !SHOP.test(stagingShop || "") || !ENDPOINT.test(endpoint || "") ||
-      !ENDPOINT.test(stagingEndpoint || "") || endpoint === stagingEndpoint ||
-      env.SHOPIFY_APP_URL !== origin || origin === stagingOrigin) return null;
-  try {
-    for (const value of [origin, stagingOrigin]) {
-      const url = new URL(value);
-      if (url.protocol !== "https:" || url.origin !== value ||
-          !url.hostname.endsWith(".workers.dev")) return null;
-    }
-    for (const [value, target] of [[env.DATABASE_URL, endpoint + "-pooler"], [env.DIRECT_URL, endpoint]]) {
-      const url = new URL(value);
-      if (!["postgres:", "postgresql:"].includes(url.protocol) ||
-          !url.hostname.endsWith(".neon.tech") || url.hostname.split(".")[0] !== target) return null;
-    }
-  } catch { return null; }
-  return Object.freeze({ origin, stagingShop, appKey });
+  return env.VSN_PRODUCTION_WORKER_AUDIT === "1" ? readProductionIdentity(env) : null;
 }
 
 export function signProductionAudit(secret, sha, timestamp, identity) {

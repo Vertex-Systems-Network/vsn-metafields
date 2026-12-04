@@ -40,7 +40,7 @@ test("SDK hook activation is disabled by default and rejects nonstaging identity
     { STAGING_NEON_ENDPOINT_ID: env.PRODUCTION_NEON_ENDPOINT_ID },
     { PRODUCTION_SHOPIFY_API_KEY: "" }, { STAGING_APP_URL: "" },
     { DIRECT_URL: env.DATABASE_URL },
-  ]) assert.throws(() => createOfflineCoordinationHooks({ ...env, ...overrides }), /certified isolated staging/);
+  ]) assert.throws(() => createOfflineCoordinationHooks({ ...env, ...overrides }), /certified isolated staging or production/);
   const hooks = createOfflineCoordinationHooks(env, {
     refresh: async (requestedShop, callback) => callback({ shop: requestedShop, refreshToken: "current" }),
     exchange: async (requestedShop, callback) => callback({ shop: requestedShop }),
@@ -240,4 +240,36 @@ test("public SDK webhook validates body HMAC before offline load and refresh coo
   events.length = 0;
   await assert.rejects(sdk.authenticate.webhook(request(sign(body), body, "other.myshopify.com")), /shop mismatch/);
   assert.deepEqual(events, [["load", "offline_other.myshopify.com"]]);
+});
+
+const productionEnv = { ...env, APP_ENV: "production", VSN_DB_TARGET: "neon",
+  SHOPIFY_API_KEY: env.PRODUCTION_SHOPIFY_API_KEY,
+  SHOPIFY_APP_URL: "https://ci-prod.example.workers.dev",
+  PRODUCTION_APP_URL: "https://ci-prod.example.workers.dev",
+  DATABASE_URL: "postgresql://ci@ep-ci-prod-pooler.region.neon.tech/db",
+  DIRECT_URL: "postgresql://ci@ep-ci-prod.region.neon.tech/db",
+  VSN_PRODUCTION_WORKER_AUDIT: "0", VSN_PRODUCTION_WORKER_REFRESH: "0" };
+
+test("production SDK coordination is independent of release endpoint activation and excludes staging", async () => {
+  assert.deepEqual(createOfflineCoordinationHooks({ ...productionEnv, VSN_COORDINATED_OFFLINE_AUTH: "0" }), {});
+  for (const override of [{ APP_ENV: "staging" }, { VSN_DB_TARGET: "local-sqlite" },
+    { DATABASE_URL: env.DATABASE_URL }, { DIRECT_URL: productionEnv.DATABASE_URL },
+    { PRODUCTION_APP_URL: env.STAGING_APP_URL }, { STAGING_NEON_ENDPOINT_ID: "ep-ci-prod" },
+    { SHOPIFY_API_KEY: "foreign" }, { SHOPIFY_API_SECRET: "" }, { APP_COMMIT_SHA: "bad" },
+    { STAGING_SHOP: "" }, { VSN_COORDINATED_OFFLINE_AUTH: "yes" }])
+    assert.throws(() => createOfflineCoordinationHooks({ ...productionEnv, ...override }), /certified isolated staging or production/);
+  const calls = [];
+  const hooks = createOfflineCoordinationHooks(productionEnv, {
+    refresh: async (merchant, callback) => { calls.push(["refresh", merchant]); return callback({ shop: merchant }); },
+    exchange: async (merchant, callback) => { calls.push(["exchange", merchant]); return callback({ shop: merchant }); },
+  });
+  for (const merchant of ["first.myshopify.com", "new-merchant.myshopify.com"]) {
+    assert.equal(await hooks.vsnRefreshOfflineSession(merchant, result => result.shop), merchant);
+    assert.equal(await hooks.vsnExchangeOfflineSession(merchant, result => result.shop), merchant);
+  }
+  for (const merchant of [shop, "evil.example", "a.myshopify.com.evil.example", "https://a.myshopify.com", undefined]) {
+    await assert.rejects(hooks.vsnRefreshOfflineSession(merchant, () => assert.fail("Unexpected OAuth")), /shop mismatch/);
+    await assert.rejects(hooks.vsnExchangeOfflineSession(merchant, () => assert.fail("Unexpected OAuth")), /shop mismatch/);
+  }
+  assert.equal(calls.length, 4);
 });
