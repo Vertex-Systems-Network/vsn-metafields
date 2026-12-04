@@ -2,6 +2,9 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import { randomUUID } from "node:crypto";
+import { claimReleaseRefresh } from "../app/release-refresh-gate.server.js";
+import { reconcileWorkerOfflineToken } from "../app/staging-worker-offline-token.server.js";
+import { createPrismaClient } from "../app/db.server.js";
 import { resolve } from "node:path";
 import { pathToFileURL } from "node:url";
 import pg from "pg";
@@ -361,6 +364,79 @@ test("real Postgres: installed SDK refresh hook uses shared lock, current creden
       { refreshToken: "stale-snapshot", isExpired: () => true }, params, row.shop);
     assert.equal(result.refreshToken, rotated.refreshToken);
     assert.equal((await stored(pool, row)).refreshToken, rotated.refreshToken);
+  } finally {
+    try { await pool.query('DELETE FROM "Session" WHERE "id"=$1 AND "shop"=$2', [row.id, row.shop]); }
+    finally { await pool.end(); }
+  }
+});
+
+test("real Postgres: release refresh claim blocks concurrent replay and cooldown across clients", { timeout: 15000 }, async () => {
+  const a = createPrismaClient(), b = createPrismaClient();
+  const id = "staging-offline-refresh-v1";
+  try {
+    await a.releaseRefreshGate.deleteMany({ where: { id } });
+    const stamp = new Date();
+    const results = await Promise.all([claimReleaseRefresh(a, stamp), claimReleaseRefresh(b, stamp)]);
+    assert.equal(results.filter(Boolean).length, 1);
+    assert.equal(await claimReleaseRefresh(b, new Date(stamp.getTime() + 1000)), false);
+    await a.releaseRefreshGate.update({ where: { id }, data: { lastAcceptedAt: new Date(Date.now() - 120000) } });
+    assert.equal(await claimReleaseRefresh(b, stamp), false);
+    assert.equal(await claimReleaseRefresh(b, new Date(stamp.getTime() + 1000)), true);
+  } finally {
+    try { await a.releaseRefreshGate.deleteMany({ where: { id } }); }
+    finally { await Promise.all([a.$disconnect(), b.$disconnect()]); }
+  }
+});
+
+test("real Postgres: Worker refresh shares CLI lock, persists pair before proof, and reuses fresh credentials", { timeout: 20000 }, async () => {
+  const pool = new pg.Pool(poolOptions);
+  const row = syntheticRow();
+  const scope = "read_products,write_products,read_orders,write_metaobjects,write_metaobject_definitions";
+  // Synthetic identity passes the same validator; the explicitly injected
+  // transaction uses the guarded disposable CI database, never this fake URL.
+  const env = {
+    APP_ENV: "staging", APP_COMMIT_SHA: "a".repeat(40), VSN_COORDINATED_OFFLINE_AUTH: "1",
+    VSN_STAGING_WORKER_REFRESH: "1", VSN_STAGING_REFRESH_SECRET: "ab".repeat(32),
+    STAGING_SHOP: row.shop, PRODUCTION_SHOP: "ci-production.myshopify.com",
+    STAGING_APP_URL: "https://ci-stage.example.workers.dev",
+    SHOPIFY_APP_URL: "https://ci-stage.example.workers.dev",
+    SHOPIFY_API_KEY: "ci-stage", PRODUCTION_SHOPIFY_API_KEY: "ci-prod",
+    SHOPIFY_API_SECRET: "synthetic-secret", SCOPES: scope,
+    STAGING_NEON_ENDPOINT_ID: "ep-ci-stage", PRODUCTION_NEON_ENDPOINT_ID: "ep-ci-prod",
+    DATABASE_URL: "postgresql://ci@ep-ci-stage-pooler.region.neon.tech/db",
+    DIRECT_URL: "postgresql://ci@ep-ci-stage.region.neon.tech/db",
+  };
+  let oauthCalls = 0, probes = 0;
+  try {
+    await insert(pool, row);
+    const options = {
+      transaction: (shop, operation) => {
+        assert.equal(shop, row.shop);
+        return withOfflineCredentialTransaction(shop, operation, { target: "neon", dbFactory: createPrismaClient });
+      },
+      fetchImpl: async (url, init) => {
+        assert.equal(init.redirect, "manual");
+        if (url === "https://" + row.shop + "/admin/oauth/access_token") {
+          oauthCalls++;
+          assert.equal(init.body.get("refresh_token"), row.refreshToken);
+          await assert.rejects(rotatePersistAndVerify(input(row, pool, {
+            rotate: async () => assert.fail("CLI must not rotate while Worker holds lock"),
+          })), /already in progress/);
+          return Response.json({ access_token: rotated.accessToken, refresh_token: rotated.refreshToken,
+            expires_in: rotated.expiresIn, refresh_token_expires_in: rotated.refreshExpiresIn, scope });
+        }
+        assert.equal(url, "https://" + row.shop + "/admin/api/2026-07/graphql.json");
+        probes++;
+        assert.deepEqual(await stored(pool, row), { accessToken: rotated.accessToken, refreshToken: rotated.refreshToken });
+        assert.equal(init.headers["X-Shopify-Access-Token"], rotated.accessToken);
+        return Response.json({ data: { currentAppInstallation: { app: { apiKey: env.SHOPIFY_API_KEY },
+          accessScopes: scope.split(",").map(handle => ({ handle })), activeSubscriptions: [] } } });
+      },
+    };
+    assert.deepEqual(await reconcileWorkerOfflineToken(env, options), { refreshed: true, verified: true, subscriptionCount: 0 });
+    assert.deepEqual(await reconcileWorkerOfflineToken(env, options), { refreshed: false, verified: true, subscriptionCount: 0 });
+    assert.equal(oauthCalls, 1);
+    assert.equal(probes, 2);
   } finally {
     try { await pool.query('DELETE FROM "Session" WHERE "id"=$1 AND "shop"=$2', [row.id, row.shop]); }
     finally { await pool.end(); }

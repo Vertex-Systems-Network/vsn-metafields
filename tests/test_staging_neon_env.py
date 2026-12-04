@@ -127,6 +127,37 @@ class TestStagingGitHubEnv(unittest.TestCase):
             with self.assertRaises(ValueError):
                 identity.identity_bindings(root, dict(env, **changes))
 
+    def test_coordinated_refresh_requires_explicit_manual_approval_and_secret(self):
+        root = Path(__file__).resolve().parents[1]
+        spec = importlib.util.spec_from_file_location("configure_staging_refresh", root / "scripts/cloudflare/configure-staging-refresh.py")
+        module = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(module)
+        disabled = {"VSN_COORDINATED_OFFLINE_AUTH": "0", "VSN_STAGING_WORKER_REFRESH": "0"}
+        self.assertEqual(module.refresh_flags({}), disabled)
+        env = {"VSN_REQUEST_COORDINATED_REFRESH": "true", "GITHUB_EVENT_NAME": "workflow_dispatch",
+               "GITHUB_REF": "refs/heads/development", "APP_ENV": "staging",
+               "VSN_STAGING_REFRESH_ACCEPTANCE_ALLOWED": "1",
+               "VSN_STAGING_REFRESH_SECRET": "ab" * 32, "SHOPIFY_API_SECRET": "synthetic"}
+        self.assertEqual(module.refresh_flags(env), {"VSN_COORDINATED_OFFLINE_AUTH": "1", "VSN_STAGING_WORKER_REFRESH": "1"})
+        self.assertEqual(module.refresh_flags(dict(env, VSN_REQUEST_COORDINATED_REFRESH="false")), disabled)
+        for changes in ({"GITHUB_EVENT_NAME": "push"}, {"GITHUB_REF": "refs/heads/main"},
+                        {"APP_ENV": "production"}, {"VSN_STAGING_REFRESH_ACCEPTANCE_ALLOWED": ""},
+                        {"VSN_STAGING_REFRESH_SECRET": ""}, {"VSN_STAGING_REFRESH_SECRET": "not-hex"},
+                        {"SHOPIFY_API_SECRET": env["VSN_STAGING_REFRESH_SECRET"]},
+                        {"VSN_REQUEST_COORDINATED_REFRESH": "1"}):
+            with self.assertRaises(ValueError):
+                module.refresh_flags(dict(env, **changes))
+
+    def test_refresh_acceptance_gates_precede_migration_and_signed_call_follows_health(self):
+        workflow = (Path(__file__).resolve().parents[1] / ".github/workflows/cloudflare-staging-deploy.yml").read_text()
+        self.assertLess(workflow.index("verify-staging-release-intent.py"), workflow.index("configure-staging-refresh.py"))
+        self.assertLess(workflow.index("load-staging-identity.py"), workflow.index("configure-staging-refresh.py"))
+        self.assertLess(workflow.index("configure-staging-refresh.py"), workflow.index("Apply staging database migrations"))
+        self.assertLess(workflow.index("Verify deployed staging runtime contract"), workflow.index("Verify explicitly enabled staging Worker refresh"))
+        self.assertLess(workflow.index("Verify explicitly enabled staging Worker refresh"), workflow.index("Compare staging Worker subscription fingerprint"))
+        self.assertIn('default: false', workflow)
+        self.assertIn('if: github.event_name == \'workflow_dispatch\' && inputs.coordinated_refresh == true', workflow)
+
     def test_staging_deploy_guard_runs_before_credentials_or_mutations(self):
         workflow = (
             Path(__file__).resolve().parents[1]

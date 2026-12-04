@@ -1,0 +1,160 @@
+import test from "node:test";
+import assert from "node:assert/strict";
+import { handleStagingReleaseRefresh, REFRESH_PATH, signStagingRefresh } from "../../app/staging-release-refresh.server.js";
+import { reconcileWorkerOfflineToken } from "../../app/staging-worker-offline-token.server.js";
+import { readStagingIdentity } from "../../app/staging-identity.server.js";
+const STAGING_ORIGIN = "https://ci-stage.example.workers.dev";
+const STAGING_SHOP = "ci-stage.myshopify.com";
+const now = 1796330000000, stamp = String(now / 1000);
+const required = "read_products,write_products,read_orders,write_metaobjects,write_metaobject_definitions";
+const env = { APP_ENV: "staging", SHOPIFY_APP_URL: STAGING_ORIGIN,
+  STAGING_APP_URL: STAGING_ORIGIN, STAGING_SHOP, PRODUCTION_SHOP: "ci-prod.myshopify.com",
+  PRODUCTION_SHOPIFY_API_KEY: "ci-prod", STAGING_NEON_ENDPOINT_ID: "ep-ci-stage",
+  PRODUCTION_NEON_ENDPOINT_ID: "ep-ci-prod", DIRECT_URL: "postgresql://ci@ep-ci-stage.region.neon.tech/db", SHOPIFY_API_KEY: "ci-stage",
+  SHOPIFY_API_SECRET: "ci-shopify", APP_COMMIT_SHA: "a".repeat(40),
+  VSN_COORDINATED_OFFLINE_AUTH: "1", VSN_STAGING_WORKER_REFRESH: "1",
+  VSN_STAGING_REFRESH_SECRET: "ab".repeat(32), SCOPES: required,
+  DATABASE_URL: "postgresql://ci@ep-ci-stage-pooler.region.neon.tech/db" };
+function request({ timestamp = stamp, sha = env.APP_COMMIT_SHA, secret = env.VSN_STAGING_REFRESH_SECRET,
+  method = "POST", suffix = "", body } = {}) {
+  return new Request(STAGING_ORIGIN + REFRESH_PATH + suffix, { method, body,
+    headers: { "X-VSN-Source": sha, "X-VSN-Timestamp": timestamp,
+      "X-VSN-Signature": signStagingRefresh(secret, sha, timestamp, readStagingIdentity(env)) } });
+}
+const never = () => assert.fail("Unauthorized operation");
+const disabled = { claim: never, reconcile: never, now: () => now };
+test("staging identity and both opt-in gates required", async () => {
+  for (const override of [{ APP_ENV: "production" }, { VSN_STAGING_WORKER_REFRESH: "0" },
+    { VSN_COORDINATED_OFFLINE_AUTH: "0" }, { SHOPIFY_API_KEY: "ci-prod" },
+    { DATABASE_URL: "postgresql://ci@foreign.neon.tech/db" }, { VSN_STAGING_REFRESH_SECRET: "" }, { STAGING_SHOP: "" }, { STAGING_SHOP: env.PRODUCTION_SHOP },
+    { STAGING_NEON_ENDPOINT_ID: env.PRODUCTION_NEON_ENDPOINT_ID }, { DIRECT_URL: env.DATABASE_URL },
+    { STAGING_APP_URL: "" }, { PRODUCTION_SHOPIFY_API_KEY: "" }])
+    assert.equal((await handleStagingReleaseRefresh(request(), { ...env, ...override }, disabled)).status, 404);
+});
+test("wrong signature, stale timestamp, source, method, query and body never claim or rotate", async () => {
+  for (const [req, status] of [
+    [request({ secret: "cd".repeat(32) }), 401],
+    [request({ timestamp: String(Number(stamp) - 61) }), 401],
+    [request({ sha: "b".repeat(40) }), 401], [request({ method: "GET" }), 405],
+    [request({ suffix: "?shop=other" }), 400], [request({ body: "unexpected" }), 400],
+  ]) assert.equal((await handleStagingReleaseRefresh(req, env, disabled)).status, status);
+});
+test("claim before rotation, replay fails, response excludes secrets", async () => {
+  const events = [];
+  const opts = { now: () => now, claim: async () => { events.push("claim"); return events.length === 1; },
+    reconcile: async () => { events.push("rotate"); return { verified: true, refreshed: true, subscriptionCount: 1, token: "never-export" }; } };
+  const success = await handleStagingReleaseRefresh(request(), env, opts);
+  assert.equal(success.status, 200);
+  assert.deepEqual(await success.json(), { ok: true, sourceSha: env.APP_COMMIT_SHA, refreshed: true, verified: true, subscriptionCount: 1 });
+  assert.equal((await handleStagingReleaseRefresh(request(), env, opts)).status, 429);
+  assert.deepEqual(events, ["claim", "rotate", "claim"]);
+  assert.equal((await handleStagingReleaseRefresh(request(), env, { ...disabled, claim: async () => { throw Error("sensitive"); } })).status, 503);
+  const failed = await handleStagingReleaseRefresh(request(), env, { ...disabled, claim: async () => true,
+    reconcile: async () => { throw Error("sensitive"); } });
+  assert.equal(failed.status, 502);
+  assert.deepEqual(await failed.json(), { ok: false, code: "refresh_or_verification_failed" });
+});
+const initial = { id: "offline_" + STAGING_SHOP, shop: STAGING_SHOP, isOnline: false, scope: required,
+  accessToken: "old-access", refreshToken: "old-refresh", expires: new Date(now + 60000),
+  refreshTokenExpires: new Date(now + 86400000) };
+function harness(row = initial, { oauthStatus = 200, probeStatus = 200 } = {}) {
+  const events = [];
+  let current = { ...row };
+  const transaction = async (shop, callback) => {
+    assert.equal(shop, STAGING_SHOP); events.push("lock");
+    const next = await callback({ session: {
+      findMany: async () => [current],
+      updateMany: async ({ where, data }) => {
+        assert.equal(where.refreshToken, current.refreshToken);
+        events.push("persist"); current = { ...current, ...data }; return { count: 1 };
+      },
+    } });
+    events.push("commit"); return next;
+  };
+  const fetchImpl = async (url, init) => {
+    assert.equal(init.redirect, "manual");
+    if (url.endsWith("/admin/oauth/access_token")) {
+      assert.equal(url, "https://" + STAGING_SHOP + "/admin/oauth/access_token");
+      assert.equal(init.body.get("refresh_token"), row.refreshToken);
+      events.push("oauth");
+      return Response.json({ access_token: "new-access", refresh_token: "new-refresh",
+        expires_in: 3600, refresh_token_expires_in: 86400, scope: required }, { status: oauthStatus });
+    }
+    assert.equal(url, "https://" + STAGING_SHOP + "/admin/api/2026-07/graphql.json");
+    assert.equal(events.at(-1), "commit");
+    assert.equal(init.headers["X-Shopify-Access-Token"], current.accessToken);
+    events.push("probe");
+    return Response.json({ data: { currentAppInstallation: { app: { apiKey: env.SHOPIFY_API_KEY },
+      accessScopes: required.split(",").map(handle => ({ handle })), activeSubscriptions: [{ id: "synthetic" }] } } }, { status: probeStatus });
+  };
+  return { events, current: () => current, options: { transaction, fetchImpl, clock: () => now } };
+}
+test("rotation commits complete pair before read-only proof", async () => {
+  const h = harness();
+  assert.deepEqual(await reconcileWorkerOfflineToken(env, h.options), { refreshed: true, verified: true, subscriptionCount: 1 });
+  assert.deepEqual(h.events, ["lock", "oauth", "persist", "commit", "probe"]);
+  assert.equal(h.current().refreshToken, "new-refresh");
+});
+test("fresh session only probes; failed postcommit proof preserves pair; redirect rejected", async () => {
+  const fresh = harness({ ...initial, expires: new Date(now + 3600000) });
+  assert.equal((await reconcileWorkerOfflineToken(env, fresh.options)).refreshed, false);
+  assert.deepEqual(fresh.events, ["lock", "commit", "probe"]);
+  const failed = harness(initial, { probeStatus: 403 });
+  await assert.rejects(reconcileWorkerOfflineToken(env, failed.options), /verification failed/);
+  assert.equal(failed.current().refreshToken, "new-refresh");
+  assert.deepEqual(failed.events, ["lock", "oauth", "persist", "commit", "probe"]);
+  const redirect = harness(initial, { oauthStatus: 302 });
+  await assert.rejects(reconcileWorkerOfflineToken(env, redirect.options), /OAuth refresh failed/);
+  assert.deepEqual(redirect.events, ["lock", "oauth"]);
+});
+
+test("signed refresh cannot be redirected to another origin or replayed across configured shop identities", async () => {
+  const signed = request();
+  const foreign = new Request("https://other.example.workers.dev" + REFRESH_PATH, {
+    method: "POST", headers: signed.headers,
+  });
+  assert.equal((await handleStagingReleaseRefresh(foreign, env, disabled)).status, 400);
+  assert.equal((await handleStagingReleaseRefresh(request(), {
+    ...env, STAGING_SHOP: "other-stage.myshopify.com",
+  }, disabled)).status, 401);
+});
+
+test("incomplete OAuth pair or ambiguous transport failure stops without retry or proof", async () => {
+  for (const fetchImpl of [
+    async () => Response.json({ access_token: "new-access" }),
+    async () => { throw new Error("synthetic transport failure"); },
+  ]) {
+    const h = harness();
+    let calls = 0;
+    await assert.rejects(reconcileWorkerOfflineToken(env, {
+      ...h.options, fetchImpl: async () => { calls++; return fetchImpl(); },
+    }));
+    assert.equal(calls, 1);
+    assert.deepEqual(h.events, ["lock"]);
+    assert.equal(h.current().refreshToken, "old-refresh");
+  }
+});
+
+test("fresh but revoked token fails closed rather than starting another OAuth operation", async () => {
+  const h = harness({ ...initial, expires: new Date(now + 3600000) }, { probeStatus: 401 });
+  await assert.rejects(reconcileWorkerOfflineToken(env, h.options), /verification failed/);
+  assert.deepEqual(h.events, ["lock", "commit", "probe"]);
+  assert.equal(h.current().refreshToken, "old-refresh");
+});
+
+test("missing, expired-refresh or incorrectly scoped session identity never calls upstream", async () => {
+  for (const row of [
+    { ...initial, id: "offline_other.myshopify.com" },
+    { ...initial, shop: "other.myshopify.com" },
+    { ...initial, isOnline: true },
+    { ...initial, refreshTokenExpires: new Date(now - 1) },
+  ]) {
+    const h = harness(row);
+    await assert.rejects(reconcileWorkerOfflineToken(env, { ...h.options, fetchImpl: never }), /session is not ready/);
+    assert.deepEqual(h.events, ["lock"]);
+  }
+  await assert.rejects(reconcileWorkerOfflineToken(env, {
+    transaction: async (_shop, callback) => callback({ session: { findMany: async () => [] } }),
+    fetchImpl: never,
+  }), /session is not ready/);
+});
