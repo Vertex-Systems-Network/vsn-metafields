@@ -16,7 +16,7 @@ permissions:
   contents: read
 
 concurrency:
-  group: cloudflare-production-version-rollback
+  group: production-feature-release
   cancel-in-progress: false
 
 jobs:
@@ -29,7 +29,7 @@ jobs:
       CI: "true"
       REQUESTED_ROLLBACK_VERSION_ID: ${{ github.event.inputs.version_id }}
       CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
-      CLOUDFLARE_ACCOUNT_ID: f63cf3af0868a5c8a0b26ebee5dd039f
+      CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
 
     steps:
       - name: Checkout protected main
@@ -48,7 +48,7 @@ jobs:
         shell: bash
         run: |
           set -euo pipefail
-          if [ -z "${CLOUDFLARE_API_TOKEN:-}" ]; then
+          if [ -z "${CLOUDFLARE_API_TOKEN:-}" ] || [ -z "${CLOUDFLARE_ACCOUNT_ID:-}" ]; then
             echo "Missing required cloudflare-production environment secret: CLOUDFLARE_API_TOKEN" >&2
             exit 1
           fi
@@ -56,7 +56,9 @@ jobs:
           python - <<'PY'
           import json
           import os
+          import re
           from pathlib import Path
+          from urllib.parse import urlsplit
 
           policy = json.loads(
               Path("config/cloudflare/production-cutover.json").read_text(encoding="utf-8")
@@ -79,6 +81,26 @@ jobs:
           if requested != expected:
               raise SystemExit("Requested Cloudflare rollback version is not repository-certified.")
 
+          worker = policy["production_worker"]
+          origin = worker["url"]
+          name = worker["name"]
+          source = rollback["cloudflare_rollback_source_sha"]
+          live_source = (policy.get("runtime_update") or {}).get("target_source_sha")
+          parsed = urlsplit(origin)
+          if (origin != shopify.get("live_url") or origin != shopify.get("target_cloudflare_url")
+                  or parsed.scheme != "https" or origin != f"https://{parsed.hostname}"
+                  or not (parsed.hostname or "").endswith(".workers.dev")
+                  or not re.fullmatch(r"[a-z0-9][a-z0-9-]*", name)
+                  or parsed.hostname.split(".")[0] != name
+                  or not re.fullmatch(r"[a-f0-9]{40}", source or "")
+                  or not re.fullmatch(r"[a-f0-9]{40}", live_source or "")
+                  or not re.fullmatch(r"[a-f0-9-]{36}", requested or "")):
+              raise SystemExit("Historical rollback identity is invalid.")
+          with open(os.environ["GITHUB_ENV"], "a", encoding="utf-8") as handle:
+              for key, value in {"WORKER_NAME": name, "SHOPIFY_APP_URL": origin,
+                                 "ROLLBACK_SOURCE_SHA": source, "CURRENT_RUNTIME_SHA": live_source}.items():
+                  handle.write(f"{key}={value}\n")
+
           print("production_cloudflare_rollback_request=certified")
           print(f"production_cloudflare_rollback_version={requested}")
           PY
@@ -87,15 +109,29 @@ jobs:
         shell: bash
         run: |
           set -euo pipefail
-          npx --yes wrangler@4.141.0 versions view "$REQUESTED_ROLLBACK_VERSION_ID"             --name vsn-metafields-production             --json > /tmp/vsn-metafields-rollback-version.json
+          npx --yes wrangler@4.141.0 versions view "$REQUESTED_ROLLBACK_VERSION_ID"             --name "$WORKER_NAME"             --json > /tmp/vsn-metafields-rollback-version.json
           grep -F "$REQUESTED_ROLLBACK_VERSION_ID" /tmp/vsn-metafields-rollback-version.json >/dev/null
           echo "production_cloudflare_rollback_version_available=pass"
+
+      - name: Refuse historical rollback on coordinated or unrelated runtime
+        shell: bash
+        run: |
+          set -euo pipefail
+          python - <<'PY'
+          import json, os, urllib.request
+          url = os.environ["SHOPIFY_APP_URL"] + "/healthz"
+          with urllib.request.urlopen(url, timeout=20) as response:
+              payload = json.load(response)
+          if (payload.get("productionReleaseMode", "legacy") != "legacy"
+                  or payload.get("commitSha") not in (os.environ["CURRENT_RUNTIME_SHA"], os.environ["ROLLBACK_SOURCE_SHA"])):
+              raise SystemExit("Historical rollback cannot operate on coordinated or unrelated runtime.")
+          PY
 
       - name: Activate certified rollback version
         shell: bash
         run: |
           set -euo pipefail
-          npx --yes wrangler@4.141.0 rollback "$REQUESTED_ROLLBACK_VERSION_ID"             --name vsn-metafields-production             --message "VSN MetaFields emergency rollback to certified pre-hotfix Worker version"
+          npx --yes wrangler@4.141.0 rollback "$REQUESTED_ROLLBACK_VERSION_ID"             --name "$WORKER_NAME"             --message "VSN MetaFields emergency rollback to certified pre-hotfix Worker version"
 
       - name: Verify rollback Worker health and source
         shell: bash
@@ -103,11 +139,12 @@ jobs:
           set -euo pipefail
           python - <<'PY'
           import json
+          import os
           import time
           import urllib.request
 
-          url = "https://vsn-metafields-production.vertexsystemsnetwork.workers.dev/healthz"
-          expected = "c184b25628fc5c59a1110c6fe9ec49e11ce31b05"
+          url = os.environ["SHOPIFY_APP_URL"] + "/healthz"
+          expected = os.environ["ROLLBACK_SOURCE_SHA"]
 
           for attempt in range(1, 7):
               try:
@@ -119,6 +156,8 @@ jobs:
                       payload = json.loads(response.read().decode("utf-8"))
                   if payload.get("ok") is not True:
                       raise RuntimeError("Rollback Worker is unhealthy.")
+                  if payload.get("productionReleaseMode", "legacy") != "legacy":
+                      raise RuntimeError("Historical rollback capability mismatch.")
                   if payload.get("commitSha") != expected:
                       raise RuntimeError(
                           f"Rollback Worker source mismatch: expected {expected}, got {payload.get('commitSha')!r}"

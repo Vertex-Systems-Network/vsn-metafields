@@ -16,7 +16,7 @@ permissions:
   contents: read
 
 concurrency:
-  group: cloudflare-production-runtime-hotfix
+  group: production-feature-release
   cancel-in-progress: false
 
 jobs:
@@ -253,25 +253,6 @@ jobs:
       - name: Install dependencies
         run: npm ci
 
-      - name: Refresh expired production offline Shopify tokens
-        shell: bash
-        run: |
-          set -euo pipefail
-          HELPER="scripts/database/.runtime-refresh-production-offline-tokens.mjs"
-          cp /tmp/vsn-metafields-refresh-production-offline-tokens.mjs "$HELPER"
-          trap 'rm -f "$HELPER"' EXIT
-          node "$HELPER"
-
-      - name: Validate application and production migration status
-        shell: bash
-        run: |
-          set -euo pipefail
-          npx prisma validate
-          npx prisma migrate status
-          npm run lint
-          npm run typecheck
-          node --test tests/app-contracts.test.mjs
-
       - name: Verify current live Worker before hotfix
         shell: bash
         run: |
@@ -298,6 +279,9 @@ jobs:
                   if payload.get("ok") is not True:
                       raise RuntimeError("Current production Worker is unhealthy.")
 
+                  if payload.get("productionReleaseMode", "legacy") != "legacy":
+                      raise RuntimeError("Historical hotfix cannot operate on coordinated production.")
+
                   observed = payload.get("commitSha")
                   if observed == target:
                       already_live = True
@@ -322,6 +306,25 @@ jobs:
               + ("already_live" if already_live else "needs_deploy")
           )
           PY
+
+      - name: Refresh expired production offline Shopify tokens
+        shell: bash
+        run: |
+          set -euo pipefail
+          HELPER="scripts/database/.runtime-refresh-production-offline-tokens.mjs"
+          cp /tmp/vsn-metafields-refresh-production-offline-tokens.mjs "$HELPER"
+          trap 'rm -f "$HELPER"' EXIT
+          node "$HELPER"
+
+      - name: Validate application and production migration status
+        shell: bash
+        run: |
+          set -euo pipefail
+          npx prisma validate
+          npx prisma migrate status
+          npm run lint
+          npm run typecheck
+          node --test tests/app-contracts.test.mjs
 
       - name: Verify subscription snapshot before hotfix
         run: node scripts/cloudflare/audit-production-subscriptions.mjs
@@ -396,6 +399,8 @@ jobs:
                       raise RuntimeError(
                           f"Hotfix production source mismatch: expected {expected}, got {payload.get('commitSha')!r}"
                       )
+                  if payload.get("productionReleaseMode", "legacy") != "legacy":
+                      raise RuntimeError("Historical hotfix runtime capability drifted.")
                   if payload.get("plan") != expected_plan:
                       raise RuntimeError("Hotfix billing metadata drifted.")
                   break
