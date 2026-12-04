@@ -9,6 +9,21 @@ export function validRefreshEnvironment(env) {
   return Boolean(readStagingIdentity(env) &&
     env.VSN_STAGING_WORKER_REFRESH === "1" && env.VSN_COORDINATED_OFFLINE_AUTH === "1");
 }
+// Compare effective database target, not the representation of an optional
+// default. All identity, credential and opt-in bindings still match exactly.
+export function refreshRuntimeMismatch(bindings, runtime) {
+  const keys = ["DATABASE_URL", "DIRECT_URL", "APP_ENV", "SHOPIFY_APP_URL", "SHOPIFY_API_KEY",
+    "STAGING_APP_URL", "STAGING_SHOP", "PRODUCTION_SHOP", "PRODUCTION_SHOPIFY_API_KEY",
+    "STAGING_NEON_ENDPOINT_ID", "PRODUCTION_NEON_ENDPOINT_ID",
+    "SHOPIFY_API_SECRET", "SCOPES", "APP_COMMIT_SHA",
+    "VSN_COORDINATED_OFFLINE_AUTH", "VSN_STAGING_WORKER_REFRESH"];
+  const mismatch = keys.find(key => runtime[key] !== bindings[key]);
+  if (mismatch) return mismatch;
+  if ((runtime.VSN_DB_TARGET || "neon") !== (bindings.VSN_DB_TARGET || "neon"))
+    return "VSN_DB_TARGET";
+  if (!validRefreshEnvironment(runtime)) return "runtime_identity";
+  return null;
+}
 export function signStagingRefresh(secret, sha, timestamp, identity) {
   if (typeof secret !== "string" || !secret.trim() || !identity?.origin || !identity?.shop)
     throw new Error("Certified staging identity and existing Shopify secret required.");
@@ -30,9 +45,9 @@ async function emptyBody(request) {
     }
   } finally { reader.releaseLock(); }
 }
-export async function handleStagingReleaseRefresh(request, env, { claim, reconcile, now = Date.now } = {}) {
-  if (!validRefreshEnvironment(env)) return reply(404, { ok: false });
+export async function handleStagingReleaseRefresh(request, env, { claim, reconcile, runtimeEnv = env, now = Date.now } = {}) {
   const identity = readStagingIdentity(env);
+  if (!identity) return reply(404, { ok: false });
   const url = new URL(request.url);
   if (request.method !== "POST") return reply(405, { ok: false, code: "invalid_method" });
   if (url.origin !== identity.origin || url.pathname !== REFRESH_PATH || url.search)
@@ -46,6 +61,11 @@ export async function handleStagingReleaseRefresh(request, env, { claim, reconci
   const expected = signStagingRefresh(env.SHOPIFY_API_SECRET, sha, stamp, identity);
   if (!timingSafeEqual(Buffer.from(signature, "hex"), Buffer.from(expected, "hex")))
     return reply(401, { ok: false, code: "unauthorized" });
+  // Detailed, fixed-name diagnostics are only available after authentication.
+  // Disabled or mismatched runtimes never reach the durable claim or OAuth.
+  if (!validRefreshEnvironment(env)) return reply(404, { ok: false, code: "refresh_disabled" });
+  const mismatch = refreshRuntimeMismatch(env, runtimeEnv);
+  if (mismatch) return reply(503, { ok: false, code: "runtime_binding_mismatch", binding: mismatch });
   try {
     if (!await emptyBody(request)) return reply(400, { ok: false, code: "invalid_body" });
     if (!fresh()) return reply(401, { ok: false, code: "unauthorized" });

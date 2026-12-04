@@ -159,6 +159,8 @@ class TestStagingGitHubEnv(unittest.TestCase):
         self.assertNotIn('VSN_STAGING_REFRESH_ACCEPTANCE_ALLOWED', workflow)
         self.assertNotIn('VSN_STAGING_REFRESH_SECRET', workflow)
         self.assertIn('VSN_STAGING_DEPLOY_CONFIRMATION:', workflow)
+        self.assertIn('VSN_DB_TARGET: neon', workflow)
+        self.assertIn('--var "VSN_DB_TARGET:$VSN_DB_TARGET"', workflow)
         self.assertIn('if: github.event_name == \'workflow_dispatch\' && inputs.coordinated_refresh == true', workflow)
 
     def test_staging_deploy_guard_runs_before_credentials_or_mutations(self):

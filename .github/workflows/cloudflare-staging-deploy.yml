@@ -37,6 +37,7 @@ jobs:
     env:
       CI: "true"
       APP_ENV: staging
+      VSN_DB_TARGET: neon
       CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
       CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
       DATABASE_URL: ${{ secrets.DATABASE_URL }}
@@ -190,7 +191,7 @@ jobs:
         shell: bash
         run: |
           set -euo pipefail
-          npx --yes wrangler@4.141.0 deploy             --secrets-file /tmp/vsn-metafields-staging-secrets.json             --var "SHOPIFY_API_KEY:$SHOPIFY_API_KEY"             --var "SHOPIFY_APP_URL:$SHOPIFY_APP_URL"             --var "SCOPES:$SCOPES"             --var "APP_ENV:staging"             --var "APP_COMMIT_SHA:$APP_COMMIT_SHA" --var "STAGING_SHOP:$STAGING_SHOP" --var "PRODUCTION_SHOP:$PRODUCTION_SHOP" --var "STAGING_APP_URL:$STAGING_APP_URL" --var "PRODUCTION_SHOPIFY_API_KEY:$PRODUCTION_SHOPIFY_API_KEY" --var "STAGING_NEON_ENDPOINT_ID:$STAGING_NEON_ENDPOINT_ID" --var "PRODUCTION_NEON_ENDPOINT_ID:$PRODUCTION_NEON_ENDPOINT_ID" --var "VSN_COORDINATED_OFFLINE_AUTH:$VSN_COORDINATED_OFFLINE_AUTH" --var "VSN_STAGING_WORKER_REFRESH:$VSN_STAGING_WORKER_REFRESH"
+          npx --yes wrangler@4.141.0 deploy             --secrets-file /tmp/vsn-metafields-staging-secrets.json             --var "SHOPIFY_API_KEY:$SHOPIFY_API_KEY"             --var "SHOPIFY_APP_URL:$SHOPIFY_APP_URL"             --var "SCOPES:$SCOPES"             --var "APP_ENV:staging"             --var "APP_COMMIT_SHA:$APP_COMMIT_SHA" --var "STAGING_SHOP:$STAGING_SHOP" --var "PRODUCTION_SHOP:$PRODUCTION_SHOP" --var "STAGING_APP_URL:$STAGING_APP_URL" --var "PRODUCTION_SHOPIFY_API_KEY:$PRODUCTION_SHOPIFY_API_KEY" --var "STAGING_NEON_ENDPOINT_ID:$STAGING_NEON_ENDPOINT_ID" --var "PRODUCTION_NEON_ENDPOINT_ID:$PRODUCTION_NEON_ENDPOINT_ID" --var "VSN_COORDINATED_OFFLINE_AUTH:$VSN_COORDINATED_OFFLINE_AUTH" --var "VSN_STAGING_WORKER_REFRESH:$VSN_STAGING_WORKER_REFRESH" --var "VSN_DB_TARGET:$VSN_DB_TARGET"
 
       - name: Verify deployed staging runtime contract
         shell: bash
