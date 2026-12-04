@@ -103,6 +103,9 @@ jobs:
       - name: Validate protected Cloudflare staging release contract
         run: python scripts/cloudflare/validate_staging_contract.py
 
+      - name: Validate production cutover contract offline
+        run: python scripts/cloudflare/validate_production_cutover_contract.py
+
       - name: Validate migrations
         run: npx prisma migrate deploy
 

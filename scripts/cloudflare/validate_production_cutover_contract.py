@@ -3,6 +3,7 @@
 
 from __future__ import annotations
 
+import importlib.util
 import json
 import re
 import sys
@@ -60,6 +61,70 @@ def load_toml(path: Path) -> dict[str, object]:
 def require(condition: bool, message: str) -> None:
     if not condition:
         raise ValidationError(message)
+
+
+def load_identity_helper(name: str):
+    spec = importlib.util.spec_from_file_location(name, ROOT / "scripts" / "cloudflare" / name)
+    if spec is None or spec.loader is None:
+        raise ValidationError("certified identity helper unavailable")
+    module = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(module)
+    return module
+
+
+def validate_config_backed_identities(policy, staging_deploy, runtime_hotfix):
+    # Exercise the real config loaders with synthetic URLs. The independent
+    # historical endpoint, app and Worker policy pins above remain mandatory.
+    stage = load_identity_helper("load-staging-identity.py")
+    prod = load_identity_helper("load-production-identity.py")
+    database = policy["database"]
+    staging_id = database["staging_endpoint_id"]
+    production_id = database["production_endpoint_id"]
+    staging_config = load_toml(ROOT / "shopify.app.cloudflare-staging.toml")
+    staging_env = {
+        "SHOPIFY_API_KEY": "cutover-ci-staging-placeholder",
+        "SHOPIFY_APP_URL": staging_config["application_url"],
+        "DATABASE_URL": f"postgresql://ci:unused@{staging_id}-pooler.example.neon.tech/db",
+        "DIRECT_URL": f"postgresql://ci:unused@{staging_id}.example.neon.tech/db",
+    }
+    require("run: python scripts/cloudflare/load-staging-identity.py" in staging_deploy,
+            "staging deploy must load certified Neon identity")
+    require(staging_deploy.index("load-staging-identity.py") < staging_deploy.index("Apply staging database migrations"),
+            "staging identity must precede mutations")
+    require('expected = os.environ["STAGING_NEON_ENDPOINT_ID"]' in staging_deploy,
+            "staging deploy must use certified endpoint binding")
+    stage_values = stage.identity_bindings(ROOT, staging_env)
+    require(stage_values["STAGING_NEON_ENDPOINT_ID"] == staging_id
+            and stage_values["PRODUCTION_NEON_ENDPOINT_ID"] == production_id,
+            "staging loader must preserve certified Neon endpoints")
+    require("run: python scripts/cloudflare/load-production-identity.py" in runtime_hotfix,
+            "runtime hotfix must load certified production identity")
+    require(runtime_hotfix.index("load-production-identity.py") < runtime_hotfix.index('git checkout --detach "$EXPECTED_SOURCE_SHA"'),
+            "hotfix identity must come from protected main")
+    require('os.environ["SHOPIFY_APP_URL"] + "/healthz"' in runtime_hotfix
+            and '--var "SHOPIFY_APP_URL:$SHOPIFY_APP_URL"' in runtime_hotfix,
+            "runtime hotfix must use the certified production URL")
+    if policy["status"] == "released_post_cutover_verified":
+        prod_env = {
+            "DATABASE_URL": f"postgresql://ci:unused@{production_id}-pooler.example.neon.tech/db",
+            "DIRECT_URL": f"postgresql://ci:unused@{production_id}.example.neon.tech/db",
+        }
+        prod_values = prod.identity_bindings(ROOT, prod_env)
+        require(prod_values["SHOPIFY_APP_URL"] == policy["shopify"]["target_cloudflare_url"]
+                and prod_values["SHOPIFY_API_KEY"] == policy["shopify"]["client_id"]
+                and prod_values["EXPECTED_PRODUCTION_ENDPOINT_ID"] == production_id
+                and prod_values["STAGING_NEON_ENDPOINT_ID"] == staging_id,
+                "production loader must preserve certified app and database identity")
+        for loader, env, wrong in (
+            (stage, staging_env, prod_env["DATABASE_URL"]),
+            (prod, prod_env, staging_env["DATABASE_URL"]),
+        ):
+            try:
+                loader.identity_bindings(ROOT, dict(env, DATABASE_URL=wrong))
+            except ValueError:
+                pass
+            else:
+                raise ValidationError("identity loader accepted the other environment's database")
 
 
 def main() -> int:
@@ -462,7 +527,7 @@ def main() -> int:
     require("production_schema_mutation_performed=false" in runtime_token_refresh, "production token refresh must prove no schema mutation")
     require("console.log(row" not in runtime_token_refresh, "production token refresh must not log Session rows")
 
-    require("STAGING_NEON_ENDPOINT_ID: ep-snowy-surf-b3gxl2wf" in staging_deploy, "staging deploy must pin the certified Neon endpoint")
+    validate_config_backed_identities(policy, staging_deploy, runtime_hotfix)
     require("staging_neon_identity=pass" in staging_deploy, "staging Neon identity evidence missing")
     require("pooled_id != expected or direct_id != expected" in staging_deploy, "staging deploy must reject non-staging Neon endpoints")
 
@@ -649,7 +714,11 @@ def main() -> int:
     require("activeSubscriptions" in subscription_audit, "subscription audit must read active subscriptions")
     require('"isOnline" = false' in subscription_audit, "subscription audit must use offline Shopify sessions")
     require("X-Shopify-Access-Token" in subscription_audit, "subscription audit must authenticate Admin API reads")
-    require('createHash("sha256")' in subscription_audit, "subscription audit must produce a SHA-256 fingerprint")
+    fingerprint = read(ROOT / "app" / "release-subscription-fingerprint.server.js")
+    require('import { subscriptionFingerprint } from "../../app/release-subscription-fingerprint.server.js"' in subscription_audit
+            and "subscriptionFingerprint(snapshot)" in subscription_audit
+            and 'createHash("sha256").update(JSON.stringify(snapshot)).digest("hex")' in fingerprint,
+            "subscription audit must produce the shared SHA-256 fingerprint")
     require("EXPECTED_SUBSCRIPTION_SNAPSHOT_DIGEST" in subscription_audit, "subscription audit must support exact snapshot verification")
     require("production_existing_subscriptions_preserved=pass" in subscription_audit, "subscription audit preservation evidence missing")
     require("production_subscription_credentials_logged=false" in subscription_audit, "subscription audit must prove credentials are not logged")
@@ -768,7 +837,7 @@ def main() -> int:
     require("production_merchant_reinstall_required=false" in runtime_hotfix, "runtime hotfix must prove no merchant reinstall")
     require("production_rollback_window_reset_required=true" in runtime_hotfix, "runtime hotfix must require rollback-window reset")
     require("wrangler@4.141.0 deploy" in runtime_hotfix, "runtime hotfix Worker deploy command missing")
-    require("SHOPIFY_APP_URL: https://vsn-metafields-production.vertexsystemsnetwork.workers.dev" in runtime_hotfix, "runtime hotfix must stay on Cloudflare production URL")
+    require("load-production-identity.py" in runtime_hotfix and '--var "SHOPIFY_APP_URL:$SHOPIFY_APP_URL"' in runtime_hotfix, "runtime hotfix must stay on the certified Cloudflare production URL")
     require("npx --yes @shopify/cli" not in runtime_hotfix, "runtime hotfix must never invoke Shopify CLI")
     require("appSubscriptionCreate" not in runtime_hotfix, "runtime hotfix must never create subscriptions")
     require("appSubscriptionCancel" not in runtime_hotfix, "runtime hotfix must never cancel subscriptions")
@@ -799,6 +868,6 @@ def main() -> int:
 if __name__ == "__main__":
     try:
         raise SystemExit(main())
-    except (ValidationError, OSError, json.JSONDecodeError, KeyError, tomllib.TOMLDecodeError) as exc:
+    except (ValidationError, OSError, ValueError, KeyError) as exc:
         print(f"error={exc}", file=sys.stderr)
         raise SystemExit(1)
