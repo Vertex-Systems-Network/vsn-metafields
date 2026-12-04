@@ -7,10 +7,13 @@ in the Actions step summary and log: before migrations/deploy, after Worker heal
 and subscription parity, and after Shopify app release and subscription parity.
 Each record contains only validated public release identifiers, source SHA, Worker
 version, release mode, subscription digest/counts, Session count, and pending
-migration names from preflight. The pre-mutation record is available even if a later
-step fails. The final record confirms the same 100% deployed version as the Worker
+migration names from preflight. The pre-deployment record is written after the initial token refresh, subscription
+snapshot and migration checks, but before schema changes or Worker deployment;
+it is available even if a later step fails. The final record confirms the same 100% deployed version as the Worker
 job; mixed traffic, ambiguous latest deployments, drift or missing evidence fails
-closed. No raw provider JSON or secrets are emitted.
+closed. The completed record includes the exact Shopify version name reported by
+the successful CLI release step, not an independent Shopify control-plane read.
+No raw provider JSON or secrets are emitted.
 
 For an incident, preserve the run and attempt, previous and observed version IDs,
 source, modes, and original baseline; check workflow job/step results independently.

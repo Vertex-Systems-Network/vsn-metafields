@@ -68,7 +68,7 @@ const previousVersion = "11111111-1111-1111-1111-111111111111";
 const releasedVersion = "22222222-2222-2222-2222-222222222222";
 const recoveryEnv = {
   RELEASE_MODE: "worker", GITHUB_REPOSITORY: "owner/repository", GITHUB_RUN_ID: "123",
-  GITHUB_RUN_ATTEMPT: "1", EXPECTED_SOURCE_SHA: "b".repeat(40), PREVIOUS_SOURCE_SHA: "a".repeat(40),
+  GITHUB_RUN_ATTEMPT: "1", GITHUB_RUN_NUMBER: "5", SHOPIFY_RELEASE_VERSION: "production-release-bbbbbbbbbbbb-5", EXPECTED_SOURCE_SHA: "b".repeat(40), PREVIOUS_SOURCE_SHA: "a".repeat(40),
   PREVIOUS_VERSION_ID: previousVersion, PREVIOUS_RELEASE_MODE: "worker", RELEASED_VERSION_ID: releasedVersion,
   EXPECTED_SUBSCRIPTION_SNAPSHOT_DIGEST: "d".repeat(64), EXPECTED_SUBSCRIPTION_SHOP_COUNT: "2",
   EXPECTED_ACTIVE_SUBSCRIPTION_COUNT: "1", EXPECTED_SESSION_COUNT: "4", PENDING_MIGRATIONS: "none",
@@ -92,6 +92,8 @@ test("release recovery evidence captures preflight and completed exact version, 
   const complete = buildReleaseEvidence("complete", recoveryEnv, [deployment(releasedVersion)],
     releaseHealth(recoveryEnv.EXPECTED_SOURCE_SHA));
   assert.equal(complete.appReleaseVerified, true);
+  assert.equal(complete.shopifyReleaseVersion, "production-release-bbbbbbbbbbbb-5");
+  assert.equal(before.shopifyReleaseVersion, null);
   assert.deepEqual(complete.baseline, { digest: "d".repeat(64), shopCount: 2, activeCount: 1, sessionCount: 4 });
   for (const record of [before, deployed, complete]) {
     assert.equal(record.rollbackAuthorized, false);
@@ -107,6 +109,7 @@ test("release recovery evidence rejects split traffic, ties, source or capabilit
   assert.equal(singleDeploymentVersion([deployment(previousVersion), deployment(releasedVersion, 100, "2026-12-02T00:00:00Z")]), releasedVersion);
   for (const [phase, env, version, health] of [
     ["before", recoveryEnv, releasedVersion, releaseHealth(recoveryEnv.PREVIOUS_SOURCE_SHA)],
+    ["complete", { ...recoveryEnv, SHOPIFY_RELEASE_VERSION: "foreign" }, releasedVersion, releaseHealth(recoveryEnv.EXPECTED_SOURCE_SHA)],
     ["complete", recoveryEnv, previousVersion, releaseHealth(recoveryEnv.EXPECTED_SOURCE_SHA)],
     ["complete", recoveryEnv, releasedVersion, releaseHealth(recoveryEnv.PREVIOUS_SOURCE_SHA)],
     ["worker", recoveryEnv, releasedVersion, releaseHealth(recoveryEnv.EXPECTED_SOURCE_SHA, "legacy")],

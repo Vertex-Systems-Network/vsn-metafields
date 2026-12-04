@@ -46,6 +46,8 @@ export function buildReleaseEvidence(phase, env, deployments, health) {
       (before && version !== env.PREVIOUS_VERSION_ID) ||
       (!before && source !== env.PREVIOUS_SOURCE_SHA && version === env.PREVIOUS_VERSION_ID) ||
       (phase === "complete" && (!UUID.test(env.RELEASED_VERSION_ID || "") || version !== env.RELEASED_VERSION_ID))) fail();
+  if (phase === "complete" && (!ID.test(env.GITHUB_RUN_NUMBER || "") ||
+      env.SHOPIFY_RELEASE_VERSION !== "production-release-" + env.EXPECTED_SOURCE_SHA.slice(0, 12) + "-" + env.GITHUB_RUN_NUMBER)) fail();
   const expectedPlan = { id: "pro-plan", amount: 60, currencyCode: "USD", interval: "EVERY_30_DAYS", trialDays: 5 };
   if (!health.plan || Object.keys(expectedPlan).some(key => health.plan[key] !== expectedPlan[key])) fail();
 
@@ -59,6 +61,7 @@ export function buildReleaseEvidence(phase, env, deployments, health) {
     pendingMigrationsAtPreflight: env.PENDING_MIGRATIONS,
     subscriptionParityVerified: !before,
     appReleaseVerified: phase === "complete",
+    shopifyReleaseVersion: phase === "complete" ? env.SHOPIFY_RELEASE_VERSION : null,
     rollbackAuthorized: false,
   };
 }

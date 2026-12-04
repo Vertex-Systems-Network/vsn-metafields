@@ -237,7 +237,7 @@ jobs:
           MODE: before
         run: node scripts/database/verify-additive-migrations.mjs
 
-      - name: Record verified pre-mutation recovery evidence
+      - name: Record verified pre-deployment recovery evidence
         id: pre-recovery-evidence
         env:
           EXPECTED_SUBSCRIPTION_SNAPSHOT_DIGEST: ${{ steps.pre-subscriptions.outputs.subscription_snapshot_digest }}
@@ -469,6 +469,7 @@ jobs:
           test "$SHA" = "$EXPECTED_SOURCE_SHA" || { echo "Production Worker is not on $EXPECTED_SOURCE_SHA." >&2; exit 1; }
 
       - name: Release production Shopify app config and theme extension
+        id: shopify-release
         shell: bash
         run: |
           set -euo pipefail
@@ -483,6 +484,7 @@ jobs:
             --version "$VERSION" \
             --allow-updates
           echo "production_shopify_version=$VERSION"
+          echo "version=$VERSION" >> "$GITHUB_OUTPUT"
 
       - name: Verify existing merchant subscriptions are unchanged after app release
         env:
@@ -509,6 +511,7 @@ jobs:
           PREVIOUS_SOURCE_SHA: ${{ needs.release-worker.outputs.previous_source_sha }}
           PREVIOUS_RELEASE_MODE: ${{ needs.release-worker.outputs.previous_release_mode }}
           RELEASED_VERSION_ID: ${{ needs.release-worker.outputs.released_version_id }}
+          SHOPIFY_RELEASE_VERSION: ${{ steps.shopify-release.outputs.version }}
           EXPECTED_SUBSCRIPTION_SNAPSHOT_DIGEST: ${{ needs.release-worker.outputs.subscription_digest }}
           EXPECTED_SUBSCRIPTION_SHOP_COUNT: ${{ needs.release-worker.outputs.subscription_shop_count }}
           EXPECTED_ACTIVE_SUBSCRIPTION_COUNT: ${{ needs.release-worker.outputs.subscription_active_count }}
