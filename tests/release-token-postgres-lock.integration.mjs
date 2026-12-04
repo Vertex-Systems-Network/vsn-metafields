@@ -396,7 +396,7 @@ test("real Postgres: Worker refresh shares CLI lock, persists pair before proof,
   // transaction uses the guarded disposable CI database, never this fake URL.
   const env = {
     APP_ENV: "staging", APP_COMMIT_SHA: "a".repeat(40), VSN_COORDINATED_OFFLINE_AUTH: "1",
-    VSN_STAGING_WORKER_REFRESH: "1", VSN_STAGING_REFRESH_SECRET: "ab".repeat(32),
+    VSN_STAGING_WORKER_REFRESH: "1",
     STAGING_SHOP: row.shop, PRODUCTION_SHOP: "ci-production.myshopify.com",
     STAGING_APP_URL: "https://ci-stage.example.workers.dev",
     SHOPIFY_APP_URL: "https://ci-stage.example.workers.dev",

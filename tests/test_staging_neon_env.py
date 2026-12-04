@@ -127,7 +127,7 @@ class TestStagingGitHubEnv(unittest.TestCase):
             with self.assertRaises(ValueError):
                 identity.identity_bindings(root, dict(env, **changes))
 
-    def test_coordinated_refresh_requires_explicit_manual_approval_and_secret(self):
+    def test_coordinated_refresh_requires_explicit_manual_confirmation_and_existing_secret(self):
         root = Path(__file__).resolve().parents[1]
         spec = importlib.util.spec_from_file_location("configure_staging_refresh", root / "scripts/cloudflare/configure-staging-refresh.py")
         module = importlib.util.module_from_spec(spec)
@@ -136,14 +136,14 @@ class TestStagingGitHubEnv(unittest.TestCase):
         self.assertEqual(module.refresh_flags({}), disabled)
         env = {"VSN_REQUEST_COORDINATED_REFRESH": "true", "GITHUB_EVENT_NAME": "workflow_dispatch",
                "GITHUB_REF": "refs/heads/development", "APP_ENV": "staging",
-               "VSN_STAGING_REFRESH_ACCEPTANCE_ALLOWED": "1",
-               "VSN_STAGING_REFRESH_SECRET": "ab" * 32, "SHOPIFY_API_SECRET": "synthetic"}
+               "VSN_STAGING_DEPLOY_CONFIRMATION": "DEPLOY_DEVELOPMENT_TO_STAGING",
+               "SHOPIFY_API_SECRET": "synthetic"}
         self.assertEqual(module.refresh_flags(env), {"VSN_COORDINATED_OFFLINE_AUTH": "1", "VSN_STAGING_WORKER_REFRESH": "1"})
         self.assertEqual(module.refresh_flags(dict(env, VSN_REQUEST_COORDINATED_REFRESH="false")), disabled)
         for changes in ({"GITHUB_EVENT_NAME": "push"}, {"GITHUB_REF": "refs/heads/main"},
-                        {"APP_ENV": "production"}, {"VSN_STAGING_REFRESH_ACCEPTANCE_ALLOWED": ""},
-                        {"VSN_STAGING_REFRESH_SECRET": ""}, {"VSN_STAGING_REFRESH_SECRET": "not-hex"},
-                        {"SHOPIFY_API_SECRET": env["VSN_STAGING_REFRESH_SECRET"]},
+                        {"APP_ENV": "production"}, {"VSN_STAGING_DEPLOY_CONFIRMATION": ""},
+                        {"VSN_STAGING_DEPLOY_CONFIRMATION": "wrong"}, {"SHOPIFY_API_SECRET": ""},
+                        {"SHOPIFY_API_SECRET": " "},
                         {"VSN_REQUEST_COORDINATED_REFRESH": "1"}):
             with self.assertRaises(ValueError):
                 module.refresh_flags(dict(env, **changes))
@@ -156,6 +156,9 @@ class TestStagingGitHubEnv(unittest.TestCase):
         self.assertLess(workflow.index("Verify deployed staging runtime contract"), workflow.index("Verify explicitly enabled staging Worker refresh"))
         self.assertLess(workflow.index("Verify explicitly enabled staging Worker refresh"), workflow.index("Compare staging Worker subscription fingerprint"))
         self.assertIn('default: false', workflow)
+        self.assertNotIn('VSN_STAGING_REFRESH_ACCEPTANCE_ALLOWED', workflow)
+        self.assertNotIn('VSN_STAGING_REFRESH_SECRET', workflow)
+        self.assertIn('VSN_STAGING_DEPLOY_CONFIRMATION:', workflow)
         self.assertIn('if: github.event_name == \'workflow_dispatch\' && inputs.coordinated_refresh == true', workflow)
 
     def test_staging_deploy_guard_runs_before_credentials_or_mutations(self):

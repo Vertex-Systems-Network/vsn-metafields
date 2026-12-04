@@ -1,5 +1,7 @@
 import test from "node:test";
 import assert from "node:assert/strict";
+import { createHmac } from "node:crypto";
+import { signStagingAudit } from "../../app/release-subscription-audit.server.js";
 import { handleStagingReleaseRefresh, REFRESH_PATH, signStagingRefresh } from "../../app/staging-release-refresh.server.js";
 import { reconcileWorkerOfflineToken } from "../../app/staging-worker-offline-token.server.js";
 import { readStagingIdentity } from "../../app/staging-identity.server.js";
@@ -13,9 +15,9 @@ const env = { APP_ENV: "staging", SHOPIFY_APP_URL: STAGING_ORIGIN,
   PRODUCTION_NEON_ENDPOINT_ID: "ep-ci-prod", DIRECT_URL: "postgresql://ci@ep-ci-stage.region.neon.tech/db", SHOPIFY_API_KEY: "ci-stage",
   SHOPIFY_API_SECRET: "ci-shopify", APP_COMMIT_SHA: "a".repeat(40),
   VSN_COORDINATED_OFFLINE_AUTH: "1", VSN_STAGING_WORKER_REFRESH: "1",
-  VSN_STAGING_REFRESH_SECRET: "ab".repeat(32), SCOPES: required,
+  SCOPES: required,
   DATABASE_URL: "postgresql://ci@ep-ci-stage-pooler.region.neon.tech/db" };
-function request({ timestamp = stamp, sha = env.APP_COMMIT_SHA, secret = env.VSN_STAGING_REFRESH_SECRET,
+function request({ timestamp = stamp, sha = env.APP_COMMIT_SHA, secret = env.SHOPIFY_API_SECRET,
   method = "POST", suffix = "", body } = {}) {
   return new Request(STAGING_ORIGIN + REFRESH_PATH + suffix, { method, body,
     headers: { "X-VSN-Source": sha, "X-VSN-Timestamp": timestamp,
@@ -26,7 +28,7 @@ const disabled = { claim: never, reconcile: never, now: () => now };
 test("staging identity and both opt-in gates required", async () => {
   for (const override of [{ APP_ENV: "production" }, { VSN_STAGING_WORKER_REFRESH: "0" },
     { VSN_COORDINATED_OFFLINE_AUTH: "0" }, { SHOPIFY_API_KEY: "ci-prod" },
-    { DATABASE_URL: "postgresql://ci@foreign.neon.tech/db" }, { VSN_STAGING_REFRESH_SECRET: "" }, { STAGING_SHOP: "" }, { STAGING_SHOP: env.PRODUCTION_SHOP },
+    { DATABASE_URL: "postgresql://ci@foreign.neon.tech/db" }, { SHOPIFY_API_SECRET: "" }, { STAGING_SHOP: "" }, { STAGING_SHOP: env.PRODUCTION_SHOP },
     { STAGING_NEON_ENDPOINT_ID: env.PRODUCTION_NEON_ENDPOINT_ID }, { DIRECT_URL: env.DATABASE_URL },
     { STAGING_APP_URL: "" }, { PRODUCTION_SHOPIFY_API_KEY: "" }])
     assert.equal((await handleStagingReleaseRefresh(request(), { ...env, ...override }, disabled)).status, 404);
@@ -157,4 +159,24 @@ test("missing, expired-refresh or incorrectly scoped session identity never call
     transaction: async (_shop, callback) => callback({ session: { findMany: async () => [] } }),
     fetchImpl: never,
   }), /session is not ready/);
+});
+
+test("existing Shopify secret signs only the domain-separated refresh operation", async () => {
+  const identity = readStagingIdentity(env);
+  const message = ["vsn-staging-offline-refresh-v2", "POST", identity.origin, REFRESH_PATH,
+    identity.shop, env.APP_COMMIT_SHA, stamp].join("\n");
+  const derived = createHmac("sha256", env.SHOPIFY_API_SECRET).update("vsn-staging-offline-refresh-key-v2").digest();
+  assert.equal(signStagingRefresh(env.SHOPIFY_API_SECRET, env.APP_COMMIT_SHA, stamp, identity),
+    createHmac("sha256", derived).update(message).digest("hex"));
+  const signatures = [
+    signStagingAudit(env.SHOPIFY_API_SECRET, env.APP_COMMIT_SHA, stamp, identity),
+    createHmac("sha256", env.SHOPIFY_API_SECRET).update(message).digest("hex"),
+    createHmac("sha256", env.SHOPIFY_API_SECRET).update(stamp + "\n" + identity.shop + "\n/internal/staging-acceptance").digest("hex"),
+  ];
+  for (const signature of signatures) {
+    const req = request();
+    req.headers.set("X-VSN-Signature", signature);
+    assert.equal((await handleStagingReleaseRefresh(req, env, disabled)).status, 401);
+  }
+  assert.throws(() => signStagingRefresh("", env.APP_COMMIT_SHA, stamp, identity), /Shopify secret required/);
 });

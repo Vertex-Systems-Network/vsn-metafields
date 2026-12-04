@@ -1,7 +1,6 @@
 #!/usr/bin/env python3
 """Validate explicit staging refresh acceptance intent before any mutation."""
 import os
-import re
 from pathlib import Path
 
 def refresh_flags(env):
@@ -13,11 +12,10 @@ def refresh_flags(env):
     if (env.get("GITHUB_EVENT_NAME") != "workflow_dispatch" or
         env.get("GITHUB_REF") != "refs/heads/development" or
         env.get("APP_ENV") != "staging" or
-        env.get("VSN_STAGING_REFRESH_ACCEPTANCE_ALLOWED") != "1"):
+        env.get("VSN_STAGING_DEPLOY_CONFIRMATION") != "DEPLOY_DEVELOPMENT_TO_STAGING"):
         raise ValueError("Explicit approved staging refresh acceptance required.")
-    secret = env.get("VSN_STAGING_REFRESH_SECRET", "")
-    if not re.fullmatch(r"[a-f0-9]{64}", secret) or secret == env.get("SHOPIFY_API_SECRET"):
-        raise ValueError("Dedicated staging refresh signing secret required.")
+    if not env.get("SHOPIFY_API_SECRET", "").strip():
+        raise ValueError("Existing staging Shopify secret required.")
     return {"VSN_COORDINATED_OFFLINE_AUTH": "1", "VSN_STAGING_WORKER_REFRESH": "1"}
 
 if __name__ == "__main__":

@@ -3,9 +3,9 @@ import { readStagingIdentity } from "../../app/staging-identity.server.js";
 const identity = readStagingIdentity({ ...process.env, APP_COMMIT_SHA: process.env.STAGING_WORKER_SOURCE_SHA });
 if (!identity) throw new Error("Certified staging environment required.");
 const sha = process.env.STAGING_WORKER_SOURCE_SHA || "";
-const secret = process.env.VSN_STAGING_REFRESH_SECRET || "";
-if (!/^[a-f0-9]{40}$/.test(sha) || !/^[a-f0-9]{64}$/.test(secret))
-  throw new Error("Exact staging Worker source SHA and dedicated refresh secret required.");
+const secret = process.env.SHOPIFY_API_SECRET || "";
+if (!/^[a-f0-9]{40}$/.test(sha) || !secret.trim())
+  throw new Error("Exact staging Worker source SHA and existing staging Shopify secret required.");
 const timestamp = String(Math.floor(Date.now() / 1000));
 const response = await fetch(identity.origin + REFRESH_PATH, {
   method: "POST", redirect: "manual", signal: AbortSignal.timeout(55000),
