@@ -87,3 +87,21 @@ class ProductionIdentityTests(unittest.TestCase):
         for binding in ("SHOPIFY_API_KEY", "SHOPIFY_APP_URL", "SCOPES", "WORKER_NAME",
                         "STAGING_NEON_ENDPOINT_ID", "EXPECTED_PRODUCTION_ENDPOINT_ID"):
             self.assertNotRegex(workflow, r"(?m)^      " + binding + r":")
+
+
+    def test_hotfix_uses_protected_main_identity_before_detached_source(self):
+        workflow = (ROOT / ".github/workflows/cloudflare-production-runtime-hotfix.yml").read_text()
+        loader = "load-production-identity.py"
+        self.assertLess(workflow.index("Require exact prepared runtime hotfix"), workflow.index(loader))
+        self.assertLess(workflow.index(loader), workflow.index('git checkout --detach "$EXPECTED_SOURCE_SHA"'))
+        self.assertLess(workflow.index("Verify detached hotfix identity"), workflow.index("Resolve production Neon direct URL"))
+        self.assertLess(workflow.index("Verify detached hotfix identity"), workflow.index("Refresh expired production offline Shopify tokens"))
+        self.assertIn('os.environ["SHOPIFY_APP_URL"] + "/healthz"', workflow)
+        self.assertIn('--name "$WORKER_NAME"', workflow)
+        self.assertIn("CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}", workflow)
+        self.assertIn('window.get("status") != "active"', workflow)
+        self.assertIn('update.get("status") != "prepared"', workflow)
+        self.assertIn("git merge-base --is-ancestor", workflow)
+        for binding in ("SHOPIFY_API_KEY", "SHOPIFY_APP_URL", "SCOPES", "WORKER_NAME",
+                        "STAGING_NEON_ENDPOINT_ID", "EXPECTED_PRODUCTION_ENDPOINT_ID"):
+            self.assertNotRegex(workflow, r"(?m)^      " + binding + r":")
