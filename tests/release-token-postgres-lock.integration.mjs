@@ -2,6 +2,7 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import { randomUUID } from "node:crypto";
+import { createOfflineCoordinationHooks } from "../app/sdk-offline-coordination.server.js";
 import { claimReleaseRefresh, claimProductionReleaseAudit } from "../app/release-refresh-gate.server.js";
 import { reconcileWorkerOfflineToken } from "../app/staging-worker-offline-token.server.js";
 import { createPrismaClient } from "../app/db.server.js";
@@ -331,13 +332,25 @@ test("real Postgres: authenticated lifecycle writes share CLI lock and remain sh
   }
 });
 
-test("real Postgres: installed SDK refresh hook uses shared lock, current credentials and commit before return", { timeout: 15000 }, async () => {
+test("real Postgres: production installed SDK refresh hook uses shared lock, current credentials and commit before return", { timeout: 15000 }, async () => {
   const { ensureOfflineTokenIsNotExpired } = await import(pathToFileURL(resolve(
     "node_modules/@shopify/shopify-app-react-router/dist/esm/server/helpers/ensure-offline-token-is-not-expired.mjs")).href);
   const pool = new pg.Pool(poolOptions);
   const row = syntheticRow();
   try {
     await insert(pool, row);
+    // Identity is synthetic; default transaction uses the guarded disposable CI DB.
+    const hooks = createOfflineCoordinationHooks({
+      APP_ENV: "production", VSN_DB_TARGET: "neon", VSN_COORDINATED_OFFLINE_AUTH: "1",
+      SHOPIFY_APP_URL: "https://ci-prod.example.workers.dev",
+      PRODUCTION_APP_URL: "https://ci-prod.example.workers.dev",
+      STAGING_APP_URL: "https://ci-stage.example.workers.dev", STAGING_SHOP: "ci-stage-only.myshopify.com",
+      SHOPIFY_API_KEY: "ci-prod", PRODUCTION_SHOPIFY_API_KEY: "ci-prod", SHOPIFY_API_SECRET: "synthetic",
+      APP_COMMIT_SHA: "a".repeat(40), STAGING_NEON_ENDPOINT_ID: "ep-ci-stage",
+      PRODUCTION_NEON_ENDPOINT_ID: "ep-ci-prod",
+      DATABASE_URL: "postgresql://ci@ep-ci-prod-pooler.region.neon.tech/db",
+      DIRECT_URL: "postgresql://ci@ep-ci-prod.region.neon.tech/db",
+    });
     const params = {
       api: { auth: { refreshToken: async ({ shop, refreshToken }) => {
         assert.equal(shop, row.shop);
@@ -355,7 +368,7 @@ test("real Postgres: installed SDK refresh hook uses shared lock, current creden
       config: {
         future: { expiringOfflineAccessTokens: true }, distribution: "app_store",
         sessionStorage: {
-          vsnRefreshOfflineSession: refreshOfflineSessionIfNeeded,
+          ...hooks,
           storeSession: async () => assert.fail("Unexpected second SDK write"),
         },
       },

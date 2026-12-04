@@ -1,18 +1,23 @@
 import { exchangeOfflineSession, refreshOfflineSessionIfNeeded } from "./offline-session-rotation.server.js";
 import { readStagingIdentity } from "./staging-identity.server.js";
+import { readProductionIdentity, isProductionMerchantShop } from "./production-identity.server.js";
 
-// Only explicitly activated, certified staging may use the SDK hooks.
+// Only explicitly activated, certified staging or production may use the SDK hooks.
 export function createOfflineCoordinationHooks(env, {
   refresh = refreshOfflineSessionIfNeeded,
   exchange = exchangeOfflineSession,
 } = {}) {
   const flag = env.VSN_COORDINATED_OFFLINE_AUTH;
   if (flag === undefined || flag === "" || flag === "0") return {};
-  const identity = readStagingIdentity(env);
-  if (flag !== "1" || !identity)
-    throw new Error("Offline SDK coordination requires the certified isolated staging environment.");
+  const staging = readStagingIdentity(env);
+  const production = readProductionIdentity(env);
+  if (flag !== "1" || (!staging && !production))
+    throw new Error("Offline SDK coordination requires certified isolated staging or production identity.");
   const assertShop = (shop) => {
-    if (shop !== identity.shop) throw new Error("Offline SDK coordination shop mismatch.");
+    // The installed SDK authenticates JWT/HMAC before invoking these hooks.
+    // Production supports any authenticated merchant except the certified staging shop.
+    if (staging ? shop !== staging.shop : !isProductionMerchantShop(shop, production))
+      throw new Error("Offline SDK coordination shop mismatch.");
   };
   return {
     async vsnRefreshOfflineSession(shop, callback) {
