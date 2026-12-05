@@ -1,68 +1,39 @@
 # Active engineering handoff — Shopify release IP reliability (#493)
 
-Last verified checkpoint: 2026-12-05 PKT. This is a resume guide, not deployment authority. Always reconcile current GitHub branches, PRs, Actions and actual environment before taking action. Follow AGENTS.md and docs/development-release-flow.md. Issue: https://github.com/Vertex-Systems-Network/vsn-metafields/issues/493
+Last verified checkpoint: 2026-12-06 PKT. This is a resume guide, not deployment authority. Always reconcile current GitHub branches, PRs, Actions and actual environment before taking action. Follow AGENTS.md and docs/development-release-flow.md. Issue: https://github.com/Vertex-Systems-Network/vsn-metafields/issues/493
 
 ## START HERE — current execution plan and resume checkpoint
 
-This section supersedes the historical next-action paragraphs below. Update this
-section and issue #493 after every material milestone or blocker; record exact
-SHAs, PRs, test evidence, approvals and the first incomplete gate. Do not rely on
-chat history as the sole project record.
+### Current verified state
 
-### Current verified state (2026-12-05)
+- Repository: `Vertex-Systems-Network/vsn-metafields` only. Development `007e53c7a5d6b858c908edc1fc2c6a18fe7da69c` (#530), main `ba8b7adc2a6ba45a0d54fdd7120ee9da10c98fc2` (#531), shared tree `92168ff1bcbbf98a9bb916a0c63a52d1fed49276`. External merges; independent reviews not recorded.
+- Accepted staging [47562647830](https://github.com/Vertex-Systems-Network/vsn-metafields/actions/runs/47562647830), job 145807247140: direct/Worker token rotations, fingerprint parity, runtime, retained-value and META-007 passed. Main push CI all four passed (47566700889, 47566701027, 47566700893, 47566700979).
+- Legacy bootstrap failure 47503830454: post-commit HTTP 403; original exact cause unproven. Legacy inspection 47516548761 found six expired access tokens, six reported scope mismatches under older semantics. #530 corrected effective read/write scope implication, without changing requested grants.
+- Production canary 47567483666/job 145822447267: one rotation committed and verified; six stored scopes conform under corrected semantics. Read-only inspection 47568274447/job 145824957699: one valid Admin API session, five HTTP 401, no OAuth, no 403.
+- Bootstrap [47569439720](https://github.com/Vertex-Systems-Network/vsn-metafields/actions/runs/47569439720), Worker job 145828634971 and Shopify job 145829011666, passed. Five recovered, one unchanged, six ready. 12 Session rows preserved; migration `20261204040000_release_refresh_gate` applied. Six-shop, three-active subscription digest `2d0f4f7f9cff7b1a8e48f3dce700844dc5c3ceecb2746b5a2dc95ebb1e6201c7` unchanged across deploy/app release. Billing contract unchanged. Actual Worker refresh verified six fresh sessions, zero rotations.
+- Last verified production mode `worker`, source `ba8b7adc2a6ba45a0d54fdd7120ee9da10c98fc2`, version `f62bb850-7d35-432f-89b4-431dc61a6a1e`; Shopify `production-release-ba8b7adc2a6b-9`. Prior legacy source/version `369b807ea1a502da86672697aa1652539ad13166` / `125936a2-c643-45ea-afb0-d43cae38d858` is not authorized rollback.
+- Subsequent Worker release [47570424274](https://github.com/Vertex-Systems-Network/vsn-metafields/actions/runs/47570424274), job 145831746553, failed HTTP 429 on signed refresh at 21:19:12 UTC, less than 15 minutes after bootstrap refresh at 21:09:32 UTC on Dec 5. Health and current version verified before failure; snapshot, migration, deployment, rollback and Shopify release skipped. Consistent with durable refresh cooldown; response error code was not logged. Do not infer no prior in-flight work or retry authorization from HTTP status.
+- Temporary Microsoft/AWS network allowlist entries: operator reported changes; precise resulting rules and future egress unverified. Keep Shopify IP enforcement. No cleanup authorized.
 
-- Repository: `Vertex-Systems-Network/vsn-metafields` only.
-- Main: `ffcbebd2418e215c02c4ae0e6bae397c6050d68c` (#529).
-- Development: `c40b0a27eec077ba7bbe88a56913d6d50e98bd64` (#528).
-- Shared tree: `107dd6131de6e401684e1980cca9584d2c3dadf8`.
-- Latest accepted staging: [47511700933](https://github.com/Vertex-Systems-Network/vsn-metafields/actions/runs/47511700933), job 145648231093, exact development SHA above; direct and Worker rotation, subscription parity and META-007 passed. Later trees need fresh acceptance.
-- Last verified live production legacy source: `369b807ea1a502da86672697aa1652539ad13166`, Worker version `125936a2-c643-45ea-afb0-d43cae38d858`. A merge is not a deploy.
-- Failed bootstrap 47503830454/job 145623557380: HTTP 403 after a token pair committed, before baseline snapshot or deployment.
-- Read-only inspection 47516548761/job 145663267170: 6 sessions, all access tokens expired, 6 stored scope mismatches, no missing pairs or expired refresh tokens in storage, 6 HTTP 401, no OAuth. Provider validity and grant correctness are unproven.
-- Operator reported updating temporary AWS network allowlist after dashboard showed blocked Amazon egress. Exact resulting rules and future runner access are not independently verified. Keep enforcement enabled; no unapproved network changes.
+### Active task — read-only Worker recovery inspection
 
-### Active task — PR #530
-
-[PR #530](https://github.com/Vertex-Systems-Network/vsn-metafields/pull/530),
-branch `fix/production-legacy-recovery-canary`, initial head
-`96663fbbedaa00c9dc3975b3972de856e37a0659`: single-session recovery and effective
-Shopify grant checks. Quality 47525475518 passed; App Validation 47525475480 failed
-contract smoke tests (job 145690963155): staging proof fixture referenced undefined
-granted; production proof fixture ignored injected grants. This commit corrects
-both fixtures. Corrected implementation head
-`72ddc1575f5046202a1a77547674bd49759b0edd` passed [App Validation 47526364288](https://github.com/Vertex-Systems-Network/vsn-metafields/actions/runs/47526364288)
-and [AI Native Quality Gates 47526364284](https://github.com/Vertex-Systems-Network/vsn-metafields/actions/runs/47526364284).
-2026-12-05 reconciliation: both protected branch heads above are unchanged;
-PR is open and mergeable, but no reviews or review threads are recorded. The
-connected GitHub identity is the PR author and sole listed CODEOWNER, so it
-cannot provide independent approval. This checkpoint-only commit requires
-fresh exact-head checks; the earlier green runs are evidence for the previous
-implementation head, not the new tree. First incomplete gate: independent
-review and fresh CI before merging #530. No staging or production invocation,
-network change, credential mutation, or new infrastructure.
+Existing manual inspect mode is legacy/direct Admin API only; do not use it in Worker mode. Candidate branch `fix/worker-recovery-inspection` adds separately confirmed `inspect-worker` to the existing production workflow, verifies live mode, uses the existing SQL-only `--inspect` routine with certified flags, and excludes legacy direct API/OAuth/deployment jobs. No runtime changes, new workflow, migration, secret, claim reset or cooldown reduction. Obtain CI and independent review, merge to development, fresh staging, reviewed promotion and exact main CI before manual inspection. Main workflow source may differ from currently served Worker source; record both. Inspect output is not provider validity or retry authorization. Do not restart bootstrap or force token expiry.
 
 ### Remaining execution plan (ordered)
 
 | Gate | Status | Acceptance / next action |
 | --- | --- | --- |
-| Staging architecture, coordinated refresh and release safeguards (#494–#527) | Implemented; prior staging passed | Preserve existing guards and evidence. |
-| Recovery inspection (#528–#529) | Implemented; live inspection complete | Preserve stored token pairs; no blind retry. |
-| Scope correction and recovery canary (#530) | Implementation CI passed; review pending | Revalidate checkpoint head CI; obtain independent approval, not self-review. |
-| Merge #530 to development | Pending | Verify actual merge SHA and push CI. |
-| Fresh isolated staging | Pending | Cloudflare Staging Deploy / development / DEPLOY_DEVELOPMENT_TO_STAGING / coordinated_refresh=true. Require complete acceptance on exact tree. |
-| Promote to main | Pending | PR CI, independent review, exact accepted tree and main push CI. |
-| Single-merchant production recovery | Pending separate authorization | Production Feature Release / main / exact main SHA / recover-canary / RECOVER_ONE_PRODUCTION_OFFLINE_SESSION. At most one rotation, persist before proof; no deploy or billing mutation. |
-| Remaining credential and network assessment | Pending | Canary proves only one shop and runner; reconcile actual grants, remaining shops and legacy SDK concurrency risks. |
-| Production bootstrap | Pending separate authorization | Exact green main, matching staging, healthy legacy mode and reviewed recovery; bootstrap / RELEASE_MAIN_TO_PRODUCTION. Verify all-shop refresh, baseline, additive migrations, health, Worker refresh, parity and Shopify release. |
-| Subsequent Worker-mode acceptance | Pending | Separately authorized worker release; verify coordinated refresh and subscription fingerprint parity. |
-| Temporary allowlist cleanup | Pending separate approval | Verify sustained compatible egress; retain required enforcement. Free Workers do not guarantee exclusive static egress. |
-| Close #493 / return to ordinary META work | Pending | Record residual limits and #488 evidence separately; reconcile authoritative engineering status. |
+| Recovery implementation, #530/#531, exact staging and main CI | Complete technically | Independent review evidence gap retained. |
+| Legacy canary and remaining credential assessment | Complete | One canary, five remaining recovered in bootstrap. |
+| Production bootstrap | Complete | Preserve six ready, 12 Session rows, 3 active subscriptions, known baseline, Worker mode. |
+| Worker-mode subsequent release | Blocked | HTTP 429; no deployment. |
+| Worker recovery inspection candidate | In development | CI, independent review, development merge, exact-tree staging, reviewed main promotion. |
+| Read-only post-429 inspection | Pending separate approval | Production Feature Release / main / exact main SHA / inspect-worker / INSPECT_PRODUCTION_WORKER_RECOVERY. Observe stored aggregate readiness and durable cooldown; no direct Shopify or OAuth. |
+| Subsequent Worker-mode acceptance | Pending separate approval | Review recovery evidence and compare to existing bootstrap baseline; exact main/staging, actual healthy Worker, no blind retry. Record actual rotation vs unchanged; no forced expiry. |
+| Temporary allowlist cleanup | Pending separate approval | Verify sustained compatible egress; retain mandatory enforcement; Free Workers do not guarantee exclusive static egress. |
+| Close #493 / resume ordinary META work | Pending | Document residual limits and keep #488 separate. |
 
-**Next-chat resume:** read this section and issue #493, reconcile current GitHub
-refs/PRs/Actions, then execute the first incomplete gate. Never reset the plan,
-create another project, self-approve protected changes, or infer deployment from
-merge. Update checkpoint, issue and relevant changelog with material changes.
-Connector cannot dispatch workflows; authorized operator performs manual runs.
+**Next-chat resume:** reconcile actual refs, active PR, issue #493, and Actions. Do not repeat successful bootstrap, reset claims, self-approve, change repositories, or infer deployment from merge. Connector cannot dispatch workflows. Update evidence, handoff and changelog with material changes.
 
 ## Goal and constraints
 

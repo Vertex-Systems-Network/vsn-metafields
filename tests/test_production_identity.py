@@ -157,6 +157,28 @@ class ProductionIdentityTests(unittest.TestCase):
         self.assertIn("if: inputs.release_mode == 'inspect'\n        env:", inspect)
         self.assertIn("if: inputs.release_mode == 'recover-canary'\n        env:", inspect)
 
+    def test_worker_recovery_inspection_is_separately_confirmed_and_read_only(self):
+        workflow = (ROOT / ".github/workflows/production-feature-release.yml").read_text()
+        release, inspect = workflow.split("  inspect-recovery:", 1)
+        self.assertIn("          - inspect-worker", release)
+        self.assertIn("INSPECT_PRODUCTION_WORKER_RECOVERY' && inputs.release_mode == 'inspect-worker'", inspect)
+        self.assertNotIn("inspect-worker", release.split("  release-worker:", 1)[1].split("    runs-on:", 1)[0])
+        self.assertLess(inspect.index("Require exact green main source"), inspect.index("Verify live recovery mode"))
+        self.assertLess(inspect.index("Verify live recovery mode"), inspect.index("--inspect\n"))
+        self.assertIn('mode === "inspect-worker" ? "worker" : "legacy"', inspect)
+        self.assertIn('health.productionReleaseMode ?? "legacy"', inspect)
+        self.assertIn('redirect: "error"', inspect)
+        worker_step = inspect.split("Inspect Worker credential inventory", 1)[1].split("      - name:", 1)[0]
+        self.assertIn("if: inputs.release_mode == 'inspect-worker'", worker_step)
+        for flag in ("VSN_COORDINATED_OFFLINE_AUTH", "VSN_PRODUCTION_WORKER_AUDIT", "VSN_PRODUCTION_WORKER_REFRESH"):
+            self.assertIn(flag + ': "1"', worker_step)
+        self.assertIn("run: node scripts/cloudflare/inspect-production-refresh-recovery.mjs --inspect", worker_step)
+        self.assertNotIn("--preflight", worker_step)
+        self.assertNotIn("recover-production-offline-canary", worker_step)
+        self.assertIn("if: inputs.release_mode != 'inspect-worker'\n        env:", inspect)
+        self.assertIn("if: inputs.release_mode == 'inspect'\n        env:", inspect)
+        self.assertIn("if: inputs.release_mode == 'recover-canary'\n        env:", inspect)
+
     def test_staging_evidence_requires_manual_success_and_actual_refresh_step(self):
         spec = importlib.util.spec_from_file_location("staging_evidence", ROOT / "scripts/cloudflare/verify-production-staging-evidence.py")
         module = importlib.util.module_from_spec(spec)

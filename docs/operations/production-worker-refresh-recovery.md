@@ -12,9 +12,10 @@ a merchant, downgrade to legacy, or mutate billing.
 
 The new `scripts/cloudflare/inspect-production-refresh-recovery.mjs --inspect`
 uses a certified production identity, existing direct Neon URL, explicit coordinated
-release flags and exact source SHA. Use only within a separately authorized recovery
-operation with the existing protected production environment; it is not wired into a
-workflow. It uses repeatable-read READ ONLY, bounded aggregate queries and no Shopify
+release flags and exact source SHA. The candidate wiring exposes this through the existing
+Production Feature Release workflow with a separate Worker-only inspection confirmation.
+Use only within a separately authorized recovery operation with the existing protected
+production environment. It uses repeatable-read READ ONLY, bounded aggregate queries and no Shopify
 calls. It returns counts of malformed/duplicate session rows, missing pairs, expired
 refresh/access credentials, near-expiry access, missing scopes, and remaining durable
 claim cooldown. No shop names, session IDs, tokens or raw errors are emitted. Inventory
@@ -103,3 +104,21 @@ inspection and operator reconciliation. A failed proof may leave a committed
 replacement pair; preserve it. A passing canary proves one shop from one runner,
 not all six shops, historical subscription parity or future runner egress.
 Never rerun automatically, and never treat canary success as bootstrap approval.
+
+## Worker-mode HTTP 429 after successful bootstrap
+
+Bootstrap 47569439720 succeeded; six merchant sessions ready, 12 Session rows,
+three active subscriptions unchanged against its pre-deploy digest. Subsequent
+Worker release 47570424274 failed HTTP 429 before baseline, migration or deploy.
+The 15-minute refresh cooldown is consistent with timing; the client did not
+capture a specific response code. Do not reset claims, force expiry or retry blindly.
+
+After reviewed promotion of this candidate and green exact main CI, dispatch
+`release_mode=inspect-worker`, `confirm=INSPECT_PRODUCTION_WORKER_RECOVERY`,
+with current exact main SHA. It validates healthy live Worker mode, logs observed
+live source separately, and invokes the existing aggregate read-only SQL inspection.
+It does not call Shopify, request signed refresh/audit, modify claims, run OAuth,
+perform migrations, deploy a Worker or publish Shopify. Legacy modes are rejected
+on a Worker runtime. Missing gate schema fails closed for Worker inspection.
+An elapsed cooldown or healthy stored inventory alone is not retry authorization.
+Preserve bootstrap evidence and review separately before any subsequent release.
