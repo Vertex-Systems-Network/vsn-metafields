@@ -29,8 +29,17 @@ branch `fix/production-legacy-recovery-canary`, initial head
 Shopify grant checks. Quality 47525475518 passed; App Validation 47525475480 failed
 contract smoke tests (job 145690963155): staging proof fixture referenced undefined
 granted; production proof fixture ignored injected grants. This commit corrects
-both fixtures. Consult PR for resulting SHA and fresh CI. Independent review
-not recorded at checkpoint.
+both fixtures. Corrected implementation head
+`72ddc1575f5046202a1a77547674bd49759b0edd` passed [App Validation 47526364288](https://github.com/Vertex-Systems-Network/vsn-metafields/actions/runs/47526364288)
+and [AI Native Quality Gates 47526364284](https://github.com/Vertex-Systems-Network/vsn-metafields/actions/runs/47526364284).
+2026-12-05 reconciliation: both protected branch heads above are unchanged;
+PR is open and mergeable, but no reviews or review threads are recorded. The
+connected GitHub identity is the PR author and sole listed CODEOWNER, so it
+cannot provide independent approval. This checkpoint-only commit requires
+fresh exact-head checks; the earlier green runs are evidence for the previous
+implementation head, not the new tree. First incomplete gate: independent
+review and fresh CI before merging #530. No staging or production invocation,
+network change, credential mutation, or new infrastructure.
 
 ### Remaining execution plan (ordered)
 
@@ -38,7 +47,7 @@ not recorded at checkpoint.
 | --- | --- | --- |
 | Staging architecture, coordinated refresh and release safeguards (#494–#527) | Implemented; prior staging passed | Preserve existing guards and evidence. |
 | Recovery inspection (#528–#529) | Implemented; live inspection complete | Preserve stored token pairs; no blind retry. |
-| Scope correction and recovery canary (#530) | In progress | Fresh exact-head CI green; independent review. |
+| Scope correction and recovery canary (#530) | Implementation CI passed; review pending | Revalidate checkpoint head CI; obtain independent approval, not self-review. |
 | Merge #530 to development | Pending | Verify actual merge SHA and push CI. |
 | Fresh isolated staging | Pending | Cloudflare Staging Deploy / development / DEPLOY_DEVELOPMENT_TO_STAGING / coordinated_refresh=true. Require complete acceptance on exact tree. |
 | Promote to main | Pending | PR CI, independent review, exact accepted tree and main push CI. |

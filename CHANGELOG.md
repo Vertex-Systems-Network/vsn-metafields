@@ -1,6 +1,7 @@
 # @shopify/shopify-app-template-react-router
 
 ## Unreleased
+- Record the successful #530 implementation CI and independent-review blocker in the ordered release reliability handoff; no runtime or deployment changes.
 - Add explicitly confirmed single-session legacy recovery canary with commit-before-proof and no deployment; validate effective Shopify granted scopes without changing requested permissions.
 - Correct isolated staging/production scope-proof test fixtures and maintain current repository resume checkpoint.
 
