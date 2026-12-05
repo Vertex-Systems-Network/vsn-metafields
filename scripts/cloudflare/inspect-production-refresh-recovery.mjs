@@ -2,8 +2,7 @@
 import { pathToFileURL } from "node:url";
 import { readProductionIdentity } from "../../app/production-identity.server.js";
 import { MAX_PRODUCTION_AUDIT_SHOPS } from "../../app/production-release-audit.server.js";
-
-const REQUIRED = ["read_products", "write_products", "read_orders", "write_metaobjects", "write_metaobject_definitions"];
+import { validProductionRefreshScopes } from "../../app/production-refresh-scopes.server.js";
 const counts = ["shop_count", "offline_row_count", "invalid_identity_count", "duplicate_row_count",
   "missing_pair_count", "invalid_refresh_expiry_count", "expired_access_count", "near_expiry_count",
   "missing_scope_count"];
@@ -11,7 +10,7 @@ const whole = value => Number.isSafeInteger(value) && value >= 0;
 
 // No credential, shop domain, session ID, or provider response crosses the
 // SQL boundary. A database-enforced read-only snapshot is not OAuth proof.
-export async function inspectRecoverySnapshot(client, stagingShop, requiredScopes) {
+export async function inspectRecoverySnapshot(client, stagingShop, requiredScopes, { legacy = false } = {}) {
   await client.query("BEGIN ISOLATION LEVEL REPEATABLE READ READ ONLY");
   try {
     await client.query("SET LOCAL statement_timeout = '10s'");
@@ -36,11 +35,18 @@ export async function inspectRecoverySnapshot(client, stagingShop, requiredScope
         count(*) FILTER (WHERE NOT ($2::text[] <@ string_to_array(COALESCE("scope", ''), ',')))::int AS missing_scope_count
       FROM inspected
     `, [stagingShop, requiredScopes, MAX_PRODUCTION_AUDIT_SHOPS + 1]);
-    const gate = await client.query(`
+    let gateAvailable = true;
+    if (legacy) {
+      const schema = await client.query(`SELECT to_regclass('public."ReleaseRefreshGate"') IS NOT NULL AS gate_available`);
+      if (schema.rows.length !== 1 || typeof schema.rows[0]?.gate_available !== "boolean")
+        throw new Error("Recovery gate schema observation invalid.");
+      gateAvailable = schema.rows[0].gate_available;
+    }
+    const gate = gateAvailable ? await client.query(`
       SELECT GREATEST(0, CEIL(EXTRACT(EPOCH FROM
         ("lastAcceptedAt" + interval '15 minutes' - (CURRENT_TIMESTAMP AT TIME ZONE 'UTC')))))::int AS cooldown_seconds
       FROM public."ReleaseRefreshGate" WHERE "id" = 'production-offline-refresh-v1'
-    `);
+    `) : { rows: [] };
     const row = inventory.rows[0];
     const cooldown = gate.rows[0]?.cooldown_seconds ?? 0;
     if (inventory.rows.length !== 1 || !row || counts.some(key => !whole(row[key])) ||
@@ -52,7 +58,9 @@ export async function inspectRecoverySnapshot(client, stagingShop, requiredScope
     const storedReady = complete && counts.slice(2).every(key => row[key] === 0);
     await client.query("COMMIT");
     return { ...aggregate, inventory_complete: complete, stored_credentials_ready: storedReady,
-      cooldown_seconds: cooldown, refresh_claim_present: gate.rows.length === 1,
+      cooldown_seconds: gateAvailable ? cooldown : null,
+      refresh_claim_present: gateAvailable ? gate.rows.length === 1 : null,
+      ...(legacy ? { gate_schema_present: gateAvailable, inspection_mode: "legacy" } : {}),
       provider_verified: false, retry_authorized: false };
   } catch (error) {
     try { await client.query("ROLLBACK"); } catch { /* discard connection in caller */ }
@@ -62,13 +70,14 @@ export async function inspectRecoverySnapshot(client, stagingShop, requiredScope
 
 // Existing certified production identity, existing direct URL, explicit inspect
 // only. No automatic recovery, claim reset, token refresh, or Admin API call.
-export async function inspectProductionRecovery(env, { clientFactory } = {}) {
+export async function inspectProductionRecovery(env, { clientFactory, legacy = false } = {}) {
   const identity = readProductionIdentity(env);
-  const scopes = typeof env.SCOPES === "string" ? env.SCOPES.split(",") : [];
-  if (!identity || env.VSN_COORDINATED_OFFLINE_AUTH !== "1" ||
-      env.VSN_PRODUCTION_WORKER_REFRESH !== "1" || env.VSN_PRODUCTION_WORKER_AUDIT !== "1" ||
-      scopes.some(scope => !/^[a-z_]+$/.test(scope)) || !REQUIRED.every(scope => scopes.includes(scope)))
-    throw new Error("Certified coordinated production recovery identity required.");
+  const flags = ["VSN_COORDINATED_OFFLINE_AUTH", "VSN_PRODUCTION_WORKER_REFRESH", "VSN_PRODUCTION_WORKER_AUDIT"];
+  if (!identity || !validProductionRefreshScopes(env.SCOPES) ||
+      (legacy ? !flags.every(key => !env[key] || env[key] === "0") :
+        !flags.every(key => env[key] === "1")))
+    throw new Error("Certified coordinated production recovery identity or explicit legacy inspection required.");
+  const scopes = env.SCOPES.split(",");
   let client;
   try {
     if (clientFactory) client = await clientFactory(env.DIRECT_URL);
@@ -77,7 +86,7 @@ export async function inspectProductionRecovery(env, { clientFactory } = {}) {
       client = new pg.Client({ connectionString: env.DIRECT_URL, connectionTimeoutMillis: 10000, query_timeout: 15000 });
     }
     await client.connect();
-    return await inspectRecoverySnapshot(client, identity.stagingShop, scopes);
+    return await inspectRecoverySnapshot(client, identity.stagingShop, scopes, { legacy });
   } finally {
     if (client) await client.end();
   }
@@ -85,9 +94,9 @@ export async function inspectProductionRecovery(env, { clientFactory } = {}) {
 
 if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) {
   try {
-    if (process.argv.length !== 3 || process.argv[2] !== "--inspect")
+    if (process.argv.length !== 3 || !["--inspect", "--inspect-legacy"].includes(process.argv[2]))
       throw new Error("Explicit inspect operation required.");
-    const result = await inspectProductionRecovery(process.env);
+    const result = await inspectProductionRecovery(process.env, { legacy: process.argv[2] === "--inspect-legacy" });
     console.log(JSON.stringify(result));
     // Inspection success is not a successful release or permission to retry.
   } catch {

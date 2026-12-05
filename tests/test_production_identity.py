@@ -104,7 +104,7 @@ class ProductionIdentityTests(unittest.TestCase):
         workflow = (ROOT / ".github/workflows/production-feature-release.yml").read_text()
         worker, app = workflow.split("  release-shopify-app:", 1)
         loader = "load-production-identity.py"
-        self.assertEqual(workflow.count(loader), 2)
+        self.assertEqual(workflow.count(loader), 3)
         self.assertLess(worker.index("Require green CI"), worker.index(loader))
         self.assertLess(worker.index(loader), worker.index("Resolve production Neon direct URL"))
         self.assertLess(app.index("Require exact released source"), app.index(loader))
@@ -136,6 +136,21 @@ class ProductionIdentityTests(unittest.TestCase):
         self.assertEqual(worker.count('node scripts/cloudflare/audit-production-subscriptions.mjs'), 2)
         self.assertEqual(app.count('node scripts/cloudflare/audit-production-subscriptions.mjs'), 1)
         self.assertNotIn("|| node scripts/cloudflare/audit-production-subscriptions.mjs", workflow)
+
+    def test_production_recovery_inspection_has_separate_confirmation_and_no_release_steps(self):
+        workflow = (ROOT / ".github/workflows/production-feature-release.yml").read_text()
+        release, inspect = workflow.split("  inspect-recovery:", 1)
+        self.assertIn("inputs.release_mode == 'worker')", release)
+        self.assertIn("INSPECT_PRODUCTION_RELEASE_RECOVERY' && inputs.release_mode == 'inspect'", inspect)
+        self.assertIn("github.ref == 'refs/heads/main'", inspect)
+        self.assertIn('test "$(git rev-parse HEAD)" = "$EXPECTED_SOURCE_SHA"', inspect)
+        self.assertLess(inspect.index("Require exact green main source"), inspect.index("load-production-identity.py"))
+        self.assertLess(inspect.index("npm ci"), inspect.index("secrets.DATABASE_URL"))
+        self.assertLess(inspect.index("--inspect-legacy"), inspect.index("--preflight"))
+        for forbidden in ("wrangler", "app deploy", "app release", "migrate deploy", "CLOUDFLARE_API_TOKEN", "SHOPIFY_APP_AUTOMATION_TOKEN"):
+            self.assertNotIn(forbidden, inspect)
+        self.assertEqual(inspect.count("refresh-production-offline-tokens.mjs --preflight"), 1)
+        self.assertIn("needs: release-worker", release)
 
     def test_staging_evidence_requires_manual_success_and_actual_refresh_step(self):
         spec = importlib.util.spec_from_file_location("staging_evidence", ROOT / "scripts/cloudflare/verify-production-staging-evidence.py")

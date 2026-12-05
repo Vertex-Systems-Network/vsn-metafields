@@ -249,7 +249,39 @@ export async function rotatePersistAndVerify({ row, pool, clientId, clientSecret
   return verify;
 }
 
-async function main() {
+// All existing offline sessions must be inventoried and probed before the
+// first OAuth mutation. An expired access token may produce 401; it cannot
+// prove that a newly issued credential will be accepted from this runner.
+// 403 (or any other unexpected response) blocks admission even for expired
+// tokens. This is a preflight, not an authorization to retry a failed release.
+export async function preflightProductionTokenInventory(rows, { probe = subscriptionProbe, clock = Date.now } = {}) {
+  if (!Array.isArray(rows) || rows.length === 0) fail("No offline production Shopify sessions were found.");
+  const seen = new Set();
+  for (const row of rows) {
+    const shop = row?.shop;
+    if (typeof shop !== "string" || !/^[a-z0-9][a-z0-9-]{0,62}\.myshopify\.com$/.test(shop) ||
+        seen.has(shop) || typeof row.accessToken !== "string" || !row.accessToken.trim() ||
+        typeof row.refreshToken !== "string" || !row.refreshToken.trim() ||
+        !row.expires || !Number.isFinite(new Date(row.expires).getTime()) ||
+        !row.refreshTokenExpires || !Number.isFinite(new Date(row.refreshTokenExpires).getTime()) ||
+        new Date(row.refreshTokenExpires).getTime() <= clock()) {
+      fail("Production offline inventory is incomplete, duplicated or expired; reconcile before rotation.");
+    }
+    seen.add(shop);
+  }
+  let verified = 0, unauthorized = 0;
+  for (const row of rows) {
+    const result = await probe(row.shop, row.accessToken);
+    if (result?.ok === true && result.status === 200) verified++;
+    else if (result?.ok === false && result.status === 401) unauthorized++;
+    else if (result?.ok === false && result.status === 403)
+      fail("Production Admin API preflight denied (HTTP 403); no OAuth rotation attempted by this invocation. Verify authorized network access before recovery.");
+    else fail("Production Admin API preflight failed; no OAuth rotation attempted by this invocation.");
+  }
+  return { verified, unauthorized, total: rows.length };
+}
+
+async function main({ preflightOnly = false } = {}) {
   const databaseUrl = process.env.DATABASE_URL || "";
   const clientId = process.env.SHOPIFY_API_KEY || "";
   const clientSecret = process.env.SHOPIFY_API_SECRET || "";
@@ -283,8 +315,16 @@ async function main() {
        ORDER BY "shop", "id"`
     );
 
-    if (result.rows.length === 0) {
-      fail("No offline production Shopify sessions were found.");
+    const preflight = await preflightProductionTokenInventory(result.rows);
+    console.log("production_admin_preflight_verified_count=" + preflight.verified);
+    console.log("production_admin_preflight_unauthorized_count=" + preflight.unauthorized);
+    console.log("production_admin_preflight_inventory_count=" + preflight.total);
+    console.log("production_admin_preflight=pass");
+    if (preflightOnly) {
+      console.log("production_oauth_rotation_attempted=false");
+      console.log("production_provider_validity_verified=" + (preflight.unauthorized === 0));
+      console.log("production_release_retry_authorized=false");
+      return;
     }
 
     for (const row of result.rows) {
@@ -389,5 +429,14 @@ async function main() {
 }
 
 if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) {
-  await main();
+  const args = process.argv.slice(2);
+  if (args.length > 1 || (args.length === 1 && args[0] !== "--preflight"))
+    fail("Unknown production token refresh operation.");
+  if (args[0] === "--preflight") {
+    try { await main({ preflightOnly: true }); }
+    catch {
+      console.error("Production read-only Admin API preflight failed; no OAuth rotation attempted; retry not authorized.");
+      process.exitCode = 1;
+    }
+  } else await main();
 }
