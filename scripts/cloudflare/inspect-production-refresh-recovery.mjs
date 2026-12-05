@@ -20,7 +20,8 @@ export async function inspectRecoverySnapshot(client, stagingShop, requiredScope
         FROM public."Session" WHERE "isOnline" = false
         ORDER BY "id" LIMIT $3
       ), inspected AS (
-        SELECT *, CURRENT_TIMESTAMP AT TIME ZONE 'UTC' AS observed_at FROM bounded
+        SELECT *, CURRENT_TIMESTAMP AT TIME ZONE 'UTC' AS observed_at,
+          regexp_split_to_array(btrim(COALESCE("scope", '')), '[[:space:]]*,[[:space:]]*') AS granted_scopes FROM bounded
       )
       SELECT count(DISTINCT "shop")::int AS shop_count,
         count(*)::int AS offline_row_count,
@@ -32,7 +33,11 @@ export async function inspectRecoverySnapshot(client, stagingShop, requiredScope
         count(*) FILTER (WHERE "refreshTokenExpires" IS NULL OR "refreshTokenExpires" <= observed_at)::int AS invalid_refresh_expiry_count,
         count(*) FILTER (WHERE "expires" IS NULL OR "expires" <= observed_at)::int AS expired_access_count,
         count(*) FILTER (WHERE "expires" > observed_at AND "expires" <= observed_at + interval '5 minutes')::int AS near_expiry_count,
-        count(*) FILTER (WHERE NOT ($2::text[] <@ string_to_array(COALESCE("scope", ''), ',')))::int AS missing_scope_count
+        count(*) FILTER (WHERE EXISTS (
+          SELECT 1 FROM unnest($2::text[]) AS required(scope)
+          WHERE NOT (required.scope = ANY(granted_scopes) OR
+            (left(required.scope, 5) = 'read_' AND ('write_' || substr(required.scope, 6)) = ANY(granted_scopes)))
+        ))::int AS missing_scope_count
       FROM inspected
     `, [stagingShop, requiredScopes, MAX_PRODUCTION_AUDIT_SHOPS + 1]);
     let gateAvailable = true;

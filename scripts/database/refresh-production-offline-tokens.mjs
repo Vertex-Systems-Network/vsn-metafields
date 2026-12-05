@@ -89,16 +89,18 @@ export async function refreshOfflineToken({
   beforeAttempt,
   fetchImpl = fetch,
   sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms)),
+  maxAttempts = MAX_ATTEMPTS,
 }) {
   if (!/^[a-z0-9][a-z0-9-]{0,62}\.myshopify\.com$/.test(shop) ||
-      !refreshToken || !clientId || !clientSecret || typeof beforeAttempt !== "function") {
+      !refreshToken || !clientId || !clientSecret || typeof beforeAttempt !== "function" ||
+      !Number.isInteger(maxAttempts) || maxAttempts < 1 || maxAttempts > MAX_ATTEMPTS) {
     fail("Invalid offline token refresh configuration.");
   }
   let lastStatus = "transport";
   // Shopify permits recovery with the previously stored token after transient
   // failures until its replacement is refreshed, subject to the recovery window.
   // Recheck storage before every attempt; do not retry stale credentials.
-  for (let attempt = 1; attempt <= MAX_ATTEMPTS; attempt += 1) {
+  for (let attempt = 1; attempt <= maxAttempts; attempt += 1) {
     await beforeAttempt();
     let response;
     try {
@@ -149,9 +151,9 @@ export async function refreshOfflineToken({
         fail(`Offline token refresh failed: HTTP ${response.status}.`);
       }
     }
-    if (attempt < MAX_ATTEMPTS) await sleep(attempt * 1500);
+    if (attempt < maxAttempts) await sleep(attempt * 1500);
   }
-  fail(`Offline token refresh failed after ${MAX_ATTEMPTS} attempts: ${lastStatus}; reconcile stored session before rerun.`);
+  fail(`Offline token refresh failed after ${maxAttempts} attempts: ${lastStatus}; reconcile stored session before rerun.`);
 }
 
 async function rotateAndPersist({ row, pool, clientId, clientSecret, rotate = refreshOfflineToken, clock = Date.now }) {

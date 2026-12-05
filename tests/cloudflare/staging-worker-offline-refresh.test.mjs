@@ -87,7 +87,7 @@ function harness(row = initial, { oauthStatus = 200, probeStatus = 200 } = {}) {
     assert.equal(init.headers["X-Shopify-Access-Token"], current.accessToken);
     events.push("probe");
     return Response.json({ data: { currentAppInstallation: { app: { apiKey: env.SHOPIFY_API_KEY },
-      accessScopes: required.split(",").map(handle => ({ handle })), activeSubscriptions: [{ id: "synthetic" }] } } }, { status: probeStatus });
+      accessScopes: granted.split(",").map(handle => ({ handle })), activeSubscriptions: [{ id: "synthetic" }] } } }, { status: probeStatus });
   };
   return { events, current: () => current, options: { transaction, fetchImpl, clock: () => now } };
 }
@@ -215,7 +215,7 @@ const production = { ...env, APP_ENV: "production", VSN_DB_TARGET: "neon",
   DIRECT_URL: "postgresql://ci@ep-ci-prod.region.neon.tech/db" };
 const productionRow = shop => ({ ...initial, id: "offline_" + shop, shop });
 function productionHarness({ rows = [productionRow("one.myshopify.com"), productionRow("two.myshopify.com")],
-  failProof = false, incomplete = false } = {}) {
+  failProof = false, incomplete = false, granted = required } = {}) {
   const current = new Map(rows.map(row => [row.shop, { ...row }]));
   const events = [];
   const options = {
@@ -244,7 +244,7 @@ function productionHarness({ rows = [productionRow("one.myshopify.com"), product
         assert.equal(init.body.get("refresh_token"), current.get(shop).refreshToken);
         return Response.json(incomplete ? { access_token: "incomplete" } :
           { access_token: "replacement-access", refresh_token: "replacement-refresh",
-            expires_in: 3600, refresh_token_expires_in: 86400, scope: required });
+            expires_in: 3600, refresh_token_expires_in: 86400, scope: granted });
       }
       assert.equal(events.at(-1), "commit:" + shop);
       assert.equal(init.headers["X-Shopify-Access-Token"], current.get(shop).accessToken);
@@ -449,4 +449,13 @@ test("staging refresh signed freshness is rechecked after durable claim before O
   assert.equal(claims, 1);
   assert.equal(response.status, 401);
   assert.deepEqual(await response.json(), { ok: false, code: "signed_timestamp_outside_window" });
+});
+
+test("production Worker accepts implied read_products but rejects a genuinely missing write grant", async () => {
+  const granted = required.split(",").filter(s => s !== "read_products").join(",");
+  const h = productionHarness({ granted });
+  assert.equal((await reconcileProductionOfflineTokens(production, h.options)).verified, true);
+  const broken = productionHarness({ granted: granted.split(",").filter(s => s !== "write_products").join(",") });
+  await assert.rejects(reconcileProductionOfflineTokens(production, broken.options), /installation verification failed/);
+  assert.equal(broken.events.filter(e => e.startsWith("oauth:")).length, 1);
 });

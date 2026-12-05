@@ -1,5 +1,8 @@
 # @shopify/shopify-app-template-react-router
 
+## Unreleased
+- Add explicitly confirmed single-session legacy recovery canary with commit-before-proof and no deployment; validate effective Shopify granted scopes without changing requested permissions.
+
 ## 2026.02.09
 - Add declarative product metafield definition and demonstrate metafield usage in the product creation flow
 - Add declarative metaobject definition and demonstrate metaobject upsert in the product creation flow

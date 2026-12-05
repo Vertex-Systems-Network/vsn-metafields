@@ -504,12 +504,14 @@ test("real Postgres: read-only recovery inventory detects partial readiness and 
     await insert(pool, row);
     await pool.query('DELETE FROM "ReleaseRefreshGate" WHERE "id"=$1', [id]);
     await pool.query('INSERT INTO "ReleaseRefreshGate" ("id","lastSignedAt","lastAcceptedAt") VALUES ($1,CURRENT_TIMESTAMP,CURRENT_TIMESTAMP)', [id]);
+    await pool.query('UPDATE "Session" SET "scope"=$1 WHERE "id"=$2', ["write_products", row.id]);
     const before = await stored(pool, row);
     const originalClaim = (await pool.query('SELECT * FROM "ReleaseRefreshGate" WHERE "id"=$1', [id])).rows[0];
     const client = await pool.connect();
     try {
       const snapshot = await inspectRecoverySnapshot(client, staging, required);
       assert.ok(snapshot.near_expiry_count >= 1);
+      assert.equal(snapshot.missing_scope_count, 0);
       assert.equal(snapshot.stored_credentials_ready, false);
       assert.equal(snapshot.provider_verified, false);
       assert.equal(snapshot.retry_authorized, false);
