@@ -87,7 +87,7 @@ function harness(row = initial, { oauthStatus = 200, probeStatus = 200 } = {}) {
     assert.equal(init.headers["X-Shopify-Access-Token"], current.accessToken);
     events.push("probe");
     return Response.json({ data: { currentAppInstallation: { app: { apiKey: env.SHOPIFY_API_KEY },
-      accessScopes: granted.split(",").map(handle => ({ handle })), activeSubscriptions: [{ id: "synthetic" }] } } }, { status: probeStatus });
+      accessScopes: required.split(",").map(handle => ({ handle })), activeSubscriptions: [{ id: "synthetic" }] } } }, { status: probeStatus });
   };
   return { events, current: () => current, options: { transaction, fetchImpl, clock: () => now } };
 }
@@ -250,7 +250,7 @@ function productionHarness({ rows = [productionRow("one.myshopify.com"), product
       assert.equal(init.headers["X-Shopify-Access-Token"], current.get(shop).accessToken);
       events.push("probe:" + shop);
       return Response.json({ data: { currentAppInstallation: { app: { apiKey: production.SHOPIFY_API_KEY },
-        accessScopes: required.split(",").map(handle => ({ handle })), activeSubscriptions: [{ id: "synthetic" }] } } },
+        accessScopes: granted.split(",").map(handle => ({ handle })), activeSubscriptions: [{ id: "synthetic" }] } } },
         { status: failProof ? 403 : 200 });
     },
   };

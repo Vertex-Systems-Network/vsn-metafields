@@ -1,10 +1,63 @@
 # Active engineering handoff — Shopify release IP reliability (#493)
 
-Last verified checkpoint: 2026-12-04 PKT. This is a resume guide, not deployment authority. Always reconcile current GitHub branches, PRs, Actions and actual environment before taking action. Follow AGENTS.md and docs/development-release-flow.md. Issue: https://github.com/Vertex-Systems-Network/vsn-metafields/issues/493
+Last verified checkpoint: 2026-12-05 PKT. This is a resume guide, not deployment authority. Always reconcile current GitHub branches, PRs, Actions and actual environment before taking action. Follow AGENTS.md and docs/development-release-flow.md. Issue: https://github.com/Vertex-Systems-Network/vsn-metafields/issues/493
+
+## START HERE — current execution plan and resume checkpoint
+
+This section supersedes the historical next-action paragraphs below. Update this
+section and issue #493 after every material milestone or blocker; record exact
+SHAs, PRs, test evidence, approvals and the first incomplete gate. Do not rely on
+chat history as the sole project record.
+
+### Current verified state (2026-12-05)
+
+- Repository: `Vertex-Systems-Network/vsn-metafields` only.
+- Main: `ffcbebd2418e215c02c4ae0e6bae397c6050d68c` (#529).
+- Development: `c40b0a27eec077ba7bbe88a56913d6d50e98bd64` (#528).
+- Shared tree: `107dd6131de6e401684e1980cca9584d2c3dadf8`.
+- Latest accepted staging: [47511700933](https://github.com/Vertex-Systems-Network/vsn-metafields/actions/runs/47511700933), job 145648231093, exact development SHA above; direct and Worker rotation, subscription parity and META-007 passed. Later trees need fresh acceptance.
+- Last verified live production legacy source: `369b807ea1a502da86672697aa1652539ad13166`, Worker version `125936a2-c643-45ea-afb0-d43cae38d858`. A merge is not a deploy.
+- Failed bootstrap 47503830454/job 145623557380: HTTP 403 after a token pair committed, before baseline snapshot or deployment.
+- Read-only inspection 47516548761/job 145663267170: 6 sessions, all access tokens expired, 6 stored scope mismatches, no missing pairs or expired refresh tokens in storage, 6 HTTP 401, no OAuth. Provider validity and grant correctness are unproven.
+- Operator reported updating temporary AWS network allowlist after dashboard showed blocked Amazon egress. Exact resulting rules and future runner access are not independently verified. Keep enforcement enabled; no unapproved network changes.
+
+### Active task — PR #530
+
+[PR #530](https://github.com/Vertex-Systems-Network/vsn-metafields/pull/530),
+branch `fix/production-legacy-recovery-canary`, initial head
+`96663fbbedaa00c9dc3975b3972de856e37a0659`: single-session recovery and effective
+Shopify grant checks. Quality 47525475518 passed; App Validation 47525475480 failed
+contract smoke tests (job 145690963155): staging proof fixture referenced undefined
+granted; production proof fixture ignored injected grants. This commit corrects
+both fixtures. Consult PR for resulting SHA and fresh CI. Independent review
+not recorded at checkpoint.
+
+### Remaining execution plan (ordered)
+
+| Gate | Status | Acceptance / next action |
+| --- | --- | --- |
+| Staging architecture, coordinated refresh and release safeguards (#494–#527) | Implemented; prior staging passed | Preserve existing guards and evidence. |
+| Recovery inspection (#528–#529) | Implemented; live inspection complete | Preserve stored token pairs; no blind retry. |
+| Scope correction and recovery canary (#530) | In progress | Fresh exact-head CI green; independent review. |
+| Merge #530 to development | Pending | Verify actual merge SHA and push CI. |
+| Fresh isolated staging | Pending | Cloudflare Staging Deploy / development / DEPLOY_DEVELOPMENT_TO_STAGING / coordinated_refresh=true. Require complete acceptance on exact tree. |
+| Promote to main | Pending | PR CI, independent review, exact accepted tree and main push CI. |
+| Single-merchant production recovery | Pending separate authorization | Production Feature Release / main / exact main SHA / recover-canary / RECOVER_ONE_PRODUCTION_OFFLINE_SESSION. At most one rotation, persist before proof; no deploy or billing mutation. |
+| Remaining credential and network assessment | Pending | Canary proves only one shop and runner; reconcile actual grants, remaining shops and legacy SDK concurrency risks. |
+| Production bootstrap | Pending separate authorization | Exact green main, matching staging, healthy legacy mode and reviewed recovery; bootstrap / RELEASE_MAIN_TO_PRODUCTION. Verify all-shop refresh, baseline, additive migrations, health, Worker refresh, parity and Shopify release. |
+| Subsequent Worker-mode acceptance | Pending | Separately authorized worker release; verify coordinated refresh and subscription fingerprint parity. |
+| Temporary allowlist cleanup | Pending separate approval | Verify sustained compatible egress; retain required enforcement. Free Workers do not guarantee exclusive static egress. |
+| Close #493 / return to ordinary META work | Pending | Record residual limits and #488 evidence separately; reconcile authoritative engineering status. |
+
+**Next-chat resume:** read this section and issue #493, reconcile current GitHub
+refs/PRs/Actions, then execute the first incomplete gate. Never reset the plan,
+create another project, self-approve protected changes, or infer deployment from
+merge. Update checkpoint, issue and relevant changelog with material changes.
+Connector cannot dispatch workflows; authorized operator performs manual runs.
 
 ## Goal and constraints
 
-Eliminate intermittent Shopify Admin API IP allowlist failures in the existing release pipeline without paid networking, additional infrastructure or a new deployment workflow, where technically feasible. Keep Local SQLite → isolated staging Cloudflare/Neon/Shopify → protected main/manual production. Preserve every merchant subscription and business data. Do not disable Shopify IP enforcement or widen the allowlist as a workaround. Do not touch package pricing; the owner discussed lower rates but has not specified or approved new prices. Never publish an app version just to recheck a subscription.
+Eliminate intermittent Shopify Admin API IP allowlist failures in the existing release pipeline without paid networking, additional infrastructure or a new deployment workflow, where technically feasible. Keep Local SQLite → isolated staging Cloudflare/Neon/Shopify → protected main/manual production. Preserve every merchant subscription and business data. Do not disable Shopify IP enforcement or make unapproved allowlist changes; separately approved temporary bootstrap access is not a permanent architecture. Do not touch package pricing; the owner discussed lower rates but has not specified or approved new prices. Never publish an app version just to recheck a subscription.
 
 ## Verified evidence
 
@@ -14,7 +67,7 @@ Eliminate intermittent Shopify Admin API IP allowlist failures in the existing r
 - Prior errors resolved in that run: 401 baseline selected all historical offline rows; certified staging shop now isolated, 400 empty POST request contract changed to signed GET, 502 Worker transport compatibility addressed with manual redirect rejection and bound fetch. Exact root causes of the previous runtime exceptions were not independently isolated.
 - This proves read-only staging connectivity on one run, not exclusive static outbound IP, production allowlist behavior, or full META-011/META-012 closure.
 
-## Resume point / next actions
+## Historical phase plan (superseded for execution by START HERE)
 
 1. Phase 2 (in progress): PR #498 merged to development at `465fba21f0fdde9603450963fa5bdbe1fb1d5b68`; all exact-SHA CI passed (47197434060, 47197434122, 47197434154, 47197434064). CAS persistence precedes independent verification. PR #499 merged to development at `34c3999044009758035053f209c246ffbeecd6e9`, exact-SHA CI passed (47200832713, 47200832677, 47200832676). It adds state checks before every OAuth attempt, bounded retries for transient failures, strict shop validation, redirect rejection and sanitized permanent failures. Shopify's [2026-08-28 refresh recovery update](https://shopify.dev/changelog/posts/more-resilient-refreshes-for-expiring-offline-access-tokens) and [retry guidance](https://shopify.dev/docs/apps/build/authentication-authorization/implement-token-exchange) permit recovery with the same stored token after transient failures within eligibility (up to 30 days, original expiry, or use of replacement refresh token). Do not remove all transient retries. Reconcile exact CI/review; no production execution. PR #500 merged at `e848de2db4378e0d23403b9bd0fffa27e31b00fd`; exact post-merge Quality Gates (47202798590) and Staging Readiness (47202798901) passed; App Validation (47202798744) subsequently passed. It adds nonblocking per-shop PostgreSQL transaction advisory locking for participating release CLI invocations, commits CAS persistence before subscription probe, and aborts on contention or uncertain commit. PR #501 merged at `d0d4dc45942dc5ec521dfe81b3f777a8373d32b5`; PR run 47203286445 job 144600481926 real PostgreSQL integration passed; post-merge App Validation 47203774875 and Quality Gates 47203774885 passed. It adds real disposable PostgreSQL integration in existing App Validation: separate pools, same-shop contention before OAuth, different-shop progress, stale-token rejection, rollback release, committed pair visible before probe and preserved after HTTP 403. All OAuth/probes are injected synthetic doubles; no actual Shopify/Neon access. This is not live Worker/SDK serialization evidence. PR #502 merged at `9d698bd6f3e7ed743b9ce4da326be82ff7332600`; exact post-merge App Validation 47206858989, Quality Gates 47206858975 and Staging Readiness 47206859316 all passed. It reuses the release lock and CAS/commit protocol in staging CLI preflight while retaining the dedicated app, scope and installation proof; it preserves a single staging OAuth attempt and rejects redirects. See SDK audit below. Do not enable Worker refresh until SDK coordination is addressed. Database failure after Shopify rotation cannot be made atomic across providers; use documented recovery and stop on permanent errors.
 2. Test safe refresh in isolated staging; existing staging preflight already persists before probe. Design staging-only Worker refresh operation with bounded scope and dedicated authentication, reviewed replay/rate controls, no arbitrary URL/query and no token export. Do not activate production endpoint yet.
