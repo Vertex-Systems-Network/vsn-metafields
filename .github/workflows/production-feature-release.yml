@@ -10,7 +10,7 @@ on:
   workflow_dispatch:
     inputs:
       confirm:
-        description: "RELEASE_MAIN_TO_PRODUCTION; INSPECT_PRODUCTION_RELEASE_RECOVERY; or RECOVER_ONE_PRODUCTION_OFFLINE_SESSION"
+        description: "RELEASE_MAIN_TO_PRODUCTION; INSPECT_PRODUCTION_RELEASE_RECOVERY; INSPECT_PRODUCTION_WORKER_RECOVERY; or RECOVER_ONE_PRODUCTION_OFFLINE_SESSION"
         required: true
         type: string
       source_sha:
@@ -18,7 +18,7 @@ on:
         required: true
         type: string
       release_mode:
-        description: "Legacy release; Worker bootstrap/release; read-only inspect; or one-session legacy recovery canary"
+        description: "Legacy release; Worker bootstrap/release; legacy or Worker read-only inspect; or one-session legacy recovery canary"
         required: true
         type: choice
         default: legacy
@@ -27,6 +27,7 @@ on:
           - bootstrap
           - worker
           - inspect
+          - inspect-worker
           - recover-canary
 
 permissions:
@@ -528,7 +529,7 @@ jobs:
 
 
   inspect-recovery:
-    if: github.ref == 'refs/heads/main' && ((github.event.inputs.confirm == 'INSPECT_PRODUCTION_RELEASE_RECOVERY' && inputs.release_mode == 'inspect') || (github.event.inputs.confirm == 'RECOVER_ONE_PRODUCTION_OFFLINE_SESSION' && inputs.release_mode == 'recover-canary'))
+    if: github.ref == 'refs/heads/main' && ((github.event.inputs.confirm == 'INSPECT_PRODUCTION_RELEASE_RECOVERY' && inputs.release_mode == 'inspect') || (github.event.inputs.confirm == 'INSPECT_PRODUCTION_WORKER_RECOVERY' && inputs.release_mode == 'inspect-worker') || (github.event.inputs.confirm == 'RECOVER_ONE_PRODUCTION_OFFLINE_SESSION' && inputs.release_mode == 'recover-canary'))
     runs-on: ubuntu-24.04
     timeout-minutes: 15
     environment: cloudflare-production
@@ -590,7 +591,45 @@ jobs:
           DIRECT_URL: ${{ secrets.DIRECT_URL }}
         run: python scripts/database/resolve-production-neon-urls.py
 
+      - name: Verify live recovery mode without Shopify calls
+        env:
+          RECOVERY_MODE: ${{ inputs.release_mode }}
+        shell: bash
+        run: |
+          node --input-type=module <<'JS'
+          try {
+            const mode = process.env.RECOVERY_MODE;
+            if (!["inspect", "inspect-worker", "recover-canary"].includes(mode))
+              throw new Error();
+            const response = await fetch(process.env.SHOPIFY_APP_URL + "/healthz", {
+              redirect: "error", signal: AbortSignal.timeout(15000),
+            });
+            if (response.status !== 200) throw new Error();
+            const health = await response.json();
+            const expectedMode = mode === "inspect-worker" ? "worker" : "legacy";
+            if (health?.ok !== true || !/^[a-f0-9]{40}$/.test(health.commitSha || "") ||
+                (health.productionReleaseMode ?? "legacy") !== expectedMode)
+              throw new Error();
+            console.log("production_recovery_live_source=" + health.commitSha);
+            console.log("production_recovery_live_mode=" + expectedMode);
+          } catch {
+            console.error("Production recovery live identity or mode not verified.");
+            process.exitCode = 1;
+          }
+          JS
+
+      - name: Inspect Worker credential inventory and durable refresh cooldown without mutations
+        if: inputs.release_mode == 'inspect-worker'
+        env:
+          DATABASE_URL: ${{ secrets.DATABASE_URL }}
+          SHOPIFY_API_SECRET: ${{ secrets.SHOPIFY_API_SECRET }}
+          VSN_COORDINATED_OFFLINE_AUTH: "1"
+          VSN_PRODUCTION_WORKER_AUDIT: "1"
+          VSN_PRODUCTION_WORKER_REFRESH: "1"
+        run: node scripts/cloudflare/inspect-production-refresh-recovery.mjs --inspect
+
       - name: Inspect legacy production credential inventory without mutations
+        if: inputs.release_mode != 'inspect-worker'
         env:
           DATABASE_URL: ${{ secrets.DATABASE_URL }}
           SHOPIFY_API_SECRET: ${{ secrets.SHOPIFY_API_SECRET }}
