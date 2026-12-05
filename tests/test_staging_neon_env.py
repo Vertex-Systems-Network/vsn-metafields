@@ -192,5 +192,36 @@ class TestStagingGitHubEnv(unittest.TestCase):
         self.assertIn("GITHUB_TOKEN: ${{ github.token }}", workflow)
 
 
+    def test_staging_refresh_rollout_readiness_is_read_only_and_fail_closed(self):
+        root = Path(__file__).resolve().parents[1]
+        spec = importlib.util.spec_from_file_location("verify_staging_refresh_readiness", root / "scripts/cloudflare/verify-staging-refresh-readiness.py")
+        module = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(module)
+        origin = "https://stage.example.workers.dev"
+        sha = "a" * 40
+        env = {"APP_ENV": "staging", "SHOPIFY_APP_URL": origin, "STAGING_APP_URL": origin,
+               "APP_COMMIT_SHA": sha, "VSN_STAGING_WORKER_REFRESH": "1",
+               "VSN_COORDINATED_OFFLINE_AUTH": "1"}
+        healthy = {"ok": True, "service": "vsn-metafields", "commitSha": sha, "plan": module.EXPECTED_PLAN}
+        observed, sleeps = [], []
+        replies = iter([healthy, dict(healthy, commitSha="b" * 40), healthy, healthy, healthy])
+        def fetch(url):
+            observed.append(url)
+            return next(replies)
+        module.verify_readiness(env, fetch=fetch, sleep=sleeps.append)
+        self.assertEqual(observed, [origin + "/healthz"] * 5)
+        self.assertEqual(sleeps, [10] * 4)
+        for override in ({"APP_ENV": "production"}, {"STAGING_APP_URL": "https://other.workers.dev"},
+                         {"VSN_STAGING_WORKER_REFRESH": "0"}, {"APP_COMMIT_SHA": "wrong"}):
+            with self.assertRaises(ValueError):
+                module.verify_readiness(dict(env, **override), fetch=lambda _: self.fail("Unexpected network call"))
+        with self.assertRaisesRegex(ValueError, "three consecutive"):
+            module.verify_readiness(env, fetch=lambda _: dict(healthy, ok=False), sleep=lambda _: None)
+        workflow = (root / ".github/workflows/cloudflare-staging-deploy.yml").read_text()
+        self.assertLess(workflow.index("verify-staging-refresh-readiness.py"),
+                        workflow.index("node scripts/cloudflare/refresh-staging-worker-offline-token.mjs"))
+        self.assertEqual(workflow.count("node scripts/cloudflare/refresh-staging-worker-offline-token.mjs"), 1)
+
+
 if __name__ == "__main__":
     unittest.main()

@@ -56,11 +56,15 @@ export async function handleStagingReleaseRefresh(request, env, { claim, reconci
   const stamp = request.headers.get("X-VSN-Timestamp") || "";
   const signature = request.headers.get("X-VSN-Signature") || "";
   const fresh = () => Math.abs(Math.floor(now() / 1000) - Number(stamp)) <= 60;
-  if (sha !== env.APP_COMMIT_SHA || !/^\d{10}$/.test(stamp) || !fresh() ||
+  if (!/^[a-f0-9]{40}$/.test(sha) || !/^\d{10}$/.test(stamp) ||
       !/^[a-f0-9]{64}$/.test(signature)) return reply(401, { ok: false, code: "unauthorized" });
   const expected = signStagingRefresh(env.SHOPIFY_API_SECRET, sha, stamp, identity);
   if (!timingSafeEqual(Buffer.from(signature, "hex"), Buffer.from(expected, "hex")))
     return reply(401, { ok: false, code: "unauthorized" });
+  // Authenticate the signed values before exposing fixed failure categories.
+  // Neither a stale source nor a stale timestamp is eligible for a claim.
+  if (!fresh()) return reply(401, { ok: false, code: "signed_timestamp_outside_window" });
+  if (sha !== env.APP_COMMIT_SHA) return reply(401, { ok: false, code: "source_mismatch" });
   // Detailed, fixed-name diagnostics are only available after authentication.
   // Disabled or mismatched runtimes never reach the durable claim or OAuth.
   if (!validRefreshEnvironment(env)) return reply(404, { ok: false, code: "refresh_disabled" });
@@ -68,8 +72,9 @@ export async function handleStagingReleaseRefresh(request, env, { claim, reconci
   if (mismatch) return reply(503, { ok: false, code: "runtime_binding_mismatch", binding: mismatch });
   try {
     if (!await emptyBody(request)) return reply(400, { ok: false, code: "invalid_body" });
-    if (!fresh()) return reply(401, { ok: false, code: "unauthorized" });
+    if (!fresh()) return reply(401, { ok: false, code: "signed_timestamp_outside_window" });
     if (!await claim(new Date(Number(stamp) * 1000))) return reply(429, { ok: false, code: "replay_or_cooldown" });
+    if (!fresh()) return reply(401, { ok: false, code: "signed_timestamp_outside_window" });
   } catch { return reply(503, { ok: false, code: "claim_failed" }); }
   try {
     const result = await reconcile();
