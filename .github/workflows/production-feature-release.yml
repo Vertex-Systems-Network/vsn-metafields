@@ -10,7 +10,7 @@ on:
   workflow_dispatch:
     inputs:
       confirm:
-        description: "RELEASE_MAIN_TO_PRODUCTION for release; INSPECT_PRODUCTION_RELEASE_RECOVERY for read-only legacy inspection"
+        description: "RELEASE_MAIN_TO_PRODUCTION; INSPECT_PRODUCTION_RELEASE_RECOVERY; or RECOVER_ONE_PRODUCTION_OFFLINE_SESSION"
         required: true
         type: string
       source_sha:
@@ -18,7 +18,7 @@ on:
         required: true
         type: string
       release_mode:
-        description: "Legacy direct release; Worker bootstrap; Worker release; or read-only recovery inspection"
+        description: "Legacy release; Worker bootstrap/release; read-only inspect; or one-session legacy recovery canary"
         required: true
         type: choice
         default: legacy
@@ -27,6 +27,7 @@ on:
           - bootstrap
           - worker
           - inspect
+          - recover-canary
 
 permissions:
   contents: read
@@ -527,7 +528,7 @@ jobs:
 
 
   inspect-recovery:
-    if: github.ref == 'refs/heads/main' && github.event.inputs.confirm == 'INSPECT_PRODUCTION_RELEASE_RECOVERY' && inputs.release_mode == 'inspect'
+    if: github.ref == 'refs/heads/main' && ((github.event.inputs.confirm == 'INSPECT_PRODUCTION_RELEASE_RECOVERY' && inputs.release_mode == 'inspect') || (github.event.inputs.confirm == 'RECOVER_ONE_PRODUCTION_OFFLINE_SESSION' && inputs.release_mode == 'recover-canary'))
     runs-on: ubuntu-24.04
     timeout-minutes: 15
     environment: cloudflare-production
@@ -538,10 +539,11 @@ jobs:
       VSN_DB_TARGET: neon
       APP_COMMIT_SHA: ${{ github.event.inputs.source_sha }}
     steps:
-      - name: Checkout protected main for read-only inspection
+      - name: Checkout protected main for recovery operations
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           ref: main
+          fetch-depth: 0
           persist-credentials: false
 
       - name: Require exact green main source for inspection
@@ -560,6 +562,12 @@ jobs:
           if not {"validate", "repository-integrity"} <= {r["name"] for r in runs if r["conclusion"] == "success"}:
               raise SystemExit("Inspection requires green exact-main CI.")
           PY
+
+      - name: Require matching live staging acceptance for canary recovery
+        if: inputs.release_mode == 'recover-canary'
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: python scripts/cloudflare/verify-production-staging-evidence.py
 
       - name: Setup Node 22 for inspection
         uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
@@ -589,7 +597,16 @@ jobs:
         run: node scripts/cloudflare/inspect-production-refresh-recovery.mjs --inspect-legacy
 
       - name: Verify approved runner Admin API access without OAuth
+        if: inputs.release_mode == 'inspect'
         env:
           DATABASE_URL: ${{ secrets.DATABASE_URL }}
           SHOPIFY_API_SECRET: ${{ secrets.SHOPIFY_API_SECRET }}
         run: node scripts/database/refresh-production-offline-tokens.mjs --preflight
+
+      - name: Recover and verify one legacy production session without deployment
+        if: inputs.release_mode == 'recover-canary'
+        env:
+          DATABASE_URL: ${{ secrets.DATABASE_URL }}
+          SHOPIFY_API_SECRET: ${{ secrets.SHOPIFY_API_SECRET }}
+          PRODUCTION_RECOVERY_OPERATION: ${{ inputs.confirm }}
+        run: node scripts/database/recover-production-offline-canary.mjs

@@ -77,3 +77,29 @@ unknown (null); no schema repair occurs. A 401 preflight is not provider proof,
 and even a fully successful inspection cannot recreate a prior subscription baseline.
 Run the production release only under separate explicit authorization after recovery
 review; do not assume a fresh runner has the same network access.
+
+## Separately authorized legacy recovery canary (candidate)
+
+Read-only inspection 47516548761 found six expired access tokens and six stored
+scope mismatches, with refresh tokens present and unexpired according to storage.
+An expired-token HTTP 401 cannot prove network access. Shopify documents that a
+write scope includes read access to the same resource (https://shopify.dev/docs/api/usage/access-scopes).
+Keep the certified requested scope string unchanged, but evaluate granted access
+using that implication in the Worker and read-only SQL inspection. This is not
+proof that the six observed scope mismatches were only redundant read grants.
+
+After reviewed promotion, green main CI and exact matching live staging acceptance,
+the existing Production Feature Release workflow has a separately authorized mode:
+`release_mode=recover-canary`, `confirm=RECOVER_ONE_PRODUCTION_OFFLINE_SESSION`,
+exact current main SHA. Requires healthy legacy runtime, certified production
+identity, bounded canonical inventory and read-only preflight. Chooses the same
+lexicographically first shop, not the next expired shop. At most one OAuth attempt
+per invocation, commits the returned pair before checking Shopify app identity,
+actual granted scopes and read-only subscription access. A fresh valid pair is not
+rotated. No migrations, billing or Shopify/Worker release, or network change.
+No merchant domain, raw response or token is printed by the canary CLI. Legacy
+SDK does not participate in the shared lock, so CAS/ambiguous commit still require
+inspection and operator reconciliation. A failed proof may leave a committed
+replacement pair; preserve it. A passing canary proves one shop from one runner,
+not all six shops, historical subscription parity or future runner egress.
+Never rerun automatically, and never treat canary success as bootstrap approval.
