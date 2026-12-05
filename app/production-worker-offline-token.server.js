@@ -1,12 +1,11 @@
 /* global globalThis: readonly */
 import { MAX_PRODUCTION_AUDIT_SHOPS, readProductionAuditIdentity } from "./production-release-audit.server.js";
 import { withOfflineCredentialTransaction } from "./offline-credential-transaction.server.js";
-import { validProductionRefreshScopes } from "./production-refresh-scopes.server.js";
+import { validProductionRefreshScopes, hasGrantedProductionScopes } from "./production-refresh-scopes.server.js";
 
 const SHOP = /^[a-z0-9][a-z0-9-]{0,62}\.myshopify\.com$/;
 
 const scopes = value => String(value || "").split(",").map(s => s.trim()).filter(Boolean);
-const hasScopes = (granted, required) => required.every(scope => granted.includes(scope));
 const validDate = value => value instanceof Date && Number.isFinite(value.getTime());
 const nonempty = value => typeof value === "string" && value.trim().length > 0;
 
@@ -42,7 +41,7 @@ export async function reconcileProductionOfflineTokens(env, {
     const rows = await readSessions(MAX_PRODUCTION_AUDIT_SHOPS + 1);
     if (!Array.isArray(rows) || !rows.length || rows.length > MAX_PRODUCTION_AUDIT_SHOPS ||
         rows.some(row => !ready(row, clock()) || (final &&
-          (row.expires.getTime() <= clock() || !hasScopes(scopes(row.scope), required)))) ||
+          (row.expires.getTime() <= clock() || !hasGrantedProductionScopes(row.scope, required)))) ||
         new Set(rows.map(row => row.shop)).size !== rows.length)
       throw new Error("Production offline session inventory is incomplete.");
     return rows.map(row => row.shop).sort();
@@ -64,7 +63,7 @@ export async function reconcileProductionOfflineTokens(env, {
       const row = rows[0], now = clock();
       if (rows.length !== 1 || row.shop !== shop || !ready(row, now))
         throw new Error("Production offline session changed or is not ready.");
-      if (row.expires.getTime() - now > 300000 && hasScopes(scopes(row.scope), required))
+      if (row.expires.getTime() - now > 300000 && hasGrantedProductionScopes(row.scope, required))
         return { accessToken: row.accessToken, refreshed: false };
 
       requireBudget();
@@ -108,7 +107,7 @@ export async function reconcileProductionOfflineTokens(env, {
     const payload = await proof.json(), installation = payload?.data?.currentAppInstallation;
     if ((payload?.errors != null && (!Array.isArray(payload.errors) || payload.errors.length)) ||
         installation?.app?.apiKey !== identity.appKey || !Array.isArray(installation?.accessScopes) ||
-        !hasScopes(installation.accessScopes.map(scope => scope?.handle), required) ||
+        !hasGrantedProductionScopes(installation.accessScopes.map(scope => scope?.handle), required) ||
         !Array.isArray(installation.activeSubscriptions))
       throw new Error("Production installation verification failed.");
     refreshed += Number(state.refreshed);

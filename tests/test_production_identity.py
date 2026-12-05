@@ -151,6 +151,11 @@ class ProductionIdentityTests(unittest.TestCase):
             self.assertNotIn(forbidden, inspect)
         self.assertEqual(inspect.count("refresh-production-offline-tokens.mjs --preflight"), 1)
         self.assertIn("needs: release-worker", release)
+        self.assertNotIn("recover-canary", release.split("  release-worker:", 1)[1].split("    runs-on:", 1)[0])
+        self.assertIn("RECOVER_ONE_PRODUCTION_OFFLINE_SESSION' && inputs.release_mode == 'recover-canary'", inspect)
+        self.assertLess(inspect.index("Require matching live staging acceptance for canary recovery"), inspect.index("recover-production-offline-canary.mjs"))
+        self.assertIn("if: inputs.release_mode == 'inspect'\n        env:", inspect)
+        self.assertIn("if: inputs.release_mode == 'recover-canary'\n        env:", inspect)
 
     def test_staging_evidence_requires_manual_success_and_actual_refresh_step(self):
         spec = importlib.util.spec_from_file_location("staging_evidence", ROOT / "scripts/cloudflare/verify-production-staging-evidence.py")

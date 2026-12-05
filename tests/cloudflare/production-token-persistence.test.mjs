@@ -242,3 +242,80 @@ test("legacy inspection tolerates a genuinely missing gate schema without assert
     clientFactory: async () => assert.fail("Invalid scope contract"),
   }), /explicit legacy inspection/);
 });
+
+import { hasGrantedProductionScopes } from "../../app/production-refresh-scopes.server.js";
+import { recoverProductionCanary, proveCanaryInstallation } from "../../scripts/database/recover-production-offline-canary.mjs";
+
+test("Shopify write grants imply only matching read grants; configured scope contract remains unchanged", () => {
+  const required = recoveryEnv.SCOPES.split(",");
+  const granted = required.filter(s => s !== "read_products");
+  assert.equal(hasGrantedProductionScopes(granted, required), true);
+  assert.equal(hasGrantedProductionScopes(granted.join(", "), required), true);
+  assert.equal(hasGrantedProductionScopes(granted.filter(s => s !== "write_products").concat("read_products"), required), false);
+  assert.equal(hasGrantedProductionScopes(granted.filter(s => s !== "read_orders"), required), false);
+  assert.equal(hasGrantedProductionScopes([null], required), false);
+});
+
+test("canary OAuth uses a single attempt even on transient failure", async () => {
+  let calls = 0;
+  await assert.rejects(refreshOfflineToken({ ...refreshInput, maxAttempts: 1,
+    fetchImpl: async () => { calls++; return new Response(null, { status: 503 }); } }), /after 1 attempts/);
+  assert.equal(calls, 1);
+});
+
+function canaryFixture({ status = 200, fresh = false, missingScope = false, wrongApp = false } = {}) {
+  const now = 1000000, events = [];
+  const granted = recoveryEnv.SCOPES.split(",").filter(s => s !== "read_products");
+  const env = { ...recoveryEnv, VSN_COORDINATED_OFFLINE_AUTH: "0", VSN_PRODUCTION_WORKER_AUDIT: "0",
+    VSN_PRODUCTION_WORKER_REFRESH: "0", PRODUCTION_RECOVERY_OPERATION: "RECOVER_ONE_PRODUCTION_OFFLINE_SESSION" };
+  const rows = ["one.myshopify.com", "two.myshopify.com"].map(shop => ({ shop, id: "offline_" + shop,
+    accessToken: fresh ? "fresh-test" : "expired-test", refreshToken: "stored-test",
+    expires: new Date(fresh ? now + 3600000 : now - 1), refreshTokenExpires: new Date(now + 86400000), scope: granted.join(",") }));
+  const pool = { query: async (_sql, values) => { assert.deepEqual(values, [21]); events.push("inventory"); return { rows }; },
+    connect: async () => ({ query: async (sql, values) => {
+      if (sql.startsWith("BEGIN")) events.push("begin");
+      else if (sql.includes("pg_try_advisory_xact_lock")) { assert.equal(values[1], rows[0].shop); return { rows: [{ held: true }] }; }
+      else if (sql.startsWith("SELECT 1")) return { rowCount: 1 };
+      else if (sql.startsWith('UPDATE "Session"')) { assert.equal(values[7], rows[0].shop); events.push("persist"); return { rowCount: 1 }; }
+      else if (sql === "COMMIT") events.push("commit");
+      return {};
+    }, release: () => {} }) };
+  const fetchImpl = async (url, init) => {
+    if (url.endsWith("/healthz")) return Response.json({ ok: true, commitSha: "a".repeat(40) });
+    const shop = new URL(url).hostname;
+    if (url.endsWith("/admin/oauth/access_token")) {
+      events.push("oauth:" + shop);
+      return Response.json({ access_token: "new-test", refresh_token: "new-refresh", expires_in: 3600,
+        refresh_token_expires_in: 86400, scope: granted.join(",") });
+    }
+    if (init.headers["X-Shopify-Access-Token"] === "expired-test") return new Response(null, { status: 401 });
+    events.push("proof:" + shop);
+    if (status !== 200) return new Response(null, { status });
+    return Response.json({ data: { currentAppInstallation: { app: { apiKey: wrongApp ? "foreign" : env.SHOPIFY_API_KEY },
+      accessScopes: (missingScope ? ["read_products"] : granted).map(handle => ({ handle })), activeSubscriptions: [] } } });
+  };
+  return { env, options: { pool, fetchImpl, clock: () => now }, events };
+}
+
+test("legacy recovery canary commits exactly one deterministic pair before provider proof and never authorizes release", async () => {
+  const h = canaryFixture();
+  const result = await recoverProductionCanary(h.env, h.options);
+  assert.deepEqual(result, { inventory_count: 2, verified_count: 1, rotated_count: 1,
+    provider_verified: true, subscription_count: 0, release_authorized: false, retry_authorized: false });
+  assert.deepEqual(h.events, ["inventory", "begin", "oauth:one.myshopify.com", "persist", "commit", "proof:one.myshopify.com"]);
+  const fresh = canaryFixture({ fresh: true });
+  assert.equal((await recoverProductionCanary(fresh.env, fresh.options)).rotated_count, 0);
+  assert.equal(fresh.events.some(e => e.startsWith("oauth:")), false);
+});
+
+test("canary denies missing explicit intent and stops after one committed pair on failed proof", async () => {
+  const h = canaryFixture();
+  await assert.rejects(recoverProductionCanary({ ...h.env, PRODUCTION_RECOVERY_OPERATION: "" }, h.options), /certified legacy/i);
+  assert.deepEqual(h.events, []);
+  for (const config of [{ status: 403 }, { missingScope: true }, { wrongApp: true }]) {
+    const broken = canaryFixture(config);
+    await assert.rejects(recoverProductionCanary(broken.env, broken.options));
+    assert.equal(broken.events.filter(e => e.startsWith("oauth:")).length, 1);
+    assert.equal(broken.events.includes("commit"), true);
+  }
+});
