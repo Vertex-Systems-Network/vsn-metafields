@@ -17,10 +17,20 @@ on:
         description: "Exact 40-character protected main HEAD SHA to release"
         required: true
         type: string
+      release_mode:
+        description: "Legacy direct release; first-time Worker bootstrap; or subsequent Worker release"
+        required: true
+        type: choice
+        default: legacy
+        options:
+          - legacy
+          - bootstrap
+          - worker
 
 permissions:
   contents: read
   checks: read
+  actions: read
 
 concurrency:
   group: production-feature-release
@@ -36,20 +46,21 @@ jobs:
       subscription_digest: ${{ steps.pre-subscriptions.outputs.subscription_snapshot_digest }}
       subscription_shop_count: ${{ steps.pre-subscriptions.outputs.subscription_shop_count }}
       subscription_active_count: ${{ steps.pre-subscriptions.outputs.subscription_active_count }}
+      previous_version_id: ${{ steps.pre-recovery-evidence.outputs.version_id }}
+      previous_source_sha: ${{ steps.previous-identity.outputs.source_sha }}
+      previous_release_mode: ${{ steps.previous-identity.outputs.release_mode }}
+      released_version_id: ${{ steps.worker-recovery-evidence.outputs.version_id }}
+      session_count: ${{ steps.migrations.outputs.session_count }}
+      pending_migrations: ${{ steps.migrations.outputs.pending_migrations }}
     env:
       CI: "true"
       EXPECTED_SOURCE_SHA: ${{ github.event.inputs.source_sha }}
+      RELEASE_MODE: ${{ inputs.release_mode }}
       CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
       CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
       DATABASE_URL: ${{ secrets.DATABASE_URL }}
       DIRECT_URL: ${{ secrets.DIRECT_URL }}
       SHOPIFY_API_SECRET: ${{ secrets.SHOPIFY_API_SECRET }}
-      SHOPIFY_API_KEY: f5266ba8dba403005deb695fedad053a
-      SHOPIFY_APP_URL: https://vsn-metafields-production.vertexsystemsnetwork.workers.dev
-      SCOPES: read_products,write_metaobject_definitions,write_metaobjects,write_products,read_orders
-      STAGING_NEON_ENDPOINT_ID: ep-snowy-surf-b3gxl2wf
-      EXPECTED_PRODUCTION_ENDPOINT_ID: ep-flat-mouse-b5z1wu54
-      WORKER_NAME: vsn-metafields-production
 
     steps:
       - name: Checkout protected main
@@ -92,11 +103,20 @@ jobs:
           print("production_release_ci=pass")
           PY
 
+      - name: Require matching live staging acceptance for Worker release
+        if: inputs.release_mode != 'legacy'
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: python scripts/cloudflare/verify-production-staging-evidence.py
+
       - name: Setup Node 22
         uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
         with:
           node-version: "22.13.0"
           cache: npm
+
+      - name: Load certified production identity from configuration
+        run: python scripts/cloudflare/load-production-identity.py
 
       - name: Resolve production Neon direct URL
         run: python scripts/database/resolve-production-neon-urls.py
@@ -151,18 +171,29 @@ jobs:
         run: npx prisma validate
 
       - name: Verify current live Worker and record rollback version
+        id: previous-identity
         shell: bash
         run: |
           set -euo pipefail
           curl -fsS --retry 5 --retry-all-errors "$SHOPIFY_APP_URL/healthz" > /tmp/pre-health.json
           python - <<'PY'
-          import json, os
+          import json, os, re
           payload = json.load(open("/tmp/pre-health.json"))
           if payload.get("ok") is not True:
               raise SystemExit("Current production Worker is unhealthy; refusing to release.")
+          sha = payload.get("commitSha")
+          if not isinstance(sha, str) or not re.fullmatch(r"[a-f0-9]{40}", sha):
+              raise SystemExit("Current production Worker has no certified source SHA.")
+          mode = os.environ["RELEASE_MODE"]
+          live_mode = payload.get("productionReleaseMode", "legacy")
+          if mode not in ("legacy", "bootstrap", "worker") or live_mode != ("worker" if mode == "worker" else "legacy"):
+              raise SystemExit("Release mode does not match current live Worker; no automatic fallback.")
           with open(os.environ["GITHUB_ENV"], "a", encoding="utf-8") as handle:
-              handle.write(f"PREVIOUS_SOURCE_SHA={payload.get('commitSha')}\n")
-          print(f"production_previous_source={payload.get('commitSha')}")
+              handle.write(f"PREVIOUS_SOURCE_SHA={sha}\n")
+              handle.write(f"PREVIOUS_RELEASE_MODE={live_mode}\n")
+          with open(os.environ["GITHUB_OUTPUT"], "a", encoding="utf-8") as handle:
+              handle.write(f"source_sha={sha}\nrelease_mode={live_mode}\n")
+          print(f"production_previous_source={sha}")
           PY
           npx --yes wrangler@4.141.0 deployments list --name "$WORKER_NAME" --json > /tmp/deployments.json
           PREVIOUS_VERSION_ID="$(python - <<'PY'
@@ -170,6 +201,8 @@ jobs:
           deployments = json.load(open("/tmp/deployments.json"))
           latest = max(deployments, key=lambda d: d["created_on"])
           versions = sorted(latest["versions"], key=lambda v: -v.get("percentage", 0))
+          if len(versions) != 1 or versions[0].get("percentage") != 100:
+              raise SystemExit("Production release requires a single 100% rollback target.")
           print(versions[0]["version_id"])
           PY
           )"
@@ -178,17 +211,46 @@ jobs:
           echo "production_rollback_version=$PREVIOUS_VERSION_ID"
 
       - name: Refresh expired production offline Shopify tokens
-        run: node scripts/database/refresh-production-offline-tokens.mjs
+        shell: bash
+        run: |
+          set -euo pipefail
+          if [[ "$RELEASE_MODE" == worker ]]; then
+            bash scripts/cloudflare/run-production-worker-release.sh "$PREVIOUS_SOURCE_SHA" refresh
+          else
+            node scripts/database/refresh-production-offline-tokens.mjs
+          fi
 
       - name: Snapshot existing merchant subscriptions
         id: pre-subscriptions
-        run: node scripts/cloudflare/audit-production-subscriptions.mjs
+        shell: bash
+        run: |
+          set -euo pipefail
+          if [[ "$RELEASE_MODE" == worker ]]; then
+            bash scripts/cloudflare/run-production-worker-release.sh "$PREVIOUS_SOURCE_SHA" audit-snapshot
+          else
+            node scripts/cloudflare/audit-production-subscriptions.mjs
+          fi
 
       - name: Require only additive pending migrations
         id: migrations
         env:
           MODE: before
         run: node scripts/database/verify-additive-migrations.mjs
+
+      - name: Record verified pre-deployment recovery evidence
+        id: pre-recovery-evidence
+        env:
+          EXPECTED_SUBSCRIPTION_SNAPSHOT_DIGEST: ${{ steps.pre-subscriptions.outputs.subscription_snapshot_digest }}
+          EXPECTED_SUBSCRIPTION_SHOP_COUNT: ${{ steps.pre-subscriptions.outputs.subscription_shop_count }}
+          EXPECTED_ACTIVE_SUBSCRIPTION_COUNT: ${{ steps.pre-subscriptions.outputs.subscription_active_count }}
+          EXPECTED_SESSION_COUNT: ${{ steps.migrations.outputs.session_count }}
+          PENDING_MIGRATIONS: ${{ steps.migrations.outputs.pending_migrations }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          npx --yes wrangler@4.141.0 deployments list --name "$WORKER_NAME" --json > /tmp/recovery-deployments.json
+          curl -fsS --retry 5 --retry-all-errors "$SHOPIFY_APP_URL/healthz" > /tmp/recovery-health.json
+          node scripts/cloudflare/record-production-release-evidence.mjs before /tmp/recovery-deployments.json /tmp/recovery-health.json
 
       - name: Apply additive production migrations
         shell: bash
@@ -228,6 +290,11 @@ jobs:
         shell: bash
         run: |
           set -euo pipefail
+          case "$RELEASE_MODE" in
+            legacy) ENABLE_WORKER_RELEASE=0 ;;
+            bootstrap|worker) ENABLE_WORKER_RELEASE=1 ;;
+            *) exit 1 ;;
+          esac
           echo "WORKER_DEPLOYED=true" >> "$GITHUB_ENV"
           npx --yes wrangler@4.141.0 deploy \
             --config wrangler.production.jsonc \
@@ -236,7 +303,18 @@ jobs:
             --var "SHOPIFY_APP_URL:$SHOPIFY_APP_URL" \
             --var "SCOPES:$SCOPES" \
             --var "APP_COMMIT_SHA:$EXPECTED_SOURCE_SHA" \
-            --var "NODE_ENV:production"
+            --var "NODE_ENV:production" \
+            --var "APP_ENV:production" \
+            --var "VSN_DB_TARGET:neon" \
+            --var "PRODUCTION_APP_URL:$PRODUCTION_APP_URL" \
+            --var "PRODUCTION_SHOPIFY_API_KEY:$PRODUCTION_SHOPIFY_API_KEY" \
+            --var "PRODUCTION_NEON_ENDPOINT_ID:$PRODUCTION_NEON_ENDPOINT_ID" \
+            --var "STAGING_APP_URL:$STAGING_APP_URL" \
+            --var "STAGING_SHOP:$STAGING_SHOP" \
+            --var "STAGING_NEON_ENDPOINT_ID:$STAGING_NEON_ENDPOINT_ID" \
+            --var "VSN_COORDINATED_OFFLINE_AUTH:$ENABLE_WORKER_RELEASE" \
+            --var "VSN_PRODUCTION_WORKER_AUDIT:$ENABLE_WORKER_RELEASE" \
+            --var "VSN_PRODUCTION_WORKER_REFRESH:$ENABLE_WORKER_RELEASE"
 
       - name: Verify released Worker health and billing contract
         shell: bash
@@ -256,6 +334,9 @@ jobs:
                       raise RuntimeError("released Worker unhealthy")
                   if payload.get("commitSha") != os.environ["EXPECTED_SOURCE_SHA"]:
                       raise RuntimeError(f"source mismatch: {payload.get('commitSha')!r}")
+                  expected_mode = "legacy" if os.environ["RELEASE_MODE"] == "legacy" else "worker"
+                  if payload.get("productionReleaseMode") != expected_mode:
+                      raise RuntimeError("release capability mismatch")
                   if payload.get("plan") != expected_plan:
                       raise RuntimeError("billing contract mismatch")
                   break
@@ -266,12 +347,41 @@ jobs:
           print("production_release_health=pass")
           PY
 
+      - name: Verify bootstrap Worker refresh
+        if: inputs.release_mode == 'bootstrap'
+        run: bash scripts/cloudflare/run-production-worker-release.sh "$EXPECTED_SOURCE_SHA" refresh
+
       - name: Verify existing merchant subscriptions are unchanged
         env:
           EXPECTED_SUBSCRIPTION_SNAPSHOT_DIGEST: ${{ steps.pre-subscriptions.outputs.subscription_snapshot_digest }}
           EXPECTED_SUBSCRIPTION_SHOP_COUNT: ${{ steps.pre-subscriptions.outputs.subscription_shop_count }}
           EXPECTED_ACTIVE_SUBSCRIPTION_COUNT: ${{ steps.pre-subscriptions.outputs.subscription_active_count }}
-        run: node scripts/cloudflare/audit-production-subscriptions.mjs
+        shell: bash
+        run: |
+          set -euo pipefail
+          if [[ "$RELEASE_MODE" == legacy ]]; then
+            node scripts/cloudflare/audit-production-subscriptions.mjs
+          else
+            # The durable audit claim survives deployment. Wait before a new claim;
+            # never retry or fall back when an authenticated request fails.
+            if [[ "$RELEASE_MODE" == worker ]]; then sleep 100; fi
+            bash scripts/cloudflare/run-production-worker-release.sh "$EXPECTED_SOURCE_SHA" audit-verify
+          fi
+
+      - name: Record verified Worker recovery evidence
+        id: worker-recovery-evidence
+        env:
+          EXPECTED_SUBSCRIPTION_SNAPSHOT_DIGEST: ${{ steps.pre-subscriptions.outputs.subscription_snapshot_digest }}
+          EXPECTED_SUBSCRIPTION_SHOP_COUNT: ${{ steps.pre-subscriptions.outputs.subscription_shop_count }}
+          EXPECTED_ACTIVE_SUBSCRIPTION_COUNT: ${{ steps.pre-subscriptions.outputs.subscription_active_count }}
+          EXPECTED_SESSION_COUNT: ${{ steps.migrations.outputs.session_count }}
+          PENDING_MIGRATIONS: ${{ steps.migrations.outputs.pending_migrations }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          npx --yes wrangler@4.141.0 deployments list --name "$WORKER_NAME" --json > /tmp/recovery-deployments.json
+          curl -fsS --retry 5 --retry-all-errors "$SHOPIFY_APP_URL/healthz" > /tmp/recovery-health.json
+          node scripts/cloudflare/record-production-release-evidence.mjs worker /tmp/recovery-deployments.json /tmp/recovery-health.json
 
       - name: Roll back the Worker if any post-deploy check failed
         if: failure() && env.WORKER_DEPLOYED == 'true'
@@ -282,7 +392,14 @@ jobs:
             --name "$WORKER_NAME" \
             --message "Automatic rollback: release $EXPECTED_SOURCE_SHA failed checks" \
             --yes
-          curl -fsS --retry 5 --retry-all-errors "$SHOPIFY_APP_URL/healthz"
+          curl -fsS --retry 5 --retry-all-errors "$SHOPIFY_APP_URL/healthz" > /tmp/rollback-health.json
+          python - <<'PY'
+          import json, os
+          payload = json.load(open("/tmp/rollback-health.json"))
+          if (payload.get("ok") is not True or payload.get("commitSha") != os.environ["PREVIOUS_SOURCE_SHA"]
+                  or payload.get("productionReleaseMode", "legacy") != os.environ["PREVIOUS_RELEASE_MODE"]):
+              raise SystemExit("Rollback runtime identity not verified.")
+          PY
           echo "production_release_rolled_back_to=$PREVIOUS_VERSION_ID"
 
       - name: Remove ephemeral production secrets file
@@ -299,6 +416,7 @@ jobs:
             echo "- Pending migrations applied: \`${{ steps.migrations.outputs.pending_migrations }}\`"
             echo "- Session rows preserved: ${{ steps.migrations.outputs.session_count }}"
             echo "- Subscription digest unchanged: \`${{ steps.pre-subscriptions.outputs.subscription_snapshot_digest }}\`"
+            echo "- Release mode: $RELEASE_MODE"
             echo "- Billing mutation performed: no"
           } >> "$GITHUB_STEP_SUMMARY"
 
@@ -310,9 +428,9 @@ jobs:
     env:
       CI: "true"
       EXPECTED_SOURCE_SHA: ${{ github.event.inputs.source_sha }}
+      RELEASE_MODE: ${{ inputs.release_mode }}
       SHOPIFY_APP_AUTOMATION_TOKEN: ${{ secrets.SHOPIFY_APP_AUTOMATION_TOKEN }}
       DATABASE_URL: ${{ secrets.DATABASE_URL }}
-      SHOPIFY_APP_URL: https://vsn-metafields-production.vertexsystemsnetwork.workers.dev
 
     steps:
       - name: Checkout protected main
@@ -320,6 +438,18 @@ jobs:
         with:
           ref: ${{ github.event.inputs.source_sha }}
           persist-credentials: false
+
+      - name: Require exact released source
+        run: test "$(git rev-parse HEAD)" = "$EXPECTED_SOURCE_SHA"
+
+      - name: Load certified production identity from configuration
+        run: python scripts/cloudflare/load-production-identity.py
+
+      - name: Resolve production Neon direct URL for Worker verification
+        if: inputs.release_mode != 'legacy'
+        env:
+          DIRECT_URL: ${{ secrets.DIRECT_URL }}
+        run: python scripts/database/resolve-production-neon-urls.py
 
       - name: Setup Node 22
         uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
@@ -339,6 +469,7 @@ jobs:
           test "$SHA" = "$EXPECTED_SOURCE_SHA" || { echo "Production Worker is not on $EXPECTED_SOURCE_SHA." >&2; exit 1; }
 
       - name: Release production Shopify app config and theme extension
+        id: shopify-release
         shell: bash
         run: |
           set -euo pipefail
@@ -353,10 +484,43 @@ jobs:
             --version "$VERSION" \
             --allow-updates
           echo "production_shopify_version=$VERSION"
+          echo "version=$VERSION" >> "$GITHUB_OUTPUT"
 
       - name: Verify existing merchant subscriptions are unchanged after app release
         env:
           EXPECTED_SUBSCRIPTION_SNAPSHOT_DIGEST: ${{ needs.release-worker.outputs.subscription_digest }}
           EXPECTED_SUBSCRIPTION_SHOP_COUNT: ${{ needs.release-worker.outputs.subscription_shop_count }}
           EXPECTED_ACTIVE_SUBSCRIPTION_COUNT: ${{ needs.release-worker.outputs.subscription_active_count }}
-        run: node scripts/cloudflare/audit-production-subscriptions.mjs
+          SHOPIFY_API_SECRET: ${{ secrets.SHOPIFY_API_SECRET }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          if [[ "$RELEASE_MODE" == legacy ]]; then
+            node scripts/cloudflare/audit-production-subscriptions.mjs
+          else
+            sleep 100
+            bash scripts/cloudflare/run-production-worker-release.sh "$EXPECTED_SOURCE_SHA" audit-verify
+          fi
+
+      - name: Record completed production recovery evidence
+        id: complete-recovery-evidence
+        env:
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+          PREVIOUS_VERSION_ID: ${{ needs.release-worker.outputs.previous_version_id }}
+          PREVIOUS_SOURCE_SHA: ${{ needs.release-worker.outputs.previous_source_sha }}
+          PREVIOUS_RELEASE_MODE: ${{ needs.release-worker.outputs.previous_release_mode }}
+          RELEASED_VERSION_ID: ${{ needs.release-worker.outputs.released_version_id }}
+          SHOPIFY_RELEASE_VERSION: ${{ steps.shopify-release.outputs.version }}
+          EXPECTED_SUBSCRIPTION_SNAPSHOT_DIGEST: ${{ needs.release-worker.outputs.subscription_digest }}
+          EXPECTED_SUBSCRIPTION_SHOP_COUNT: ${{ needs.release-worker.outputs.subscription_shop_count }}
+          EXPECTED_ACTIVE_SUBSCRIPTION_COUNT: ${{ needs.release-worker.outputs.subscription_active_count }}
+          EXPECTED_SESSION_COUNT: ${{ needs.release-worker.outputs.session_count }}
+          PENDING_MIGRATIONS: ${{ needs.release-worker.outputs.pending_migrations }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          npx --yes wrangler@4.141.0 deployments list --name "$WORKER_NAME" --json > /tmp/recovery-deployments.json
+          curl -fsS --retry 5 --retry-all-errors "$SHOPIFY_APP_URL/healthz" > /tmp/recovery-health.json
+          node scripts/cloudflare/record-production-release-evidence.mjs complete /tmp/recovery-deployments.json /tmp/recovery-health.json
+

@@ -14,6 +14,11 @@ on:
         description: "Type DEPLOY_DEVELOPMENT_TO_STAGING to deploy the development branch to isolated staging"
         required: true
         type: string
+      coordinated_refresh:
+        description: "Explicitly opt in to isolated staging SDK/Worker refresh acceptance (manual staging confirmation only)"
+        required: false
+        type: boolean
+        default: false
 
 permissions:
   contents: read
@@ -31,6 +36,8 @@ jobs:
     environment: cloudflare-staging
     env:
       CI: "true"
+      APP_ENV: staging
+      VSN_DB_TARGET: neon
       CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
       CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
       DATABASE_URL: ${{ secrets.DATABASE_URL }}
@@ -38,9 +45,7 @@ jobs:
       SHOPIFY_API_SECRET: ${{ secrets.SHOPIFY_API_SECRET }}
       SHOPIFY_API_KEY: ${{ secrets.SHOPIFY_API_KEY }}
       SHOPIFY_APP_URL: ${{ secrets.SHOPIFY_APP_URL }}
-      STAGING_SHOP: staging-oath3rth.myshopify.com
       SCOPES: ${{ secrets.SCOPES }}
-      STAGING_NEON_ENDPOINT_ID: ep-snowy-surf-b3gxl2wf
 
     steps:
       - name: Checkout development source
@@ -67,6 +72,15 @@ jobs:
       - name: Pin staging database SSL mode
         shell: bash
         run: python scripts/cloudflare/pin-staging-neon-ssl.py
+
+      - name: Load certified staging identity from configuration
+        run: python scripts/cloudflare/load-staging-identity.py
+
+      - name: Validate explicit staging refresh acceptance configuration
+        env:
+          VSN_REQUEST_COORDINATED_REFRESH: ${{ github.event_name == 'workflow_dispatch' && inputs.coordinated_refresh == true }}
+          VSN_STAGING_DEPLOY_CONFIRMATION: ${{ github.event.inputs.confirm }}
+        run: python scripts/cloudflare/configure-staging-refresh.py
 
       - name: Require staging-only credentials and bindings
         shell: bash
@@ -177,7 +191,7 @@ jobs:
         shell: bash
         run: |
           set -euo pipefail
-          npx --yes wrangler@4.141.0 deploy             --secrets-file /tmp/vsn-metafields-staging-secrets.json             --var "SHOPIFY_API_KEY:$SHOPIFY_API_KEY"             --var "SHOPIFY_APP_URL:$SHOPIFY_APP_URL"             --var "SCOPES:$SCOPES"             --var "APP_ENV:staging"             --var "APP_COMMIT_SHA:$APP_COMMIT_SHA"
+          npx --yes wrangler@4.141.0 deploy             --secrets-file /tmp/vsn-metafields-staging-secrets.json             --var "SHOPIFY_API_KEY:$SHOPIFY_API_KEY"             --var "SHOPIFY_APP_URL:$SHOPIFY_APP_URL"             --var "SCOPES:$SCOPES"             --var "APP_ENV:staging"             --var "APP_COMMIT_SHA:$APP_COMMIT_SHA" --var "STAGING_SHOP:$STAGING_SHOP" --var "PRODUCTION_SHOP:$PRODUCTION_SHOP" --var "STAGING_APP_URL:$STAGING_APP_URL" --var "PRODUCTION_SHOPIFY_API_KEY:$PRODUCTION_SHOPIFY_API_KEY" --var "STAGING_NEON_ENDPOINT_ID:$STAGING_NEON_ENDPOINT_ID" --var "PRODUCTION_NEON_ENDPOINT_ID:$PRODUCTION_NEON_ENDPOINT_ID" --var "VSN_COORDINATED_OFFLINE_AUTH:$VSN_COORDINATED_OFFLINE_AUTH" --var "VSN_STAGING_WORKER_REFRESH:$VSN_STAGING_WORKER_REFRESH" --var "VSN_DB_TARGET:$VSN_DB_TARGET"
 
       - name: Verify deployed staging runtime contract
         shell: bash
@@ -239,6 +253,15 @@ jobs:
                       raise
                   time.sleep(attempt * 2)
           PY
+
+      - name: Verify explicitly enabled staging Worker refresh
+        if: github.event_name == 'workflow_dispatch' && inputs.coordinated_refresh == true
+        shell: bash
+        run: |
+          set -euo pipefail
+          test "$VSN_STAGING_WORKER_REFRESH" = "1"
+          python scripts/cloudflare/verify-staging-refresh-readiness.py
+          STAGING_WORKER_SOURCE_SHA="$APP_COMMIT_SHA" node scripts/cloudflare/refresh-staging-worker-offline-token.mjs
 
       - name: Resolve isolated staging shop from session store
         id: staging-shop
@@ -358,6 +381,15 @@ jobs:
           print(f"staging_stored_sessions={session.get('storedSessionCount')}")
           print(f"staging_active_subscriptions={subscriptions.get('activeCount')}")
           PY
+
+      - name: Compare staging Worker subscription fingerprint with certified staging baseline
+        shell: bash
+        run: |
+          set -euo pipefail
+          BASELINE="$(mktemp)"
+          trap 'rm -f "$BASELINE"' EXIT
+          GITHUB_OUTPUT="$BASELINE" node scripts/cloudflare/audit-staging-subscriptions.mjs
+          node scripts/cloudflare/verify-staging-release-subscription-audit.mjs "$BASELINE"
 
       - name: Remove ephemeral secrets file
         if: always()

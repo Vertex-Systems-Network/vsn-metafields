@@ -6,7 +6,7 @@ const model = (path, name) => {
   if (!match) throw new Error(`${name} model missing in ${path}`);
   return match[1].trim().replace(/\s+/g, " ");
 };
-for (const name of ["Session", "MetafieldJob", "PrivacyRequest"]) {
+for (const name of ["Session", "MetafieldJob", "PrivacyRequest", "ReleaseRefreshGate"]) {
   if (
     model("prisma/schema.prisma", name) !==
     model("prisma/local/schema.prisma", name)
@@ -16,4 +16,4 @@ for (const name of ["Session", "MetafieldJob", "PrivacyRequest"]) {
     );
   }
 }
-console.log("Local SQLite and Neon Session, MetafieldJob and PrivacyRequest models match.");
+console.log("Local SQLite and Neon Session, MetafieldJob, PrivacyRequest and ReleaseRefreshGate models match.");

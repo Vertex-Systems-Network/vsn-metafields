@@ -108,6 +108,61 @@ class TestStagingGitHubEnv(unittest.TestCase):
                 with self.assertRaisesRegex(ValueError, "Invalid"):
                     module.verify_source_sha(sha, malformed, "refs/heads/development")
 
+    def test_certified_identity_is_loaded_from_configuration(self):
+        root = Path(__file__).resolve().parents[1]
+        spec = importlib.util.spec_from_file_location("load_staging_identity", root / "scripts/cloudflare/load-staging-identity.py")
+        identity = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(identity)
+        import tomllib
+        stage = tomllib.loads((root / "shopify.app.cloudflare-staging.toml").read_text())
+        env = {"SHOPIFY_APP_URL": stage["application_url"], "SHOPIFY_API_KEY": "synthetic-stage",
+               "DATABASE_URL": STAGING, "DIRECT_URL": DIRECT}
+        values = identity.identity_bindings(root, env)
+        self.assertEqual(values["STAGING_APP_URL"], stage["application_url"])
+        self.assertNotEqual(values["STAGING_SHOP"], values["PRODUCTION_SHOP"])
+        self.assertNotEqual(values["STAGING_NEON_ENDPOINT_ID"], values["PRODUCTION_NEON_ENDPOINT_ID"])
+        for changes in ({"SHOPIFY_API_KEY": values["PRODUCTION_SHOPIFY_API_KEY"]},
+                        {"SHOPIFY_APP_URL": "https://other.workers.dev"},
+                        {"DATABASE_URL": DIRECT}, {"DIRECT_URL": STAGING}):
+            with self.assertRaises(ValueError):
+                identity.identity_bindings(root, dict(env, **changes))
+
+    def test_coordinated_refresh_requires_explicit_manual_confirmation_and_existing_secret(self):
+        root = Path(__file__).resolve().parents[1]
+        spec = importlib.util.spec_from_file_location("configure_staging_refresh", root / "scripts/cloudflare/configure-staging-refresh.py")
+        module = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(module)
+        disabled = {"VSN_COORDINATED_OFFLINE_AUTH": "0", "VSN_STAGING_WORKER_REFRESH": "0"}
+        self.assertEqual(module.refresh_flags({}), disabled)
+        env = {"VSN_REQUEST_COORDINATED_REFRESH": "true", "GITHUB_EVENT_NAME": "workflow_dispatch",
+               "GITHUB_REF": "refs/heads/development", "APP_ENV": "staging",
+               "VSN_STAGING_DEPLOY_CONFIRMATION": "DEPLOY_DEVELOPMENT_TO_STAGING",
+               "SHOPIFY_API_SECRET": "synthetic"}
+        self.assertEqual(module.refresh_flags(env), {"VSN_COORDINATED_OFFLINE_AUTH": "1", "VSN_STAGING_WORKER_REFRESH": "1"})
+        self.assertEqual(module.refresh_flags(dict(env, VSN_REQUEST_COORDINATED_REFRESH="false")), disabled)
+        for changes in ({"GITHUB_EVENT_NAME": "push"}, {"GITHUB_REF": "refs/heads/main"},
+                        {"APP_ENV": "production"}, {"VSN_STAGING_DEPLOY_CONFIRMATION": ""},
+                        {"VSN_STAGING_DEPLOY_CONFIRMATION": "wrong"}, {"SHOPIFY_API_SECRET": ""},
+                        {"SHOPIFY_API_SECRET": " "},
+                        {"VSN_REQUEST_COORDINATED_REFRESH": "1"}):
+            with self.assertRaises(ValueError):
+                module.refresh_flags(dict(env, **changes))
+
+    def test_refresh_acceptance_gates_precede_migration_and_signed_call_follows_health(self):
+        workflow = (Path(__file__).resolve().parents[1] / ".github/workflows/cloudflare-staging-deploy.yml").read_text()
+        self.assertLess(workflow.index("verify-staging-release-intent.py"), workflow.index("configure-staging-refresh.py"))
+        self.assertLess(workflow.index("load-staging-identity.py"), workflow.index("configure-staging-refresh.py"))
+        self.assertLess(workflow.index("configure-staging-refresh.py"), workflow.index("Apply staging database migrations"))
+        self.assertLess(workflow.index("Verify deployed staging runtime contract"), workflow.index("Verify explicitly enabled staging Worker refresh"))
+        self.assertLess(workflow.index("Verify explicitly enabled staging Worker refresh"), workflow.index("Compare staging Worker subscription fingerprint"))
+        self.assertIn('default: false', workflow)
+        self.assertNotIn('VSN_STAGING_REFRESH_ACCEPTANCE_ALLOWED', workflow)
+        self.assertNotIn('VSN_STAGING_REFRESH_SECRET', workflow)
+        self.assertIn('VSN_STAGING_DEPLOY_CONFIRMATION:', workflow)
+        self.assertIn('VSN_DB_TARGET: neon', workflow)
+        self.assertIn('--var "VSN_DB_TARGET:$VSN_DB_TARGET"', workflow)
+        self.assertIn('if: github.event_name == \'workflow_dispatch\' && inputs.coordinated_refresh == true', workflow)
+
     def test_staging_deploy_guard_runs_before_credentials_or_mutations(self):
         workflow = (
             Path(__file__).resolve().parents[1]
@@ -135,6 +190,37 @@ class TestStagingGitHubEnv(unittest.TestCase):
         self.assertIn("actions: read", workflow)
         self.assertIn("environment: cloudflare-staging", workflow)
         self.assertIn("GITHUB_TOKEN: ${{ github.token }}", workflow)
+
+
+    def test_staging_refresh_rollout_readiness_is_read_only_and_fail_closed(self):
+        root = Path(__file__).resolve().parents[1]
+        spec = importlib.util.spec_from_file_location("verify_staging_refresh_readiness", root / "scripts/cloudflare/verify-staging-refresh-readiness.py")
+        module = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(module)
+        origin = "https://stage.example.workers.dev"
+        sha = "a" * 40
+        env = {"APP_ENV": "staging", "SHOPIFY_APP_URL": origin, "STAGING_APP_URL": origin,
+               "APP_COMMIT_SHA": sha, "VSN_STAGING_WORKER_REFRESH": "1",
+               "VSN_COORDINATED_OFFLINE_AUTH": "1"}
+        healthy = {"ok": True, "service": "vsn-metafields", "commitSha": sha, "plan": module.EXPECTED_PLAN}
+        observed, sleeps = [], []
+        replies = iter([healthy, dict(healthy, commitSha="b" * 40), healthy, healthy, healthy])
+        def fetch(url):
+            observed.append(url)
+            return next(replies)
+        module.verify_readiness(env, fetch=fetch, sleep=sleeps.append)
+        self.assertEqual(observed, [origin + "/healthz"] * 5)
+        self.assertEqual(sleeps, [10] * 4)
+        for override in ({"APP_ENV": "production"}, {"STAGING_APP_URL": "https://other.workers.dev"},
+                         {"VSN_STAGING_WORKER_REFRESH": "0"}, {"APP_COMMIT_SHA": "wrong"}):
+            with self.assertRaises(ValueError):
+                module.verify_readiness(dict(env, **override), fetch=lambda _: self.fail("Unexpected network call"))
+        with self.assertRaisesRegex(ValueError, "three consecutive"):
+            module.verify_readiness(env, fetch=lambda _: dict(healthy, ok=False), sleep=lambda _: None)
+        workflow = (root / ".github/workflows/cloudflare-staging-deploy.yml").read_text()
+        self.assertLess(workflow.index("verify-staging-refresh-readiness.py"),
+                        workflow.index("node scripts/cloudflare/refresh-staging-worker-offline-token.mjs"))
+        self.assertEqual(workflow.count("node scripts/cloudflare/refresh-staging-worker-offline-token.mjs"), 1)
 
 
 if __name__ == "__main__":

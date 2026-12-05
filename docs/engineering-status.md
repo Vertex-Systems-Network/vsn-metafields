@@ -20,3 +20,7 @@ Each percentage = **verified acceptance checks / defined checks**, rounded to th
 
 Full gate definitions and evidence references: [pending acceptance progress](config/ai/pending-acceptance-progress.json).
 <!-- META_PENDING_ACCEPTANCE_PROGRESS_END -->
+
+## Active release reliability work
+
+For the current Shopify release IP reliability effort, read [active engineering handoff](operations/shopify-release-reliability-handoff.md) and GitHub issue #493 before resuming. This is separate from the generated META acceptance table above.

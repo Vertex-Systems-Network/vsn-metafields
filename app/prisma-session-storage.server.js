@@ -1,5 +1,6 @@
 import { PrismaSessionStorage } from "@shopify/shopify-app-session-storage-prisma";
 import { createPrismaClient } from "./db.server.js";
+import { createOfflineCoordinationHooks } from "./sdk-offline-coordination.server.js";
 
 const storageOptions = {
   connectionRetries: 1,
@@ -18,6 +19,10 @@ async function withPrismaSessionStorage(operation) {
 }
 
 export class RequestScopedPrismaSessionStorage {
+  constructor() {
+    Object.assign(this, createOfflineCoordinationHooks(process.env));
+  }
+
   isReady() {
     return withPrismaSessionStorage((storage) => storage.isReady());
   }

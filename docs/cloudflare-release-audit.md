@@ -1,0 +1,14 @@
+# Cloudflare release audit experiment (staging only)
+
+Tracks #493. The live storefront declaration is already released. This change tests a fixed read-only subscription audit from the existing isolated staging Worker. It is not a general proxy, release workflow, or production change.
+
+- Exact staging Worker origin, staging Neon endpoint and non-production Shopify app identity are required. Signed GET with no body, source SHA and timestamp (60 seconds) uses a domain-separated HMAC derived from the existing staging app secret. Read-only requests can be replayed within the short window; a production design requires dedicated credentials and a reviewed replay/rate-limit strategy.
+- Only the existing fixed subscription query runs. No arbitrary URL/query, no credential exports, no token refresh, no billing writes. Only the certified staging shop is read; exactly one fresh offline session and the matching Shopify app API key are required. Other historical staging sessions are outside this test; production retains all-shop coverage. No Shopify retries in this initial bounded probe. GET aligns with the existing signed staging diagnostic and avoids empty POST body-stream ambiguity; Shopify GraphQL itself remains POST. The digest is shared with the existing CLI audit.
+- Local: run npm run test:contracts, lint, typecheck, build. CI does not prove local installation. After review deploy development to isolated staging using the existing manual workflow. The existing staging deployment workflow now compares the Worker snapshot against a separate certified-shop direct CLI baseline using only staging credentials; no new deployment workflow. Verify Shopify logs and egress across repeated tests. No production routing changes until verified.
+- Next: handle safe token refresh, bootstrap compatibility, dedicated production credentials and existing release job integration separately. Workers Free has no exclusive static outbound IP guarantee; verify actual approved egress before removing temporary ASNs. Never disable Shopify enforcement or publish another app version merely to obtain audit evidence.
+
+- Worker runtime compatibility: the configured 2026-09-28 compatibility date predates default `fetch_redirect_error` support (2026-12-22; see Cloudflare changelog 2026-11-28). Use `redirect: "manual"` and reject all 3xx responses without following Location. Call global fetch with its receiver; distinguish sanitized session-store, transport, response parse and fingerprint failures. No compatibility flag/date changes or token forwarding.
+
+## Current checkpoint
+
+Phase 1 staging parity passed: run 47193564034, exact source b8d5d803db2bcb90676b52c1048bd5395d49faa8. See [active engineering handoff](operations/shopify-release-reliability-handoff.md) for Phase 2–4 and safety gates. Do not infer production readiness from this staging result.

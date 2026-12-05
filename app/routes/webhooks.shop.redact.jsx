@@ -1,15 +1,9 @@
 import { authenticate } from "../shopify.server";
-import { createPrismaClient } from "../db.server";
+import { deleteAuthenticatedShopData } from "../offline-session-lifecycle.server.js";
 
 export const action = async ({ request }) => {
   const { shop } = await authenticate.webhook(request);
-  const db = createPrismaClient();
-  try {
-    await db.privacyRequest.deleteMany({ where: { shop } });
-    await db.metafieldJob.deleteMany({ where: { shop } });
-    await db.session.deleteMany({ where: { shop } });
-  } finally {
-    await db.$disconnect();
-  }
+  // Do not race a participating credential rotation with shop erasure.
+  await deleteAuthenticatedShopData(shop);
   return new Response();
 };

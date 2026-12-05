@@ -16,7 +16,7 @@ permissions:
   contents: read
 
 concurrency:
-  group: cloudflare-production-prepare
+  group: production-feature-release
   cancel-in-progress: false
 
 jobs:
@@ -47,6 +47,9 @@ jobs:
           ref: main
           fetch-depth: 0
           persist-credentials: false
+
+      - name: Require unconsumed pre-cutover policy
+        run: python scripts/cloudflare/require-historical-production-policy.py pre-cutover
 
       - name: Resolve production Neon direct URL
         run: python scripts/database/resolve-production-neon-urls.py

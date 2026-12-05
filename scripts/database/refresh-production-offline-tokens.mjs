@@ -1,6 +1,7 @@
 #!/usr/bin/env node
 
 import fs from "node:fs";
+import { pathToFileURL } from "node:url";
 import pg from "pg";
 
 const { Pool } = pg;
@@ -10,13 +11,6 @@ const MAX_ATTEMPTS = 3;
 
 function fail(message) {
   throw new Error(message);
-}
-
-function safeOAuthError(payload, fallback) {
-  if (typeof payload?.error === "string" && payload.error) {
-    return payload.error;
-  }
-  return fallback;
 }
 
 function emitEnv(name, value) {
@@ -30,6 +24,7 @@ async function subscriptionProbe(shop, accessToken) {
     `https://${shop}/admin/api/${API_VERSION}/graphql.json`,
     {
       method: "POST",
+      redirect: "manual",
       headers: {
         "Content-Type": "application/json",
         "X-Shopify-Access-Token": accessToken,
@@ -86,21 +81,32 @@ async function subscriptionProbe(shop, accessToken) {
   };
 }
 
-async function refreshOfflineToken({
+export async function refreshOfflineToken({
   shop,
   refreshToken,
   clientId,
   clientSecret,
+  beforeAttempt,
+  fetchImpl = fetch,
+  sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms)),
 }) {
-  let lastStatus = null;
-  let lastError = "refresh_failed";
-
+  if (!/^[a-z0-9][a-z0-9-]{0,62}\.myshopify\.com$/.test(shop) ||
+      !refreshToken || !clientId || !clientSecret || typeof beforeAttempt !== "function") {
+    fail("Invalid offline token refresh configuration.");
+  }
+  let lastStatus = "transport";
+  // Shopify permits recovery with the previously stored token after transient
+  // failures until its replacement is refreshed, subject to the recovery window.
+  // Recheck storage before every attempt; do not retry stale credentials.
   for (let attempt = 1; attempt <= MAX_ATTEMPTS; attempt += 1) {
+    await beforeAttempt();
+    let response;
     try {
-      const response = await fetch(
+      response = await fetchImpl(
         `https://${shop}/admin/oauth/access_token`,
         {
           method: "POST",
+          redirect: "manual",
           headers: {
             "Content-Type": "application/x-www-form-urlencoded",
             Accept: "application/json",
@@ -115,83 +121,132 @@ async function refreshOfflineToken({
           signal: AbortSignal.timeout(15000),
         }
       );
-
-      const body = await response.text();
-      let payload = {};
-      try {
-        payload = JSON.parse(body);
-      } catch {
-        payload = {};
-      }
-
-      if (response.ok) {
-        const accessToken = String(payload?.access_token ?? "");
-        const nextRefreshToken = String(payload?.refresh_token ?? "");
-        const expiresIn = Number(payload?.expires_in);
-        const refreshExpiresIn = Number(payload?.refresh_token_expires_in);
-        const scope =
-          typeof payload?.scope === "string" && payload.scope
-            ? payload.scope
-            : null;
-
-        if (
-          !accessToken ||
-          !nextRefreshToken ||
-          !Number.isFinite(expiresIn) ||
-          expiresIn <= 0 ||
-          !Number.isFinite(refreshExpiresIn) ||
-          refreshExpiresIn <= 0
-        ) {
-          fail(`Offline token refresh returned an incomplete token pair for ${shop}.`);
-        }
-
-        return {
-          accessToken,
-          refreshToken: nextRefreshToken,
-          expiresIn,
-          refreshExpiresIn,
-          scope,
-        };
-      }
-
+    } catch {
+      lastStatus = "transport";
+    }
+    if (response) {
       lastStatus = response.status;
-      lastError = safeOAuthError(payload, "refresh_failed");
-
-      if (response.status === 401) {
-        fail(
-          `Stored production refresh token is no longer active for ${shop}; merchant re-authorization is required.`
-        );
+      if (response.ok) {
+        let payload;
+        try { payload = await response.json(); } catch { payload = null; }
+        const accessToken = payload?.access_token;
+        const nextRefreshToken = payload?.refresh_token;
+        const expiresIn = payload?.expires_in;
+        const refreshExpiresIn = payload?.refresh_token_expires_in;
+        const scope = typeof payload?.scope === "string" && payload.scope ? payload.scope : null;
+        if (typeof accessToken === "string" && accessToken &&
+            typeof nextRefreshToken === "string" && nextRefreshToken &&
+            Number.isSafeInteger(expiresIn) && expiresIn > 0 &&
+            Number.isSafeInteger(refreshExpiresIn) && refreshExpiresIn > 0) {
+          return { accessToken, refreshToken: nextRefreshToken, expiresIn, refreshExpiresIn, scope };
+        }
+        // A lost/truncated success response is recoverable within Shopify's
+        // documented window, provided the same stored token remains eligible.
+        lastStatus = "incomplete_response";
+      } else if (response.status === 401) {
+        fail("Offline token refresh rejected (HTTP 401); reconcile stored session and reauthorize if required.");
+      } else if (response.status !== 429 && !(response.status >= 500 && response.status <= 599)) {
+        fail(`Offline token refresh failed: HTTP ${response.status}.`);
       }
-
-      if (response.status !== 429 && response.status < 500) {
-        fail(
-          `Offline token refresh failed for ${shop}: HTTP ${response.status} ${lastError}.`
-        );
-      }
-    } catch (error) {
-      if (
-        error instanceof Error &&
-        error.message.includes("merchant re-authorization")
-      ) {
-        throw error;
-      }
-      if (
-        error instanceof Error &&
-        error.message.startsWith("Offline token refresh failed")
-      ) {
-        throw error;
-      }
-      lastError = error instanceof Error ? error.name : "transport_error";
     }
+    if (attempt < MAX_ATTEMPTS) await sleep(attempt * 1500);
+  }
+  fail(`Offline token refresh failed after ${MAX_ATTEMPTS} attempts: ${lastStatus}; reconcile stored session before rerun.`);
+}
 
-    if (attempt < MAX_ATTEMPTS) {
-      await new Promise((resolve) => setTimeout(resolve, attempt * 1500));
-    }
+async function rotateAndPersist({ row, pool, clientId, clientSecret, rotate = refreshOfflineToken, clock = Date.now }) {
+  const shop = row.shop;
+  const refreshToken = row.refreshToken;
+  // Persist the rotated pair before any independent network verification.
+  // A failed verification must block release, not discard the new refresh token.
+  const rotated = await rotate({
+    shop,
+    refreshToken,
+    clientId,
+    clientSecret,
+    beforeAttempt: async () => {
+      const current = await pool.query(
+        'SELECT 1 FROM "Session" WHERE "id" = $1 AND "shop" = $2 AND "isOnline" = false AND "refreshToken" = $3 AND "refreshTokenExpires" > clock_timestamp() LIMIT 1',
+        [row.id, shop, refreshToken],
+      );
+      if (current.rowCount !== 1) fail("Offline token state changed or expired; stop and reconcile before retrying.");
+    },
+  });
+
+  const nextExpiresAt = new Date(clock() + rotated.expiresIn * 1000);
+  const nextRefreshExpiresAt = new Date(
+    clock() + rotated.refreshExpiresIn * 1000
+  );
+
+  const updated = await pool.query(
+    `UPDATE "Session"
+     SET "accessToken" = $1,
+         "expires" = $2,
+         "refreshToken" = $3,
+         "refreshTokenExpires" = $4,
+         "scope" = COALESCE($5, "scope")
+     WHERE "id" = $6
+       AND "refreshToken" = $7
+       AND "shop" = $8
+       AND "isOnline" = false
+     RETURNING "id"`,
+    [
+      rotated.accessToken,
+      nextExpiresAt,
+      rotated.refreshToken,
+      nextRefreshExpiresAt,
+      rotated.scope,
+      row.id,
+      refreshToken,
+      shop,
+    ]
+  );
+
+  if (updated.rowCount !== 1) {
+    fail(
+      `Refreshed token pair could not be atomically persisted for ${shop}; stop and reconcile Session state before retrying.`
+    );
   }
 
-  fail(
-    `Offline token refresh failed after ${MAX_ATTEMPTS} attempts for ${shop}: HTTP ${lastStatus ?? "transport"} ${lastError}.`
-  );
+  return rotated;
+}
+
+// Transaction-scoped advisory locks work with Neon transaction pooling. Only
+// callers taking this same lock participate; the Shopify SDK is not yet covered.
+export async function rotatePersistAndVerify({ row, pool, clientId, clientSecret, rotate = refreshOfflineToken, probe = subscriptionProbe, clock = Date.now }) {
+  if (!/^[a-z0-9][a-z0-9-]{0,62}\.myshopify\.com$/.test(row?.shop || "")) fail("Invalid refresh shop.");
+  const client = await pool.connect();
+  let committed = false;
+  let discardClient = false;
+  let rotated;
+  try {
+    await client.query("BEGIN ISOLATION LEVEL READ COMMITTED");
+    await client.query("SET LOCAL idle_in_transaction_session_timeout = '120s'");
+    await client.query("SET LOCAL statement_timeout = '10s'");
+    const lock = await client.query(
+      "SELECT pg_try_advisory_xact_lock(hashtext($1), hashtext($2)) AS held",
+      ["vsn-offline-token-refresh-v1", row.shop],
+    );
+    if (lock.rows[0]?.held !== true) fail("Offline token refresh already in progress; reconcile before rerun.");
+    rotated = await rotateAndPersist({ row, pool: client, clientId, clientSecret, rotate, clock });
+    await client.query("COMMIT");
+    committed = true;
+  } catch (error) {
+    // A failed or ambiguous COMMIT must stop release. Do not rotate again here.
+    try { await client.query("ROLLBACK"); } catch { discardClient = true; }
+    throw error;
+  } finally {
+    client.release(discardClient || !committed);
+  }
+  const shop = row.shop;
+  const verify = await probe(shop, rotated.accessToken);
+  if (!verify.ok) {
+    fail(
+      `Refreshed production offline token failed verification for ${shop}: HTTP ${verify.status}.`
+    );
+  }
+
+  return verify;
 }
 
 async function main() {
@@ -242,7 +297,7 @@ async function main() {
         : null;
 
       if (
-        !shop.endsWith(".myshopify.com") ||
+        !/^[a-z0-9][a-z0-9-]{0,62}\.myshopify\.com$/.test(shop) ||
         !accessToken ||
         !refreshToken ||
         !expiresAt ||
@@ -279,52 +334,7 @@ async function main() {
         }
       }
 
-      const rotated = await refreshOfflineToken({
-        shop,
-        refreshToken,
-        clientId,
-        clientSecret,
-      });
-
-      const verify = await subscriptionProbe(shop, rotated.accessToken);
-      if (!verify.ok) {
-        fail(
-          `Refreshed production offline token failed verification for ${shop}: HTTP ${verify.status}.`
-        );
-      }
-
-      const nextExpiresAt = new Date(Date.now() + rotated.expiresIn * 1000);
-      const nextRefreshExpiresAt = new Date(
-        Date.now() + rotated.refreshExpiresIn * 1000
-      );
-
-      const updated = await pool.query(
-        `UPDATE "Session"
-         SET "accessToken" = $1,
-             "expires" = $2,
-             "refreshToken" = $3,
-             "refreshTokenExpires" = $4,
-             "scope" = COALESCE($5, "scope")
-         WHERE "id" = $6
-           AND "refreshToken" = $7
-           AND "isOnline" = false
-         RETURNING "id"`,
-        [
-          rotated.accessToken,
-          nextExpiresAt,
-          rotated.refreshToken,
-          nextRefreshExpiresAt,
-          rotated.scope,
-          row.id,
-          refreshToken,
-        ]
-      );
-
-      if (updated.rowCount !== 1) {
-        fail(
-          `Refreshed token pair could not be atomically persisted for ${shop}; stop and reconcile Session state before retrying.`
-        );
-      }
+      const verify = await rotatePersistAndVerify({ row, pool, clientId, clientSecret });
 
       refreshed += 1;
       console.log(
@@ -378,4 +388,6 @@ async function main() {
   }
 }
 
-await main();
+if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) {
+  await main();
+}

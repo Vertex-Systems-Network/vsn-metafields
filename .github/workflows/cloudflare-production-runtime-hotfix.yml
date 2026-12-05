@@ -16,7 +16,7 @@ permissions:
   contents: read
 
 concurrency:
-  group: cloudflare-production-runtime-hotfix
+  group: production-feature-release
   cancel-in-progress: false
 
 jobs:
@@ -29,15 +29,10 @@ jobs:
       CI: "true"
       EXPECTED_SOURCE_SHA: ${{ github.event.inputs.source_sha }}
       CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
-      CLOUDFLARE_ACCOUNT_ID: f63cf3af0868a5c8a0b26ebee5dd039f
+      CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
       DATABASE_URL: ${{ secrets.DATABASE_URL }}
       DIRECT_URL: ${{ secrets.DIRECT_URL }}
       SHOPIFY_API_SECRET: ${{ secrets.SHOPIFY_API_SECRET }}
-      SHOPIFY_API_KEY: f5266ba8dba403005deb695fedad053a
-      SHOPIFY_APP_URL: https://vsn-metafields-production.vertexsystemsnetwork.workers.dev
-      SCOPES: read_products,write_metaobject_definitions,write_metaobjects,write_products,read_orders
-      STAGING_NEON_ENDPOINT_ID: ep-snowy-surf-b3gxl2wf
-      EXPECTED_PRODUCTION_ENDPOINT_ID: ep-flat-mouse-b5z1wu54
 
     steps:
       - name: Checkout protected main control plane
@@ -151,6 +146,9 @@ jobs:
           print("production_session_credential_refresh_authorized=true")
           PY
 
+      - name: Load certified production identity from protected main
+        run: python scripts/cloudflare/load-production-identity.py
+
       - name: Stage protected-main token refresh helper
         shell: bash
         run: |
@@ -181,6 +179,30 @@ jobs:
           git checkout --detach "$EXPECTED_SOURCE_SHA"
           test "$(git rev-parse HEAD)" = "$EXPECTED_SOURCE_SHA"
 
+      - name: Verify detached hotfix identity against protected-main bindings
+        shell: bash
+        run: |
+          set -euo pipefail
+          python - <<'PY'
+          import json
+          import os
+          import tomllib
+          from pathlib import Path
+
+          with Path("shopify.app.cloudflare-production.toml").open("rb") as handle:
+              app = tomllib.load(handle)
+          worker = json.loads(Path("wrangler.production.jsonc").read_text())
+          expected = {
+              "SHOPIFY_API_KEY": app["client_id"],
+              "SHOPIFY_APP_URL": app["application_url"],
+              "SCOPES": app["access_scopes"]["scopes"],
+              "WORKER_NAME": worker["name"],
+          }
+          if any(os.environ.get(key) != value for key, value in expected.items()):
+              raise SystemExit("Detached runtime source conflicts with certified production identity.")
+          print("production_runtime_hotfix_source_identity=pass")
+          PY
+
       - name: Setup Node 22
         uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
         with:
@@ -201,6 +223,8 @@ jobs:
               exit 1
             fi
           done
+
+          test -n "${CLOUDFLARE_ACCOUNT_ID:-}" || { echo "Missing existing cloudflare-production account ID." >&2; exit 1; }
 
           python - <<'PY'
           import os
@@ -229,25 +253,6 @@ jobs:
       - name: Install dependencies
         run: npm ci
 
-      - name: Refresh expired production offline Shopify tokens
-        shell: bash
-        run: |
-          set -euo pipefail
-          HELPER="scripts/database/.runtime-refresh-production-offline-tokens.mjs"
-          cp /tmp/vsn-metafields-refresh-production-offline-tokens.mjs "$HELPER"
-          trap 'rm -f "$HELPER"' EXIT
-          node "$HELPER"
-
-      - name: Validate application and production migration status
-        shell: bash
-        run: |
-          set -euo pipefail
-          npx prisma validate
-          npx prisma migrate status
-          npm run lint
-          npm run typecheck
-          node --test tests/app-contracts.test.mjs
-
       - name: Verify current live Worker before hotfix
         shell: bash
         run: |
@@ -258,7 +263,7 @@ jobs:
           import time
           import urllib.request
 
-          url = "https://vsn-metafields-production.vertexsystemsnetwork.workers.dev/healthz"
+          url = os.environ["SHOPIFY_APP_URL"] + "/healthz"
           baseline = os.environ["CURRENT_RUNTIME_SHA"]
           target = os.environ["EXPECTED_SOURCE_SHA"]
           already_live = False
@@ -273,6 +278,9 @@ jobs:
                       payload = json.loads(response.read().decode("utf-8"))
                   if payload.get("ok") is not True:
                       raise RuntimeError("Current production Worker is unhealthy.")
+
+                  if payload.get("productionReleaseMode", "legacy") != "legacy":
+                      raise RuntimeError("Historical hotfix cannot operate on coordinated production.")
 
                   observed = payload.get("commitSha")
                   if observed == target:
@@ -298,6 +306,25 @@ jobs:
               + ("already_live" if already_live else "needs_deploy")
           )
           PY
+
+      - name: Refresh expired production offline Shopify tokens
+        shell: bash
+        run: |
+          set -euo pipefail
+          HELPER="scripts/database/.runtime-refresh-production-offline-tokens.mjs"
+          cp /tmp/vsn-metafields-refresh-production-offline-tokens.mjs "$HELPER"
+          trap 'rm -f "$HELPER"' EXIT
+          node "$HELPER"
+
+      - name: Validate application and production migration status
+        shell: bash
+        run: |
+          set -euo pipefail
+          npx prisma validate
+          npx prisma migrate status
+          npm run lint
+          npm run typecheck
+          node --test tests/app-contracts.test.mjs
 
       - name: Verify subscription snapshot before hotfix
         run: node scripts/cloudflare/audit-production-subscriptions.mjs
@@ -348,7 +375,7 @@ jobs:
           import time
           import urllib.request
 
-          url = "https://vsn-metafields-production.vertexsystemsnetwork.workers.dev/healthz"
+          url = os.environ["SHOPIFY_APP_URL"] + "/healthz"
           expected = os.environ["EXPECTED_SOURCE_SHA"]
           expected_plan = {
               "id": "pro-plan",
@@ -372,6 +399,8 @@ jobs:
                       raise RuntimeError(
                           f"Hotfix production source mismatch: expected {expected}, got {payload.get('commitSha')!r}"
                       )
+                  if payload.get("productionReleaseMode", "legacy") != "legacy":
+                      raise RuntimeError("Historical hotfix runtime capability drifted.")
                   if payload.get("plan") != expected_plan:
                       raise RuntimeError("Hotfix billing metadata drifted.")
                   break
@@ -394,7 +423,7 @@ jobs:
         run: |
           set -euo pipefail
           npx --yes wrangler@4.141.0 versions view "$ROLLBACK_VERSION_ID" \
-            --name vsn-metafields-production \
+            --name "$WORKER_NAME" \
             --json > /tmp/vsn-metafields-hotfix-rollback-version.json
           grep -F "$ROLLBACK_VERSION_ID" /tmp/vsn-metafields-hotfix-rollback-version.json >/dev/null
           grep -F "$ROLLBACK_SOURCE_SHA" /tmp/vsn-metafields-hotfix-rollback-version.json >/dev/null || true
