@@ -432,5 +432,11 @@ if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) 
   const args = process.argv.slice(2);
   if (args.length > 1 || (args.length === 1 && args[0] !== "--preflight"))
     fail("Unknown production token refresh operation.");
-  await main({ preflightOnly: args[0] === "--preflight" });
+  if (args[0] === "--preflight") {
+    try { await main({ preflightOnly: true }); }
+    catch {
+      console.error("Production read-only Admin API preflight failed; no OAuth rotation attempted; retry not authorized.");
+      process.exitCode = 1;
+    }
+  } else await main();
 }

@@ -218,3 +218,27 @@ test("inventory defects fail before any provider request; 401 is not provider pr
     }), /no OAuth rotation attempted/);
   }
 });
+
+test("legacy inspection tolerates a genuinely missing gate schema without asserting cooldown or retry readiness", async () => {
+  const legacyEnv = { ...recoveryEnv, VSN_COORDINATED_OFFLINE_AUTH: "0",
+    VSN_PRODUCTION_WORKER_REFRESH: "0", VSN_PRODUCTION_WORKER_AUDIT: "0" };
+  const h = recoveryClient();
+  const query = h.client.query;
+  h.client.query = async (sql, params) => {
+    if (sql.includes("to_regclass")) { h.events.push("schema"); return { rows: [{ gate_available: false }] }; }
+    return query(sql, params);
+  };
+  const result = await inspectProductionRecovery(legacyEnv, { legacy: true, clientFactory: async () => h.client });
+  assert.equal(result.gate_schema_present, false);
+  assert.equal(result.cooldown_seconds, null);
+  assert.equal(result.refresh_claim_present, null);
+  assert.equal(result.retry_authorized, false);
+  assert.equal(result.provider_verified, false);
+  assert.equal(h.events.includes("gate"), false);
+  await assert.rejects(inspectProductionRecovery(recoveryEnv, { legacy: true,
+    clientFactory: async () => assert.fail("Legacy mode must not accept coordinated flags"),
+  }), /explicit legacy inspection/);
+  await assert.rejects(inspectProductionRecovery({ ...legacyEnv, SCOPES: legacyEnv.SCOPES + ",read_products" }, { legacy: true,
+    clientFactory: async () => assert.fail("Invalid scope contract"),
+  }), /explicit legacy inspection/);
+});
