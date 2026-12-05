@@ -1,6 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { rotatePersistAndVerify, refreshOfflineToken } from "../../scripts/database/refresh-production-offline-tokens.mjs";
+import { rotatePersistAndVerify, refreshOfflineToken, preflightProductionTokenInventory } from "../../scripts/database/refresh-production-offline-tokens.mjs";
 
 const row = { id: "offline_example", shop: "example.myshopify.com", refreshToken: "old-test-refresh" };
 const rotated = { accessToken: "new-test-access", refreshToken: "new-test-refresh", expiresIn: 3600, refreshExpiresIn: 86400, scope: "read_products" };
@@ -183,4 +183,62 @@ test("recovery inspection identifies partial readiness and capacity without clai
   const h = recoveryClient({ fail: true });
   await assert.rejects(inspectRecoverySnapshot(h.client, recoveryEnv.STAGING_SHOP, recoveryEnv.SCOPES.split(",")));
   assert.equal(h.events.at(-1), "ROLLBACK");
+});
+
+const admissionRows = [
+  { ...row, accessToken: "synthetic-first", expires: new Date(1), refreshTokenExpires: new Date(2000000) },
+  { ...row, id: "offline_second", shop: "second.myshopify.com", accessToken: "synthetic-second",
+    expires: new Date(1), refreshTokenExpires: new Date(2000000) },
+];
+test("expired access still receives read-only preflight and any later merchant 403 denies the whole inventory", async () => {
+  const calls = [];
+  await assert.rejects(preflightProductionTokenInventory(admissionRows, {
+    clock: () => 1000000, probe: async (shop, token) => {
+      calls.push([shop, token]);
+      return { ok: false, status: calls.length === 1 ? 401 : 403 };
+    },
+  }), /HTTP 403.*no OAuth rotation attempted/);
+  assert.deepEqual(calls, admissionRows.map(row => [row.shop, row.accessToken]));
+});
+test("inventory defects fail before any provider request; 401 is not provider proof", async () => {
+  for (const invalid of [{ ...admissionRows[1], shop: admissionRows[0].shop },
+    { ...admissionRows[1], refreshTokenExpires: new Date(1) },
+    { ...admissionRows[1], accessToken: "" }]) {
+    await assert.rejects(preflightProductionTokenInventory([admissionRows[0], invalid], {
+      clock: () => 1000000, probe: async () => assert.fail("unexpected request"),
+    }), /inventory/);
+  }
+  const result = await preflightProductionTokenInventory(admissionRows, {
+    clock: () => 1000000, probe: async shop => shop === row.shop ? { ok: true, status: 200 } : { ok: false, status: 401 },
+  });
+  assert.deepEqual(result, { verified: 1, unauthorized: 1, total: 2 });
+  for (const status of [302, 429, 500]) {
+    await assert.rejects(preflightProductionTokenInventory(admissionRows, {
+      clock: () => 1000000, probe: async () => ({ ok: false, status }),
+    }), /no OAuth rotation attempted/);
+  }
+});
+
+test("legacy inspection tolerates a genuinely missing gate schema without asserting cooldown or retry readiness", async () => {
+  const legacyEnv = { ...recoveryEnv, VSN_COORDINATED_OFFLINE_AUTH: "0",
+    VSN_PRODUCTION_WORKER_REFRESH: "0", VSN_PRODUCTION_WORKER_AUDIT: "0" };
+  const h = recoveryClient();
+  const query = h.client.query;
+  h.client.query = async (sql, params) => {
+    if (sql.includes("to_regclass")) { h.events.push("schema"); return { rows: [{ gate_available: false }] }; }
+    return query(sql, params);
+  };
+  const result = await inspectProductionRecovery(legacyEnv, { legacy: true, clientFactory: async () => h.client });
+  assert.equal(result.gate_schema_present, false);
+  assert.equal(result.cooldown_seconds, null);
+  assert.equal(result.refresh_claim_present, null);
+  assert.equal(result.retry_authorized, false);
+  assert.equal(result.provider_verified, false);
+  assert.equal(h.events.includes("gate"), false);
+  await assert.rejects(inspectProductionRecovery(recoveryEnv, { legacy: true,
+    clientFactory: async () => assert.fail("Legacy mode must not accept coordinated flags"),
+  }), /explicit legacy inspection/);
+  await assert.rejects(inspectProductionRecovery({ ...legacyEnv, SCOPES: legacyEnv.SCOPES + ",read_products" }, { legacy: true,
+    clientFactory: async () => assert.fail("Invalid scope contract"),
+  }), /explicit legacy inspection/);
 });

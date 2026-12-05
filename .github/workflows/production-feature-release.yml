@@ -10,7 +10,7 @@ on:
   workflow_dispatch:
     inputs:
       confirm:
-        description: "Type RELEASE_MAIN_TO_PRODUCTION to release protected main to live production"
+        description: "RELEASE_MAIN_TO_PRODUCTION for release; INSPECT_PRODUCTION_RELEASE_RECOVERY for read-only legacy inspection"
         required: true
         type: string
       source_sha:
@@ -18,7 +18,7 @@ on:
         required: true
         type: string
       release_mode:
-        description: "Legacy direct release; first-time Worker bootstrap; or subsequent Worker release"
+        description: "Legacy direct release; Worker bootstrap; Worker release; or read-only recovery inspection"
         required: true
         type: choice
         default: legacy
@@ -26,6 +26,7 @@ on:
           - legacy
           - bootstrap
           - worker
+          - inspect
 
 permissions:
   contents: read
@@ -38,7 +39,7 @@ concurrency:
 
 jobs:
   release-worker:
-    if: github.ref == 'refs/heads/main' && github.event.inputs.confirm == 'RELEASE_MAIN_TO_PRODUCTION'
+    if: github.ref == 'refs/heads/main' && github.event.inputs.confirm == 'RELEASE_MAIN_TO_PRODUCTION' && (inputs.release_mode == 'legacy' || inputs.release_mode == 'bootstrap' || inputs.release_mode == 'worker')
     runs-on: ubuntu-24.04
     timeout-minutes: 45
     environment: cloudflare-production
@@ -524,3 +525,71 @@ jobs:
           curl -fsS --retry 5 --retry-all-errors "$SHOPIFY_APP_URL/healthz" > /tmp/recovery-health.json
           node scripts/cloudflare/record-production-release-evidence.mjs complete /tmp/recovery-deployments.json /tmp/recovery-health.json
 
+
+  inspect-recovery:
+    if: github.ref == 'refs/heads/main' && github.event.inputs.confirm == 'INSPECT_PRODUCTION_RELEASE_RECOVERY' && inputs.release_mode == 'inspect'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    environment: cloudflare-production
+    env:
+      CI: "true"
+      EXPECTED_SOURCE_SHA: ${{ github.event.inputs.source_sha }}
+      APP_ENV: production
+      VSN_DB_TARGET: neon
+      APP_COMMIT_SHA: ${{ github.event.inputs.source_sha }}
+    steps:
+      - name: Checkout protected main for read-only inspection
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: main
+          persist-credentials: false
+
+      - name: Require exact green main source for inspection
+        env:
+          GH_TOKEN: ${{ github.token }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          [[ "$EXPECTED_SOURCE_SHA" =~ ^[0-9a-f]{40}$ ]]
+          test "$(git rev-parse HEAD)" = "$EXPECTED_SOURCE_SHA"
+          curl -fsS -H "Authorization: Bearer $GH_TOKEN" -H "Accept: application/vnd.github+json" \
+            "https://api.github.com/repos/${GITHUB_REPOSITORY}/commits/${EXPECTED_SOURCE_SHA}/check-runs?per_page=100" > /tmp/inspection-checks.json
+          python - <<'PY'
+          import json
+          runs = json.load(open("/tmp/inspection-checks.json"))["check_runs"]
+          if not {"validate", "repository-integrity"} <= {r["name"] for r in runs if r["conclusion"] == "success"}:
+              raise SystemExit("Inspection requires green exact-main CI.")
+          PY
+
+      - name: Setup Node 22 for inspection
+        uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          node-version: "22.13.0"
+          cache: npm
+
+      - name: Install dependencies without production credentials
+        run: npm ci
+
+      - name: Load certified production identity for inspection
+        env:
+          DATABASE_URL: ${{ secrets.DATABASE_URL }}
+          DIRECT_URL: ${{ secrets.DIRECT_URL }}
+        run: python scripts/cloudflare/load-production-identity.py
+
+      - name: Resolve existing direct Neon URL for inspection
+        env:
+          DATABASE_URL: ${{ secrets.DATABASE_URL }}
+          DIRECT_URL: ${{ secrets.DIRECT_URL }}
+        run: python scripts/database/resolve-production-neon-urls.py
+
+      - name: Inspect legacy production credential inventory without mutations
+        env:
+          DATABASE_URL: ${{ secrets.DATABASE_URL }}
+          SHOPIFY_API_SECRET: ${{ secrets.SHOPIFY_API_SECRET }}
+        run: node scripts/cloudflare/inspect-production-refresh-recovery.mjs --inspect-legacy
+
+      - name: Verify approved runner Admin API access without OAuth
+        env:
+          DATABASE_URL: ${{ secrets.DATABASE_URL }}
+          SHOPIFY_API_SECRET: ${{ secrets.SHOPIFY_API_SECRET }}
+        run: node scripts/database/refresh-production-offline-tokens.mjs --preflight
