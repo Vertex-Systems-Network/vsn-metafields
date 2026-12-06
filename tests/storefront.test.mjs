@@ -635,3 +635,41 @@ test("storefront network access declares no external request origins", () => {
   assert.match(media, /video_tag/);
   assert.doesNotMatch(media, /<iframe|external_video_tag|https?:\/\//i);
 });
+
+
+test("META-009 specialized text settings reach the actual FAQ and reference-card content", async () => {
+  const product = {
+    id: 72,
+    metafields: { custom: {
+      faq: { type: "list.metaobject_reference", value: [{
+        question: { type: "single_line_text_field", value: "Question" },
+        answer: { type: "multi_line_text_field", value: "Answer" },
+      }] },
+      cards: { type: "list.metaobject_reference", value: [{
+        title: { type: "single_line_text_field", value: "Card title" },
+        description: { type: "multi_line_text_field", value: "Card body" },
+      }] },
+    } },
+  };
+  for (const [name, key, content] of [
+    ["vsn-faq", "faq", /<summary>Question<\/summary>[\s\S]*Answer/],
+    ["vsn-reference-cards", "cards", /<h3>Card title<\/h3>[\s\S]*Card body/],
+  ]) {
+    for (const [desktop, mobile] of [[12, 28], [32, 12], [19, 17]]) {
+      const html = await renderBlock(name, {
+        source: "product", namespace: "custom", field_key: key,
+        font_size: desktop, mobile_size: mobile,
+      }, { product });
+      assert.match(html, content);
+      assert.ok(html.includes("--vsn-size: " + desktop + "px;"));
+      assert.ok(html.includes("--vsn-mobile-size: " + mobile + "px;"));
+    }
+  }
+  const css = readFileSync(root + "/assets/vsn-metafields.css", "utf8");
+  const selector = /\.vsn-reference-card,\s*\.vsn-faq-item summary,\s*\.vsn-faq-item > div/;
+  const desktop = new RegExp(selector.source + "\\s*\\{[^}]*font-size:\\s*var\\(--vsn-size,\\s*16px\\)");
+  const mobile = new RegExp("@media \\(max-width: 600px\\)\\s*\\{\\s*" + selector.source + "\\s*\\{[^}]*font-size:\\s*var\\(--vsn-mobile-size,\\s*16px\\)");
+  assert.match(css, desktop);
+  assert.match(css, mobile);
+  assert.match(css, /\.vsn-reference-card h3\{[^}]*font:inherit/);
+});
