@@ -588,3 +588,27 @@ test("META-011 apply confirmation is bound to the exact preview and cannot trans
   ]) assert.equal(importApplyInput(changed, consent), null);
   assert.equal(importApplyInput(job, null), null);
 });
+
+
+test("META-011 malformed customer redaction identifiers cannot authorize snapshot deletion", async () => {
+  let reads = 0;
+  let deletes = 0;
+  const fake = { metafieldJob: {
+    findMany: async () => { reads++; return [{ id: "unreadable", rowsJson: "{" }]; },
+    deleteMany: async () => { deletes++; return { count: 1 }; },
+  } };
+  for (const payload of [
+    { customer: { id: [42] } },
+    { customer: { id: Number.MAX_SAFE_INTEGER + 1 } },
+    { customer: { id: 0 } },
+    { orders_to_redact: [[42]] },
+    { orders_to_redact: [Number.MAX_SAFE_INTEGER + 1] },
+    { customer: { email: ["name@example.com"] } },
+    { customer: { email: "not an email" } },
+    { customer: { phone: "-------" } },
+    { customer: { phone: ["+123456789"] } },
+  ]) await assert.rejects(redactCustomerJobs(fake, shop, payload), /Invalid (redaction|privacy)/);
+  assert.equal(await redactCustomerJobs(fake, shop, { customer: {} }), 0);
+  assert.equal(reads, 0);
+  assert.equal(deletes, 0);
+});
