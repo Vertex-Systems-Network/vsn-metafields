@@ -494,3 +494,14 @@ test("META-011 import UI binds manual and automatic apply to consent and prevent
   assert.match(source, /setConfirmed\(null\);\s*setAutoApply\(null\);\s*setVisibleExport\(null\)/);
   assert.doesNotMatch(source, /setAutoApply\(true\)/);
 });
+
+
+test("META-011 import preview enforces plan bytes for files and pasted CSV", () => {
+  const source = readFileSync("app/routes/app.import.jsx", "utf8");
+  assert.match(source, /fileSelection\.current\.read\(file, maxBytes\)/);
+  assert.match(source, /new TextEncoder\(\)\.encode\(csv\)\.byteLength/);
+  assert.match(source, /const oversized = csvBytes > maxBytes/);
+  assert.match(source, /disabled=\{!csv \|\| oversized \|\| busy \|\| Boolean\(autoApply\)\}/);
+  assert.match(source, /if \(!csv \|\| oversized \|\| busy \|\| autoApply\) return;/);
+  assert.match(source, /role="alert">\s*\{oversized \|\| fileError === "oversized"/);
+});

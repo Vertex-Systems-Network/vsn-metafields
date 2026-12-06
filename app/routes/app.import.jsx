@@ -1,5 +1,5 @@
 import ActionButton from "../components/ActionButton";
-import { useCallback, useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { Link, useFetcher, useLocation } from "react-router";
 import { CSV_MAX_BYTES, csvByteLimit, exportValueCsv, importApplyInput } from "../bulk-csv";
 import { createCsvFileSelection } from "../csv-file-selection";
@@ -19,6 +19,7 @@ export default function Import() {
   const [csv, setCsv] = useState(""),
     [selected, setSelected] = useState(new URLSearchParams(location.search).get("id") || ""),
     [confirmed, setConfirmed] = useState(null),
+    [fileError, setFileError] = useState(""),
     [visibleExport, setVisibleExport] = useState(null),
     [showTemplate, setShowTemplate] = useState(false),
     [autoApply, setAutoApply] = useState(null);
@@ -66,6 +67,9 @@ export default function Import() {
   const confirmedInput = importApplyInput(job, confirmed);
   const autoInput = importApplyInput(job, autoApply);
   const maxBytes = csvByteLimit(list.data?.plan?.limits?.importRows ?? 100);
+  const csvBytes = useMemo(() => new TextEncoder().encode(csv).byteLength, [csv]);
+  const oversized = csvBytes > maxBytes;
+  const limitMessage = `Your plan accepts CSV files up to ${maxBytes >= 1000000 ? `${maxBytes / 1000000} MB` : `${maxBytes / 1000} KB`}. Use a smaller file or split the import.`;
   // Large jobs validate and apply in bounded server chunks; keep requesting
   // the next chunk until the job settles or a request fails.
   const idle =
@@ -161,16 +165,11 @@ export default function Import() {
               if (!file) return;
               e.target.value = "";
               setCsv("");
-              const result = await fileSelection.current.read(file);
+              setFileError("");
+              const result = await fileSelection.current.read(file, maxBytes);
               if (result.status === "ready") setCsv(result.csv);
-              if (result.status === "oversized")
-                window.alert("Use a smaller CSV file.");
-              else if (result.status === "ready" && file.size > maxBytes)
-                window.alert(
-                  `Your plan accepts CSV files under ${maxBytes >= 1000000 ? `${maxBytes / 1000000} MB` : `${maxBytes / 1000} KB`}.`,
-                );
-              if (result.status === "unreadable")
-                window.alert("The CSV file could not be read. Choose it again.");
+              if (result.status === "oversized") setFileError("oversized");
+              if (result.status === "unreadable") setFileError("unreadable");
             }}
           />
         </label>
@@ -179,14 +178,23 @@ export default function Import() {
           value={csv}
           onInput={(e) => {
             fileSelection.current.invalidate();
+            setFileError("");
             setCsv(e.target.value);
           }}
         />
+        {(oversized || fileError) && (
+          <div className="vsn-notice error" role="alert">
+            {oversized || fileError === "oversized" ? limitMessage : "The CSV file could not be read. Choose it again."}
+          </div>
+        )}
         <ActionButton
           variant="primary"
           loading={busy}
-          disabled={!csv || busy || Boolean(autoApply)}
-          onClick={() => submit({ action: "preview", csv })}
+          disabled={!csv || oversized || busy || Boolean(autoApply)}
+          onClick={() => {
+            if (!csv || oversized || busy || autoApply) return;
+            submit({ action: "preview", csv });
+          }}
         >
           Validate and preview
         </ActionButton>

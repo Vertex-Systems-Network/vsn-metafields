@@ -1,6 +1,7 @@
 # @shopify/shopify-app-template-react-router
 
 ## Unreleased
+- Enforce plan-specific CSV byte limits during file selection and pasted-content preview with recoverable inline feedback; add regression tests.
 - Bind privacy fulfillment confirmation to the reviewed request version and retain import switch regression coverage with exact preview consent.
 - Bind CSV import apply consent and automatic continuation to the exact reviewed job and input hash; prevent job switches during apply and add regression coverage.
 - Harden optional-reference permission requests against malformed provider scope responses and inherited feature names; align implied read grants with server diagnostics and add regression tests.
