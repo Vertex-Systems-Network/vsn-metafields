@@ -1,6 +1,6 @@
 import { parseRetainedJobRows } from "./retained-job-snapshots.js";
 
-const numericId = (value) => /^\d+$/.test(String(value ?? "")) ? String(value) : "";
+import { privacyNumericId as numericId, privacyContact } from "./privacy-identifiers.js";
 const thirtyDays = 30 * 24 * 60 * 60 * 1000;
 
 // Historical requests may contain malformed ordersJson after partial writes or
@@ -26,10 +26,12 @@ export function parseDataRequest(shop, payload) {
   if (!shop || payload?.shop_domain !== shop) throw new RangeError("Shop mismatch.");
   const requestId = numericId(payload?.data_request?.id);
   if (!requestId) throw new RangeError("Missing data request ID.");
-  const customerId = numericId(payload?.customer?.id) || null;
-  const email = String(payload?.customer?.email ?? "").trim().toLowerCase();
-  const phone = String(payload?.customer?.phone ?? "").trim();
-  if (email.length > 254 || phone.length > 32) throw new RangeError("Identifier too long.");
+  const rawCustomerId = payload?.customer?.id;
+  const customerId = numericId(rawCustomerId) || null;
+  if (rawCustomerId != null && !customerId)
+    throw new RangeError("Invalid data request customer ID.");
+  const email = privacyContact(payload?.customer?.email, "email");
+  const phone = privacyContact(payload?.customer?.phone, "phone");
   const orders = payload?.orders_requested ?? [];
   if (!Array.isArray(orders) || orders.length > 1000 || orders.some((id) => !numericId(id)))
     throw new RangeError("Invalid order IDs.");
