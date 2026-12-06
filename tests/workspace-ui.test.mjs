@@ -440,16 +440,18 @@ test("Metafields uses Stock Down Sort content width and top-level Shopify approv
 
 test("META-010 successful metaobject mutation returns editor to Draft, never inherits Active", () => {
   const source = readFileSync("app/routes/app.metaobjects.jsx", "utf8");
-  const effect = source.match(/if \(mutation\.data\?\.success\) \{([\s\S]*?)\n    \}/)?.[1];
-  assert.ok(effect, "Metaobject success effect must remain explicit");
+  const effect = source.match(/useEffect\(\(\) => \{\n    if \(mutation\.state !== "idle" \|\| !mutation\.data\?\.success \|\|[\s\S]*?\n  \}, \[mutation\.state, mutation\.data, mutationAction, selectedType, load, loadEntries, url\]\);/)?.[0];
+  assert.ok(effect, "Metaobject success effect must remain explicit and guarded");
+  const guard = effect.indexOf("handledMutation.current === mutation.data) return;");
+  const handled = effect.indexOf("handledMutation.current = mutation.data;");
+  assert.ok(guard >= 0 && handled > guard, "Ignore incomplete, failed or already handled mutations");
   for (const reset of [
     'setEditing(null)', 'setValues({})', 'setHandle("")',
     'setStatus("DRAFT")', 'setPublicConfirm(false)',
-  ]) assert.ok(effect.includes(reset), reset);
+  ]) assert.ok(effect.indexOf(reset) > handled, reset);
   assert.match(source, /const \[editing, setEditing\] = useState\(null\),/);
   assert.match(source, /\[status, setStatus\] = useState\("DRAFT"\)/);
-  const guard = source.match(/if \(mutation\.data\?\.success\) \{([\s\S]*?)\n    \}/)?.[0] || "";
-  assert.doesNotMatch(guard, /setStatus\("ACTIVE"\)/);
+  assert.doesNotMatch(effect, /setStatus\("ACTIVE"\)/);
 });
 
 test("META-010 failed Shopify permission modal refreshes server diagnostics and announces errors", () => {
@@ -468,4 +470,14 @@ test("plan comparison scroll region is keyboard reachable and contains its hidde
   assert.match(html, /class="vsn-table-wrap" role="region" aria-label="[^"]+" tabindex="0"/);
   assert.match(html, /vsn-visually-hidden"> \(current plan\)/);
   assert.match(readFileSync("app/styles/workspace.css", "utf8"), /\.vsn-table-wrap \{ position: relative; \}/);
+});
+
+
+test("Metaobjects route displays the persisted field label and refreshes after confirmed saves", () => {
+  const source = readFileSync(resolve("app/routes/app.metaobjects.jsx"), "utf8");
+  assert.ok(source.includes("metaobjectEntryLabel(definition, entry)"));
+  assert.ok(source.includes('setDefinitionId(saved.id)'));
+  assert.ok(source.includes('saved.type === mutation.data.type'));
+  assert.ok(source.includes('loadEntries(url({ type: selectedType }))'));
+  assert.ok(source.includes('mutationAction === "saveEntry" && mutationNotice'));
 });

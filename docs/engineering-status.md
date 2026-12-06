@@ -21,6 +21,6 @@ Each percentage = **verified acceptance checks / defined checks**, rounded to th
 Full gate definitions and evidence references: [pending acceptance progress](config/ai/pending-acceptance-progress.json).
 <!-- META_PENDING_ACCEPTANCE_PROGRESS_END -->
 
-## Active release reliability work
+## Release reliability closeout
 
-For the current Shopify release IP reliability effort, read [active engineering handoff](operations/shopify-release-reliability-handoff.md) and GitHub issue #493 before resuming. This is separate from the generated META acceptance table above.
+#493 technically complete; actual production Worker token rotation and subscription parity verified by run 47582324957. Owner deferred network optimization to #534. Existing allowlist and enforcement unchanged; independent review unrecorded and policy/log discrepancy unresolved. See [engineering handoff](operations/shopify-release-reliability-handoff.md). Resume ordinary META acceptance; this incident does not advance the generated acceptance counts or authorize META-012 rollout.

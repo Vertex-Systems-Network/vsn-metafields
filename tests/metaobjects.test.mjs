@@ -1,7 +1,7 @@
 import { metaobjectEntryFingerprint, verifyMetaobjectEntryFingerprint } from "../app/metaobject-entry-fingerprint.js";
 import test from "node:test";
 import assert from "node:assert/strict";
-import { entryValuesForSave } from "../app/metaobject-entry-values.js";
+import { entryValuesForSave, metaobjectEntryLabel } from "../app/metaobject-entry-values.js";
 import {
   merchantMetaobjectType,
   createMetaobjectDefinition,
@@ -684,4 +684,17 @@ test("META-007 missing or invalid snapshot fails closed", async () => {
     verifyMetaobjectEntryFingerprint(original, "bad"),
     /Reload/,
   );
+});
+
+
+test("META-007 entry label shows persisted title instead of handle-derived display name", () => {
+  const entry = { handle: "qa-test-entry-01", displayName: "Qa Test Entry 01",
+    fields: [{ key: "title", value: "VSN Updated Test Entry 01" },
+      { key: "heading", value: "Configured display field" }] };
+  assert.equal(metaobjectEntryLabel({}, entry), "VSN Updated Test Entry 01");
+  assert.equal(metaobjectEntryLabel({ displayNameKey: null }, entry), "VSN Updated Test Entry 01");
+  assert.equal(metaobjectEntryLabel({ displayNameKey: "heading" }, entry), "Configured display field");
+  assert.equal(metaobjectEntryLabel({ displayNameKey: "missing" }, entry), entry.displayName);
+  assert.equal(metaobjectEntryLabel({}, { ...entry, fields: [{ key: "title", value: " " }] }), entry.displayName);
+  assert.equal(metaobjectEntryLabel({}, { handle: entry.handle }), entry.handle);
 });
