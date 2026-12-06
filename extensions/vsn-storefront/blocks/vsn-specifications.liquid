@@ -88,8 +88,8 @@
 <div id="vsn-{{ block.id }}" class="vsn-metafield-block vsn-metafield-block--{{ block.settings.layout }} vsn-visibility--{{ block.settings.visibility }}" data-vsn-block data-vsn-track="{{ track_variant }}" data-vsn-source="{{ source }}" data-vsn-section="{{ section.id }}" data-vsn-product="{{ product_owner.id }}" data-vsn-variant="{{ product_owner.selected_or_first_available_variant.id }}" style="{% render 'vsn-block-style', settings: block.settings %}" {{ block.shopify_attributes }} data-vsn-columns="{{ block.settings.columns }}" {% if rows == blank and block.settings.fallback == blank and request.design_mode == false %}hidden{% endif %}>
   {% if block.settings.heading != blank %}<h2 class="vsn-metafield-block__label">{{ block.settings.heading | escape }}</h2>{% endif %}
   {% if rows != blank %}<dl class="vsn-metafield-block__rows vsn-metafield-block__value">{{ rows }}</dl>
-  {% elsif block.settings.fallback != blank %}{{ block.settings.fallback | escape }}
-  {% elsif request.design_mode %}Add field keys in display order; use namespace.key to mix namespaces. Empty or private fields are hidden.{% endif %}
+  {% elsif block.settings.fallback != blank %}<div class="vsn-metafield-block__value">{{ block.settings.fallback | escape }}</div>
+  {% elsif request.design_mode %}<div class="vsn-metafield-block__value">Add field keys in display order; use namespace.key to mix namespaces. Empty or private fields are hidden.</div>{% endif %}
 </div>
 {%- endif -%}
 {% schema %}

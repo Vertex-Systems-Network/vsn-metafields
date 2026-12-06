@@ -212,3 +212,48 @@ test("META-010 confirmed empty Shopify scope list differs from unreadable instal
   assert.equal(result.features.fileReferences.ready, false);
   assert.equal(result.storefrontUrl, "https://example.test");
 });
+
+
+test("META-010 malformed scope lists and inherited feature keys cannot prompt or claim readiness", async () => {
+  let prompts = 0;
+  const shopify = { scopes: {
+    query: async () => ({ granted: "read_files", optional: ["read_files"] }),
+    request: async () => { prompts++; return { result: "granted-all" }; },
+  } };
+  for (const feature of ["constructor", "__proto__", "toString", null]) {
+    await assert.rejects(requestReferencePermission(shopify, feature), /supported reference permission/);
+  }
+  for (const detail of [
+    null, {}, { granted: "read_files", optional: ["read_files"] },
+    { granted: [null], optional: ["read_files"] },
+    { granted: [], optional: "read_files" },
+    { granted: [], optional: [8] },
+  ]) {
+    shopify.scopes.query = async () => detail;
+    await assert.rejects(requestReferencePermission(shopify, "fileReferences"), /did not confirm installed permissions/);
+  }
+  assert.equal(prompts, 0);
+});
+
+test("META-010 implied read permissions match server diagnostics without unnecessary prompts", async () => {
+  const shopify = { scopes: {
+    query: async () => ({ granted: ["write_files", "write_content"], optional: [] }),
+    request: async () => assert.fail("Do not prompt for an implied read permission"),
+  } };
+  assert.equal(await requestReferencePermission(shopify, "fileReferences"), "already-granted");
+  assert.equal(await requestReferencePermission(shopify, "pageReferences"), "already-granted");
+});
+
+test("META-010 malformed post-approval scope readback cannot claim permission", async () => {
+  let reads = 0;
+  let prompts = 0;
+  const shopify = { scopes: {
+    query: async () => ++reads === 1
+      ? { granted: [], optional: ["read_files"] }
+      : { granted: "read_files" },
+    request: async () => { prompts++; return { result: "granted-all" }; },
+  } };
+  await assert.rejects(requestReferencePermission(shopify, "fileReferences"), /did not confirm installed permissions/);
+  assert.equal(prompts, 1);
+  assert.equal(reads, 2);
+});

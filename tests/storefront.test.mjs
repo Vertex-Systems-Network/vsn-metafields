@@ -635,3 +635,98 @@ test("storefront network access declares no external request origins", () => {
   assert.match(media, /video_tag/);
   assert.doesNotMatch(media, /<iframe|external_video_tag|https?:\/\//i);
 });
+
+
+test("META-009 specialized text settings reach the actual FAQ and reference-card content", async () => {
+  const product = {
+    id: 72,
+    metafields: { custom: {
+      faq: { type: "list.metaobject_reference", value: [{
+        question: { type: "single_line_text_field", value: "Question" },
+        answer: { type: "multi_line_text_field", value: "Answer" },
+      }] },
+      cards: { type: "list.metaobject_reference", value: [{
+        title: { type: "single_line_text_field", value: "Card title" },
+        description: { type: "multi_line_text_field", value: "Card body" },
+      }] },
+    } },
+  };
+  for (const [name, key, content] of [
+    ["vsn-faq", "faq", /<summary>Question<\/summary>[\s\S]*Answer/],
+    ["vsn-reference-cards", "cards", /<h3>Card title<\/h3>[\s\S]*Card body/],
+  ]) {
+    for (const [desktop, mobile] of [[12, 28], [32, 12], [19, 17]]) {
+      const html = await renderBlock(name, {
+        source: "product", namespace: "custom", field_key: key,
+        font_size: desktop, mobile_size: mobile,
+      }, { product });
+      assert.match(html, content);
+      assert.ok(html.includes("--vsn-size: " + desktop + "px;"));
+      assert.ok(html.includes("--vsn-mobile-size: " + mobile + "px;"));
+    }
+  }
+  const css = readFileSync(root + "/assets/vsn-metafields.css", "utf8");
+  const selector = /\.vsn-reference-card,\s*\.vsn-faq-item summary,\s*\.vsn-faq-item > div/;
+  const desktop = new RegExp(selector.source + "\\s*\\{[^}]*font-size:\\s*var\\(--vsn-size,\\s*16px\\)");
+  const mobile = new RegExp("@media \\(max-width: 600px\\)\\s*\\{\\s*" + selector.source + "\\s*\\{[^}]*font-size:\\s*var\\(--vsn-mobile-size,\\s*16px\\)");
+  assert.match(css, desktop);
+  assert.match(css, mobile);
+  assert.match(css, /\.vsn-reference-card h3\{[^}]*font:inherit/);
+});
+
+
+test("META-006 Specifications fallback uses the configured value typography without exposing hidden fields", async () => {
+  const product = { id: 81, metafields: { custom: {
+    private_data: { type: "json", value: { secret: "hidden content" } },
+  } } };
+  const settings = { source: "product", namespace: "custom", key_1: "private_data",
+    fallback: "<Not available>", font_size: 28, mobile_size: 13 };
+  const html = await renderBlock("vsn-specifications", settings, { product });
+  assert.match(html, /<div class="vsn-metafield-block__value">&lt;Not available&gt;<\/div>/);
+  assert.doesNotMatch(html, /hidden content|<Not available>|<dl\b/);
+  assert.match(html, /--vsn-size: 28px;[^"]*--vsn-mobile-size: 13px;/);
+  const editor = await renderBlock("vsn-specifications", { ...settings, fallback: "" }, {
+    product, request: { page_type: "product", design_mode: true },
+  });
+  assert.match(editor, /<div class="vsn-metafield-block__value">Add field keys/);
+  const empty = await renderBlock("vsn-specifications", { ...settings, fallback: "" }, { product });
+  assert.equal(empty.trim(), "");
+});
+
+test("META-006 five ordered specifications render typed formats from the selected resource override", async () => {
+  const product = { id: 81, metafields: { custom: {
+    title: { type: "single_line_text_field", value: "Wrong product" },
+  } } };
+  const resource = { id: 82, metafields: {
+    custom: {
+      title: { type: "single_line_text_field", value: "Selected resource" },
+      available: { type: "boolean", value: false },
+      date: { type: "date", value: "2026-12-06" },
+      link: { type: "url", value: "/en/pages/guide" },
+    },
+    other: { tags: { type: "list.single_line_text_field", value: ["First", "<Second>"] } },
+  } };
+  const overrides = {
+    namespace: "custom", key_1: "title", label_1: "Selected",
+    key_2: "available", label_2: "Availability", false_text: "Unavailable",
+    key_3: "date", label_3: "Date", date_format: "%Y-%m-%d",
+    key_4: "link", label_4: "Guide", link_text: "Read guide", new_tab: true,
+    key_5: "other.tags", label_5: "Tags", list_style: "inline",
+  };
+  for (const [source, override] of [["product", "source_product"], ["collection", "source_collection"]]) {
+    const html = await renderBlock("vsn-specifications", {
+      ...overrides, source, [override]: resource,
+    }, { product, collection: product });
+    const labels = [...html.matchAll(/<dt>([^<]*)<\/dt>/g)].map((m) => m[1]);
+    assert.deepEqual(labels, ["Selected", "Availability", "Date", "Guide", "Tags"]);
+    assert.match(html, /<dd>Selected resource<\/dd>/);
+    assert.match(html, /<dd>Unavailable<\/dd>/);
+    assert.match(html, /<dd>2026-12-06<\/dd>/);
+    assert.match(html, /href="\/en\/pages\/guide"/);
+    assert.match(html, /Read guide/);
+    assert.match(html, /rel="noopener noreferrer"/);
+    assert.match(html, /vsn-value-list--inline/);
+    assert.match(html, /<li>First<\/li><li>&lt;Second&gt;<\/li>/);
+    assert.doesNotMatch(html, /Wrong product|<Second>/);
+  }
+});

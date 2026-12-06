@@ -460,3 +460,14 @@ test("META-011 privacy UI disables fulfillment for unreadable retained snapshots
   assert.match(page, /disabled=\{item\.ordersUnreadable \|\| !!item\.unreadableJobIds\?\.length/);
   assert.match(page, /an unreadable snapshot is not proof/i);
 });
+
+
+test("META-011 privacy fulfillment UI consent is bound to the reviewed request version", () => {
+  const page = readFileSync(resolve("app/routes/app.privacy.jsx"), "utf8");
+  assert.match(page, /const reviewed = confirmed\?\.id === item\.id && confirmed\?\.reviewVersion === item\.reviewVersion/);
+  assert.match(page, /checked=\{reviewed\}/);
+  assert.match(page, /setConfirmed\(event\.currentTarget\.checked\s*\?\s*\{ id: item\.id, reviewVersion: item\.reviewVersion \} : null\)/);
+  assert.match(page, /if \(!reviewed \|\| item\.ordersUnreadable \|\| item\.unreadableJobIds\?\.length \|\| fetcher\.state !== "idle"\) return;/);
+  assert.match(page, /reviewVersion: confirmed\.reviewVersion/);
+  assert.doesNotMatch(page, /checked=\{confirmed === item\.id\}/);
+});

@@ -1,6 +1,12 @@
 # @shopify/shopify-app-template-react-router
 
 ## Unreleased
+- Enforce plan-specific CSV byte limits during file selection and pasted-content preview with recoverable inline feedback; add regression tests.
+- Bind privacy fulfillment confirmation to the reviewed request version and retain import switch regression coverage with exact preview consent.
+- Bind CSV import apply consent and automatic continuation to the exact reviewed job and input hash; prevent job switches during apply and add regression coverage.
+- Harden optional-reference permission requests against malformed provider scope responses and inherited feature names; align implied read grants with server diagnostics and add regression tests.
+- Apply Specifications value typography to fallback and editor guidance; cover five-field ordering, resource overrides and typed formatting with Liquid regressions.
+- Apply existing desktop/mobile typography options to FAQ question/answer and Reference Card text; add Liquid/CSS regression coverage.
 - Align the META-010 Draft-reset regression assertion with the guarded Metaobjects success effect; preserve all reset and publication-safety checks.
 - Correct Metaobjects entry labels after title edits, show handles separately, select a newly created definition, refresh entries after confirmed mutations, and show mutation feedback near the action; add regression coverage.
 - Record verified production Worker-mode release, close reliability issue #493, defer allowlist reconciliation to #534, and resume META-007 installed-browser acceptance without changing feature acceptance counts or runtime code.

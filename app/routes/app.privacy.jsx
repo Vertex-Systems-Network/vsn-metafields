@@ -43,7 +43,7 @@ export default function PrivacyRequests() {
   const { requests, pendingCount, completedCount } = useLoaderData();
   const fetcher = useFetcher();
   const { search } = useLocation();
-  const [confirmed, setConfirmed] = useState("");
+  const [confirmed, setConfirmed] = useState(null);
   return (
     <s-page inline-size="large" heading="Customer data requests">
       <PageIntro eyebrow="Privacy" title="Review customer data requests"
@@ -59,6 +59,7 @@ export default function PrivacyRequests() {
           </s-banner>
         )}
         {requests.map((item) => {
+          const reviewed = confirmed?.id === item.id && confirmed?.reviewVersion === item.reviewVersion;
           const requestId = item.id.slice(item.id.lastIndexOf(":") + 1);
           const overdue = Date.now() - new Date(item.createdAt).getTime() > 30 * 86400000;
           return (
@@ -81,16 +82,19 @@ export default function PrivacyRequests() {
                   Import {id}{item.unreadableJobIds?.includes(id) ? " (unreadable snapshot — manual recovery required)" : item.candidateJobIds.includes(id) ? " (identifier match)" : " (manual review)"}
                 </Link></li>)}</ul>
               <s-switch label={`I provided the relevant retained app data for request ${requestId} to the store owner`}
-                checked={confirmed === item.id}
-                onChange={(event) => setConfirmed(event.currentTarget.checked ? item.id : "")} />
-              <ActionButton disabled={item.ordersUnreadable || !!item.unreadableJobIds?.length || confirmed !== item.id || fetcher.state !== "idle"}
+                checked={reviewed}
+                disabled={fetcher.state !== "idle" || item.ordersUnreadable || !!item.unreadableJobIds?.length}
+                onChange={(event) => setConfirmed(event.currentTarget.checked
+                  ? { id: item.id, reviewVersion: item.reviewVersion } : null)} />
+              <ActionButton disabled={item.ordersUnreadable || !!item.unreadableJobIds?.length || !reviewed || fetcher.state !== "idle"}
                 loading={fetcher.state !== "idle"}
                 onClick={() => {
+                  if (!reviewed || item.ordersUnreadable || item.unreadableJobIds?.length || fetcher.state !== "idle") return;
                   fetcher.submit({
                     id: item.id, confirm: `FULFILLED:${item.id}`,
-                    reviewVersion: item.reviewVersion,
+                    reviewVersion: confirmed.reviewVersion,
                   }, {method:"post"});
-                  setConfirmed("");
+                  setConfirmed(null);
                 }}>Record fulfilled</ActionButton>
             </div>
           );

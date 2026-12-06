@@ -415,7 +415,7 @@ test("Metafields uses Stock Down Sort content width and top-level Shopify approv
   assert.equal(appDisplayVersion("production"), "1.1.0");
   const imports = readFileSync("app/routes/app.import.jsx", "utf8");
   assert.match(imports, /<s-switch\s+label=\{\x60Apply only valid rows/);
-  assert.match(imports, /onChange=\{\(event\) => setConfirmed\(event\.currentTarget\.checked\)\}/);
+  assert.match(imports, /onChange=\{\(event\) => setConfirmed\(event\.currentTarget\.checked\s*\?\s*\{ id: job\.id, inputHash: job\.inputHash \} : null\)\}/);
   assert.doesNotMatch(imports, /<s-checkbox[^>]*Apply only valid rows/);
   assert.match(imports, /importRows \?\? "checking"/);
   assert.doesNotMatch(imports, /importRows \|\| "up to 100"/);
@@ -480,4 +480,28 @@ test("Metaobjects route displays the persisted field label and refreshes after c
   assert.ok(source.includes('saved.type === mutation.data.type'));
   assert.ok(source.includes('loadEntries(url({ type: selectedType }))'));
   assert.ok(source.includes('mutationAction === "saveEntry" && mutationNotice'));
+});
+
+test("META-011 import UI binds manual and automatic apply to consent and prevents job switches during apply", () => {
+  const source = readFileSync("app/routes/app.import.jsx", "utf8");
+  assert.match(source, /const confirmedInput = importApplyInput\(job, confirmed\)/);
+  assert.match(source, /const autoInput = importApplyInput\(job, autoApply\)/);
+  assert.match(source, /autoInput && job\.status === "paused"/);
+  assert.match(source, /: importApplyInput\(job, autoApply\);\s*if \(!input\) return;/);
+  assert.match(source, /setAutoApply\(confirmed\);\s*submit\(confirmedInput\)/);
+  assert.match(source, /value=\{selected\}\s*disabled=\{busy \|\| Boolean\(autoApply\)\}/);
+  assert.match(source, /checked=\{Boolean\(confirmedInput\)\}/);
+  assert.match(source, /setConfirmed\(null\);\s*setAutoApply\(null\);\s*setVisibleExport\(null\)/);
+  assert.doesNotMatch(source, /setAutoApply\(true\)/);
+});
+
+
+test("META-011 import preview enforces plan bytes for files and pasted CSV", () => {
+  const source = readFileSync("app/routes/app.import.jsx", "utf8");
+  assert.match(source, /fileSelection\.current\.read\(file, maxBytes\)/);
+  assert.match(source, /new TextEncoder\(\)\.encode\(csv\)\.byteLength/);
+  assert.match(source, /const oversized = csvBytes > maxBytes/);
+  assert.match(source, /disabled=\{!csv \|\| oversized \|\| busy \|\| Boolean\(autoApply\)\}/);
+  assert.match(source, /if \(!csv \|\| oversized \|\| busy \|\| autoApply\) return;/);
+  assert.match(source, /role="alert">\s*\{oversized \|\| fileError === "oversized"/);
 });

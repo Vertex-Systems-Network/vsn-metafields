@@ -110,3 +110,19 @@ export function exportValueCsv(rows) {
     ].join("\r\n") + "\r\n"
   );
 }
+
+/** Bind UI consent to the reviewed immutable preview, not just the selected job. */
+export function importApplyInput(job, consent) {
+  if (!job || !consent || typeof job.id !== "string" || !job.id ||
+      typeof job.inputHash !== "string" || !job.inputHash ||
+      job.id !== consent.id || job.inputHash !== consent.inputHash ||
+      !Number.isSafeInteger(job.revision) || job.revision < 0 ||
+      !["preview", "paused", "running"].includes(job.status))
+    return null;
+  return {
+    action: "apply",
+    id: job.id,
+    revision: job.revision,
+    confirm: `APPLY:${job.id}:${job.inputHash}`,
+  };
+}
