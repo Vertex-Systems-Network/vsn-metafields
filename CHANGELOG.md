@@ -1,6 +1,7 @@
 # @shopify/shopify-app-template-react-router
 
 ## Unreleased
+- Apply Specifications value typography to fallback and editor guidance; cover five-field ordering, resource overrides and typed formatting with Liquid regressions.
 - Apply existing desktop/mobile typography options to FAQ question/answer and Reference Card text; add Liquid/CSS regression coverage.
 - Align the META-010 Draft-reset regression assertion with the guarded Metaobjects success effect; preserve all reset and publication-safety checks.
 - Correct Metaobjects entry labels after title edits, show handles separately, select a newly created definition, refresh entries after confirmed mutations, and show mutation feedback near the action; add regression coverage.
