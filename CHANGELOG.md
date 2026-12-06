@@ -1,6 +1,7 @@
 # @shopify/shopify-app-template-react-router
 
 ## Unreleased
+- Align the META-010 Draft-reset regression assertion with the guarded Metaobjects success effect; preserve all reset and publication-safety checks.
 - Correct Metaobjects entry labels after title edits, show handles separately, select a newly created definition, refresh entries after confirmed mutations, and show mutation feedback near the action; add regression coverage.
 - Record verified production Worker-mode release, close reliability issue #493, defer allowlist reconciliation to #534, and resume META-007 installed-browser acceptance without changing feature acceptance counts or runtime code.
 - Record successful production bootstrap and the subsequent HTTP 429; add separately confirmed Worker-mode read-only recovery inspection to the existing release workflow, with live-mode guard and contract tests. No runtime, claim, cooldown, billing or network change.

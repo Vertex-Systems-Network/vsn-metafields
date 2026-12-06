@@ -440,16 +440,18 @@ test("Metafields uses Stock Down Sort content width and top-level Shopify approv
 
 test("META-010 successful metaobject mutation returns editor to Draft, never inherits Active", () => {
   const source = readFileSync("app/routes/app.metaobjects.jsx", "utf8");
-  const effect = source.match(/if \(mutation\.data\?\.success\) \{([\s\S]*?)\n    \}/)?.[1];
-  assert.ok(effect, "Metaobject success effect must remain explicit");
+  const effect = source.match(/useEffect\(\(\) => \{\n    if \(mutation\.state !== "idle" \|\| !mutation\.data\?\.success \|\|[\s\S]*?\n  \}, \[mutation\.state, mutation\.data, mutationAction, selectedType, load, loadEntries, url\]\);/)?.[0];
+  assert.ok(effect, "Metaobject success effect must remain explicit and guarded");
+  const guard = effect.indexOf("handledMutation.current === mutation.data) return;");
+  const handled = effect.indexOf("handledMutation.current = mutation.data;");
+  assert.ok(guard >= 0 && handled > guard, "Ignore incomplete, failed or already handled mutations");
   for (const reset of [
     'setEditing(null)', 'setValues({})', 'setHandle("")',
     'setStatus("DRAFT")', 'setPublicConfirm(false)',
-  ]) assert.ok(effect.includes(reset), reset);
+  ]) assert.ok(effect.indexOf(reset) > handled, reset);
   assert.match(source, /const \[editing, setEditing\] = useState\(null\),/);
   assert.match(source, /\[status, setStatus\] = useState\("DRAFT"\)/);
-  const guard = source.match(/if \(mutation\.data\?\.success\) \{([\s\S]*?)\n    \}/)?.[0] || "";
-  assert.doesNotMatch(guard, /setStatus\("ACTIVE"\)/);
+  assert.doesNotMatch(effect, /setStatus\("ACTIVE"\)/);
 });
 
 test("META-010 failed Shopify permission modal refreshes server diagnostics and announces errors", () => {
