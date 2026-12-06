@@ -469,3 +469,13 @@ test("plan comparison scroll region is keyboard reachable and contains its hidde
   assert.match(html, /vsn-visually-hidden"> \(current plan\)/);
   assert.match(readFileSync("app/styles/workspace.css", "utf8"), /\.vsn-table-wrap \{ position: relative; \}/);
 });
+
+
+test("Metaobjects route displays the persisted field label and refreshes after confirmed saves", () => {
+  const source = readFileSync(resolve("app/routes/app.metaobjects.jsx"), "utf8");
+  assert.ok(source.includes("metaobjectEntryLabel(definition, entry)"));
+  assert.ok(source.includes('setDefinitionId(saved.id)'));
+  assert.ok(source.includes('saved.type === mutation.data.type'));
+  assert.ok(source.includes('loadEntries(url({ type: selectedType }))'));
+  assert.ok(source.includes('mutationAction === "saveEntry" && mutationNotice'));
+});

@@ -15,3 +15,13 @@ export function entryValuesForSave(editing, values) {
   );
   return changed;
 }
+
+// Shopify may derive displayName from the handle rather than the Title field.
+// Respect an explicitly configured display key; otherwise prefer the conventional
+// title field, and keep the provider label/handle as a fallback.
+export function metaobjectEntryLabel(definition, entry) {
+  const key = definition?.displayNameKey || "title";
+  const value = entry.fields?.find((field) => field.key === key)?.value;
+  if (typeof value === "string" && value.trim()) return value;
+  return entry.displayName || entry.handle;
+}

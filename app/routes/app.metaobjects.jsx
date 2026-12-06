@@ -1,5 +1,5 @@
 import ActionButton from "../components/ActionButton";
-import { useEffect, useState, useCallback } from "react";
+import { useEffect, useState, useCallback, useRef } from "react";
 import { Link, useFetcher, useLocation } from "react-router";
 import TypedValueInput from "../components/TypedValueInput";
 import { editableValueType } from "../value-types";
@@ -8,7 +8,7 @@ import { LoadingState } from "../components/LoadingState";
 import SearchableSelect from "../components/SearchableSelect";
 import ValidationEditor from "../components/ValidationEditor";
 import { fieldTypeOption } from "../field-presentation";
-import { entryValuesForSave } from "../metaobject-entry-values";
+import { entryValuesForSave, metaobjectEntryLabel } from "../metaobject-entry-values";
 import { metaobjectEntryFingerprint } from "../metaobject-entry-fingerprint";
 const initialField = () => ({
   key: "title",
@@ -36,6 +36,8 @@ export default function Metaobjects() {
     [status, setStatus] = useState("DRAFT"),
     [publicConfirm, setPublicConfirm] = useState(false),
     [refreshTarget, setRefreshTarget] = useState(null);
+  const [mutationAction, setMutationAction] = useState("");
+  const handledMutation = useRef(null);
   const url = useCallback(
     (params = {}) => {
       const search = new URLSearchParams(location.search);
@@ -56,21 +58,43 @@ export default function Metaobjects() {
   useEffect(() => {
     load(url());
   }, [load, url]);
+  const selectedType = definition?.type;
   useEffect(() => {
-    if (definition) loadEntries(url({ type: definition.type }));
-  }, [definition, loadEntries, url]);
+    if (selectedType) loadEntries(url({ type: selectedType }));
+  }, [selectedType, loadEntries, url]);
   useEffect(() => {
-    if (mutation.data?.success) {
-      load(url());
-      setEditing(null);
-      setValues({});
-      setHandle("");
-      // A saved Active entry must never preselect Active on the next
-      // create form. Every new reusable entry starts as a private draft.
-      setStatus("DRAFT");
-      setPublicConfirm(false);
+    if (mutation.state !== "idle" || !mutation.data?.success ||
+        handledMutation.current === mutation.data) return;
+    handledMutation.current = mutation.data;
+    const saved = mutation.data.saved;
+    if (mutationAction === "createDefinition" &&
+        /^gid:\/\/shopify\/MetaobjectDefinition\/[0-9]+$/.test(saved?.id || "") &&
+        saved.type === mutation.data.type) {
+      // Select only the provider-confirmed newly created definition.
+      setDefinitionId(saved.id);
+      setType("");
+      setFields([initialField()]);
     }
-  }, [mutation.data, load, url]);
+    if (mutationAction === "deleteDefinition") {
+      setDefinitionId("");
+      setName("");
+      setType("");
+      setDescription("");
+      setStorefront("NONE");
+      setFields([initialField()]);
+    }
+    if (["saveEntry", "deleteEntry"].includes(mutationAction) &&
+        selectedType === mutation.data.type) {
+      loadEntries(url({ type: selectedType }));
+    }
+    load(url());
+    setEditing(null);
+    setValues({});
+    setHandle("");
+    // Every new reusable entry starts as a private draft.
+    setStatus("DRAFT");
+    setPublicConfirm(false);
+  }, [mutation.state, mutation.data, mutationAction, selectedType, load, loadEntries, url]);
   useEffect(() => {
     const entry = freshEntry.data?.entry;
     if (
@@ -106,12 +130,14 @@ export default function Metaobjects() {
   ]);
   const busy = mutation.state !== "idle",
     ready = catalog.state === "idle" && catalog.data?.ok;
-  const submit = (input) =>
+  const submit = (input) => {
+    setMutationAction(input.action);
     mutation.submit(input, {
       method: "post",
       encType: "application/json",
       action: url(),
     });
+  };
   const updateField = (index, key, value) =>
     setFields((current) =>
       current.map((f, i) =>
@@ -138,6 +164,10 @@ export default function Metaobjects() {
     setName(d?.name || "");
     setDescription(d?.description || "");
     setStorefront(d?.access?.storefront || "NONE");
+    if (!d) {
+      setType("");
+      setFields([initialField()]);
+    }
   };
   const selectedEntries =
     definition &&
@@ -148,6 +178,11 @@ export default function Metaobjects() {
   // Until the plan loads, allow no new fields rather than guessing a tier.
   const fieldLimit = catalog.data?.plan?.limits?.metaobjectFields ?? 0;
   const canPublish = catalog.data?.plan?.features?.publicMetaobjects === true;
+  const mutationNotice = mutation.data?.error ? (
+    <s-banner tone="critical">{mutation.data.error}</s-banner>
+  ) : mutation.data?.success ? (
+    <s-banner tone="success">{mutation.data.message}</s-banner>
+  ) : null;
   return (
     <s-page inline-size="large" heading="Reusable metaobjects">
       <PageIntro
@@ -190,6 +225,7 @@ export default function Metaobjects() {
         <s-select
           label="Definition"
           value={definitionId}
+          disabled={busy || !ready}
           onInput={(e) => select(e.target.value)}
         >
           <s-option value="">Create a definition</s-option>
@@ -393,6 +429,7 @@ export default function Metaobjects() {
             </ActionButton>
           </>
         )}
+        {["createDefinition", "updateDefinition", "deleteDefinition"].includes(mutationAction) && mutationNotice}
       </s-section>
       {definition && (
         <s-section
@@ -504,6 +541,7 @@ export default function Metaobjects() {
           >
             Save entry
           </ActionButton>
+          {mutationAction === "saveEntry" && mutationNotice}
           {editing && (
             <s-text>
               Reload entry discards unsaved edits and fetches Shopify’s latest
@@ -576,7 +614,8 @@ export default function Metaobjects() {
               {selectedEntries.map((entry) => (
                 <s-table-row key={entry.id}>
                   <s-table-cell>
-                    {entry.displayName || entry.handle}
+                    <div>{metaobjectEntryLabel(definition, entry)}</div>
+                    <div className="vsn-field-details">{entry.handle}</div>
                   </s-table-cell>
                   <s-table-cell>
                     {entry.capabilities?.publishable?.status ||
@@ -671,18 +710,17 @@ export default function Metaobjects() {
           >
             Reload from first page
           </ActionButton>
+          {mutationAction === "deleteEntry" && mutationNotice}
         </s-section>
       )}
-      {[catalog, entries, mutation, references, freshEntry].map((f, i) =>
+      {[catalog, entries, references, freshEntry].map((f, i) =>
         f.data?.error ? (
           <s-banner key={i} tone="critical">
             {f.data.error}
           </s-banner>
         ) : null,
       )}
-      {mutation.data?.success && (
-        <s-banner tone="success">{mutation.data.message}</s-banner>
-      )}
+      {!definition && ["saveEntry", "deleteEntry"].includes(mutationAction) && mutationNotice}
       <Link to={{ pathname: "/app/guide", search: location.search }}>
         Setup and recovery guidance
       </Link>
