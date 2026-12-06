@@ -13,14 +13,28 @@ export const REFERENCE_PERMISSIONS = Object.freeze({
   }),
 });
 
+function confirmedScopeList(scopes) {
+  if (!Array.isArray(scopes) ||
+      scopes.some((scope) => typeof scope !== "string" || !/^[a-z][a-z0-9_]*$/.test(scope)))
+    throw new Error("Shopify did not confirm installed permissions. Refresh connection status before retrying.");
+  return scopes;
+}
+
+function hasReadScope(scopes, scope) {
+  return scopes.includes(scope) ||
+    (scope.startsWith("read_") && scopes.includes(scope.replace(/^read_/, "write_")));
+}
+
 export async function requestReferencePermission(shopify, feature) {
+  if (typeof feature !== "string" || !Object.hasOwn(REFERENCE_PERMISSIONS, feature))
+    throw new Error("Choose a supported reference permission.");
   const permission = REFERENCE_PERMISSIONS[feature];
-  if (!permission) throw new Error("Choose a supported reference permission.");
   if (!shopify?.scopes?.query || !shopify?.scopes?.request)
     throw new Error("Open this app inside Shopify Admin to enable references.");
   const detail = await shopify.scopes.query();
-  if (detail.granted?.includes(permission.scope)) return "already-granted";
-  if (!detail.optional?.includes(permission.scope))
+  if (hasReadScope(confirmedScopeList(detail?.granted), permission.scope))
+    return "already-granted";
+  if (!confirmedScopeList(detail?.optional).includes(permission.scope))
     throw new Error(
       "The permission update is not available on this app version yet. Ask the store owner to update or reopen the app, then try again.",
     );
@@ -35,7 +49,7 @@ export async function requestReferencePermission(shopify, feature) {
   // the picker; bounded retries allow a short authorization propagation lag.
   for (let attempt = 0; attempt < 3; attempt++) {
     const latest = await shopify.scopes.query();
-    if (latest?.granted?.includes(permission.scope)) return "granted";
+    if (hasReadScope(confirmedScopeList(latest?.granted), permission.scope)) return "granted";
     if (attempt < 2)
       await new Promise((resolve) => setTimeout(resolve, 150));
   }

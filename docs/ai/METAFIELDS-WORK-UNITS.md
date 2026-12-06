@@ -90,3 +90,7 @@ PR #535 merged at `0b03d43a3a9ae02d2bcced6b77c4fb5f7d67ee0a`; postmerge App Vali
 ### META-006 code-level follow-up — December 6
 
 META-009 typography candidate #536 initial head `2d96b077d2f75c6f2ed3fefd5a935e0109df3346` passed App Validation 47601052418 and Quality Gates 47601052389. Continue in the same storefront PR: Specifications fallback and editor guidance previously bypassed the configured desktop/mobile value typography. Apply the existing value class to these states and add actual Liquid regressions for escaped fallback, suppressed unsupported data, empty storefront, five-field ordering, product and collection resource overrides and typed formatting. Existing 45 setting IDs/defaults unchanged. Fresh exact-head CI required; no browser-only gate promoted, no production or billing change, no additional deployment requested.
+
+### META-010 code-level follow-up — December 6
+
+Combined storefront candidate #536 at `81c98ddee478ca8e08e23549688b4474c2c4accd` passed App Validation 47601610727 and Quality Gates 47601610818. In the same development batch, harden optional-reference permission client: reject malformed scope arrays and inherited feature keys, recognize implied same-resource read access from a confirmed write scope, and fail closed on malformed post-approval readback. Regression tests use synthetic App Bridge responses; no real consent, provider tier transition, subscription or public-access change. Existing acceptance counts unchanged; fresh CI and review required.
