@@ -1,7 +1,7 @@
 import ActionButton from "../components/ActionButton";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { Link, useFetcher, useLocation } from "react-router";
-import { CSV_MAX_BYTES, csvByteLimit, exportValueCsv } from "../bulk-csv";
+import { CSV_MAX_BYTES, csvByteLimit, exportValueCsv, importApplyInput } from "../bulk-csv";
 import { createCsvFileSelection } from "../csv-file-selection";
 import { downloadCsv } from "../download-csv";
 import { PageIntro, HelpLink } from "../components/Workspace";
@@ -18,10 +18,10 @@ export default function Import() {
     fileSelection.current = createCsvFileSelection(CSV_MAX_BYTES);
   const [csv, setCsv] = useState(""),
     [selected, setSelected] = useState(new URLSearchParams(location.search).get("id") || ""),
-    [confirmed, setConfirmed] = useState(false),
+    [confirmed, setConfirmed] = useState(null),
     [visibleExport, setVisibleExport] = useState(null),
     [showTemplate, setShowTemplate] = useState(false),
-    [autoApply, setAutoApply] = useState(false);
+    [autoApply, setAutoApply] = useState(null);
   const templateCsv = exportValueCsv([
     {
       ownerType: "PRODUCT",
@@ -47,7 +47,8 @@ export default function Import() {
   }, [load, url]);
   useEffect(() => {
     if (selected) loadDetail(url({ id: selected }));
-    setConfirmed(false);
+    setConfirmed(null);
+    setAutoApply(null);
     setVisibleExport(null);
   }, [selected, loadDetail, url]);
   useEffect(() => {
@@ -57,11 +58,13 @@ export default function Import() {
         setSelected(mutation.data.job.id);
         loadDetail(url({ id: mutation.data.job.id }));
       }
-      setConfirmed(false);
+      setConfirmed(null);
     }
   }, [mutation.data, load, url, loadDetail]);
   const job = detail.data?.job?.id === selected ? detail.data.job : null,
     busy = mutation.state !== "idle";
+  const confirmedInput = importApplyInput(job, confirmed);
+  const autoInput = importApplyInput(job, autoApply);
   const maxBytes = csvByteLimit(list.data?.plan?.limits?.importRows ?? 100);
   // Large jobs validate and apply in bounded server chunks; keep requesting
   // the next chunk until the job settles or a request fails.
@@ -71,30 +74,26 @@ export default function Import() {
     job && idle
       ? job.status === "validating"
         ? "validate"
-        : autoApply && job.status === "paused"
+        : autoInput && job.status === "paused"
           ? "apply"
           : null
       : null;
   useEffect(() => {
     if (!nextChunk) return;
-    mutation.submit(
-      nextChunk === "validate"
-        ? { action: "validate", id: job.id }
-        : {
-            action: "apply",
-            id: job.id,
-            revision: job.revision,
-            confirm: `APPLY:${job.id}:${job.inputHash}`,
-          },
+    const input = nextChunk === "validate"
+      ? { action: "validate", id: job.id }
+      : importApplyInput(job, autoApply);
+    if (!input) return;
+    mutation.submit(input,
       { method: "post", encType: "application/json", action: url() },
     );
     // job.revision changes after every chunk, so each revision submits once.
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [nextChunk, job?.id, job?.revision]);
   useEffect(() => {
-    if (!job || ["complete", "cancelled"].includes(job.status) || mutation.data?.error)
-      setAutoApply(false);
-  }, [job, mutation.data]);
+    if (!autoInput || mutation.data?.error)
+      setAutoApply(null);
+  }, [autoInput, mutation.data]);
   const beforeCsv = job ? exportValueCsv(
     job.rows
       .filter((row) => row.valid && row.before !== null)
@@ -186,7 +185,7 @@ export default function Import() {
         <ActionButton
           variant="primary"
           loading={busy}
-          disabled={!csv || busy}
+          disabled={!csv || busy || Boolean(autoApply)}
           onClick={() => submit({ action: "preview", csv })}
         >
           Validate and preview
@@ -206,7 +205,12 @@ export default function Import() {
           key={(list.data?.jobs || []).map((item) => `${item.id}:${item.revision}`).join("|")}
           label="Import job"
           value={selected}
-          onInput={(e) => setSelected(e.target.value)}
+          disabled={busy || Boolean(autoApply)}
+          onInput={(e) => {
+            if (busy || autoApply) return;
+            setConfirmed(null);
+            setSelected(e.target.value);
+          }}
         >
           <s-option value="">Choose a job</s-option>
           {(list.data?.jobs || []).map((j) => (
@@ -217,7 +221,7 @@ export default function Import() {
         </s-select>
         <ActionButton
           loading={detail.state !== "idle"}
-          disabled={!selected || busy || detail.state !== "idle"}
+          disabled={!selected || busy || Boolean(autoApply) || detail.state !== "idle"}
           onClick={() => loadDetail(url({ id: selected }))}
         >
           Refresh selected job
@@ -324,8 +328,10 @@ export default function Import() {
               <>
                 <s-switch
                   label={`Apply only valid rows from preview ${job.inputHash.slice(0, 12)}`}
-                  checked={confirmed}
-                  onChange={(event) => setConfirmed(event.currentTarget.checked)}
+                  checked={Boolean(confirmedInput)}
+                  disabled={busy || Boolean(autoApply)}
+                  onChange={(event) => setConfirmed(event.currentTarget.checked
+                    ? { id: job.id, inputHash: job.inputHash } : null)}
                 />
                 <ActionButton
                   variant="primary"
@@ -333,17 +339,13 @@ export default function Import() {
                   disabled={
                     busy ||
                     autoApply ||
-                    !confirmed ||
+                    !confirmedInput ||
                     !job.rows.some((r) => r.valid)
                   }
                   onClick={() => {
-                    setAutoApply(true);
-                    submit({
-                      action: "apply",
-                      id: job.id,
-                      revision: job.revision,
-                      confirm: `APPLY:${job.id}:${job.inputHash}`,
-                    });
+                    if (busy || autoApply || !confirmedInput) return;
+                    setAutoApply(confirmed);
+                    submit(confirmedInput);
                   }}
                 >
                   Apply all valid rows
@@ -354,7 +356,7 @@ export default function Import() {
               job.results.some((r) => r.status === "failed") && (
                 <ActionButton
                   loading={busy}
-                  disabled={busy || !list.data?.plan?.features?.retryImports}
+                  disabled={busy || Boolean(autoApply) || !list.data?.plan?.features?.retryImports}
                   onClick={() => {
                     if (
                       window.confirm(
@@ -383,7 +385,7 @@ export default function Import() {
               )}
             <ActionButton
               tone="critical"
-              disabled={busy || job.status === "running"}
+              disabled={busy || Boolean(autoApply) || job.status === "running"}
               onClick={() => {
                 if (
                   window.confirm(

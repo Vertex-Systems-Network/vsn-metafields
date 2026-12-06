@@ -94,3 +94,7 @@ META-009 typography candidate #536 initial head `2d96b077d2f75c6f2ed3fefd5a935e0
 ### META-010 code-level follow-up — December 6
 
 Combined storefront candidate #536 at `81c98ddee478ca8e08e23549688b4474c2c4accd` passed App Validation 47601610727 and Quality Gates 47601610818. In the same development batch, harden optional-reference permission client: reject malformed scope arrays and inherited feature keys, recognize implied same-resource read access from a confirmed write scope, and fail closed on malformed post-approval readback. Regression tests use synthetic App Bridge responses; no real consent, provider tier transition, subscription or public-access change. Existing acceptance counts unchanged; fresh CI and review required.
+
+### META-011 code-level follow-up — December 6
+
+PR #536 permission candidate `e9186df3d78182a9c32d70583f416a94e39f6682` passed App Validation 47602742810 and Quality Gates 47602742837. CSV assurance audit identified unbound boolean apply consent: an automatic apply session could survive a selected-job change and construct confirmation for another paused job. Bind manual and auto consent to job ID plus immutable input hash; recheck on every automatic chunk, reset on selection change, and disable competing job actions during apply. Preserve server-side revision, digest, entitlement and lock gates. Add pure helper regressions and UI wiring assertions. No actual merchant CSV or Shopify writes, no browser transport certification. Fresh CI required; acceptance counts unchanged, production held.

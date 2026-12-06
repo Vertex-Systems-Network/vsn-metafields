@@ -5,7 +5,7 @@ import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 import { execFileSync } from "node:child_process";
 import { createRequire } from "node:module";
-import { parseImportCsv, exportValueCsv } from "../app/bulk-csv.js";
+import { parseImportCsv, exportValueCsv, importApplyInput } from "../app/bulk-csv.js";
 import { PLAN_BY_ID } from "../app/billing-config.js";
 import {
   previewImport,
@@ -569,4 +569,22 @@ test("re-importing the same file updates in place: no second write and no duplic
   assert.equal(admin.writes, 3);
   for (const job of [first, again, changed])
     await db.metafieldJob.delete({ where: { id: job.id } });
+});
+
+test("META-011 apply confirmation is bound to the exact preview and cannot transfer to another job", () => {
+  const consent = { id: "job-a", inputHash: "snapshot-a" };
+  const job = { ...consent, revision: 1, status: "preview" };
+  assert.deepEqual(importApplyInput(job, consent), {
+    action: "apply", id: "job-a", revision: 1, confirm: "APPLY:job-a:snapshot-a",
+  });
+  assert.deepEqual(importApplyInput({ ...job, revision: 4, status: "paused" }, consent), {
+    action: "apply", id: "job-a", revision: 4, confirm: "APPLY:job-a:snapshot-a",
+  });
+  for (const changed of [
+    null, { ...job, id: "job-b" }, { ...job, inputHash: "snapshot-b" },
+    { ...job, status: "validating" }, { ...job, status: "complete" },
+    { ...job, status: "cancelled" }, { ...job, revision: -1 },
+    { ...job, revision: "4" },
+  ]) assert.equal(importApplyInput(changed, consent), null);
+  assert.equal(importApplyInput(job, null), null);
 });

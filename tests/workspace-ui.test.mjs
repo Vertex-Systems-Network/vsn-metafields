@@ -481,3 +481,16 @@ test("Metaobjects route displays the persisted field label and refreshes after c
   assert.ok(source.includes('loadEntries(url({ type: selectedType }))'));
   assert.ok(source.includes('mutationAction === "saveEntry" && mutationNotice'));
 });
+
+test("META-011 import UI binds manual and automatic apply to consent and prevents job switches during apply", () => {
+  const source = readFileSync("app/routes/app.import.jsx", "utf8");
+  assert.match(source, /const confirmedInput = importApplyInput\(job, confirmed\)/);
+  assert.match(source, /const autoInput = importApplyInput\(job, autoApply\)/);
+  assert.match(source, /autoInput && job\.status === "paused"/);
+  assert.match(source, /: importApplyInput\(job, autoApply\);\s*if \(!input\) return;/);
+  assert.match(source, /setAutoApply\(confirmed\);\s*submit\(confirmedInput\)/);
+  assert.match(source, /value=\{selected\}\s*disabled=\{busy \|\| Boolean\(autoApply\)\}/);
+  assert.match(source, /checked=\{Boolean\(confirmedInput\)\}/);
+  assert.match(source, /setConfirmed\(null\);\s*setAutoApply\(null\);\s*setVisibleExport\(null\)/);
+  assert.doesNotMatch(source, /setAutoApply\(true\)/);
+});
