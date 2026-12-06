@@ -1,6 +1,7 @@
 # @shopify/shopify-app-template-react-router
 
 ## Unreleased
+- Bind privacy fulfillment confirmation to the reviewed request version and retain import switch regression coverage with exact preview consent.
 - Bind CSV import apply consent and automatic continuation to the exact reviewed job and input hash; prevent job switches during apply and add regression coverage.
 - Harden optional-reference permission requests against malformed provider scope responses and inherited feature names; align implied read grants with server diagnostics and add regression tests.
 - Apply Specifications value typography to fallback and editor guidance; cover five-field ordering, resource overrides and typed formatting with Liquid regressions.

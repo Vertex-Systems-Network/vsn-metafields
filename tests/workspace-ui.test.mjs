@@ -415,7 +415,7 @@ test("Metafields uses Stock Down Sort content width and top-level Shopify approv
   assert.equal(appDisplayVersion("production"), "1.1.0");
   const imports = readFileSync("app/routes/app.import.jsx", "utf8");
   assert.match(imports, /<s-switch\s+label=\{\x60Apply only valid rows/);
-  assert.match(imports, /onChange=\{\(event\) => setConfirmed\(event\.currentTarget\.checked\)\}/);
+  assert.match(imports, /onChange=\{\(event\) => setConfirmed\(event\.currentTarget\.checked\s*\?\s*\{ id: job\.id, inputHash: job\.inputHash \} : null\)\}/);
   assert.doesNotMatch(imports, /<s-checkbox[^>]*Apply only valid rows/);
   assert.match(imports, /importRows \?\? "checking"/);
   assert.doesNotMatch(imports, /importRows \|\| "up to 100"/);
