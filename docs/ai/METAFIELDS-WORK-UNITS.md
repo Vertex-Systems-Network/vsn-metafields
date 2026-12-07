@@ -146,3 +146,12 @@ PR #543 cdf7fd20 and merged development ceaf4ccf received Quality Gates startup_
 ### META-011 CI regression correction — December 8 PKT
 
 App Validation 47904033662 ran 413 contract tests: 412 passed, one failed because the pre-existing post-downgrade test double omitted resultsJson and cursor now required by checkedJobSnapshots. Supply realistic empty results, cursor, status and revision; retain the original /5 rows/ entitlement assertion and lack of write/claim capability. Lint and typecheck passed; Quality Gates 47904033679 passed. Fresh CI required. Acceptance ledger unchanged; no deployment or merchant operation.
+
+
+### META-006 / META-007 / META-009 independent hardening batch — December 8 PKT
+
+PR #543 remains blocked (latest head 5037f77c; no exact-head checks, earlier Quality Gates startup_failure with zero jobs). Use independent development branch from ceaf4ccf to avoid stacking unrelated storefront and metaobject work on unverified privacy/import changes. Variant refresh invalidates timed-out controllers even if transport ignores abort, verifies section/source/tracking identity, and rejects unsafe/coerced IDs or explicit invalid form selections. All five field-based blocks reject leading/trailing dot identities before lookup. Metaobject create/edit validates input shapes and reads own field keys only; omission of optional prototype-named fields is not a patch. Regression coverage added; no actual provider writes, production/staging changes or acceptance count changes. Fresh exact-head CI, independent review and installed-theme acceptance required.
+
+### META-011 branch integration — December 8 PKT
+
+PR #544 merged to development c95daa38 after exact-head App Validation 47904922987 and Quality Gates 47904923139 passed. Resolve #543's two documentation conflicts by preserving both branches' unreleased entries and appended checkpoints; all disjoint application/test changes retained. No acceptance count changes. Fresh CI on integrated head required.

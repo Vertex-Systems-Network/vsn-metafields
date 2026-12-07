@@ -698,3 +698,38 @@ test("META-007 entry label shows persisted title instead of handle-derived displ
   assert.equal(metaobjectEntryLabel({}, { ...entry, fields: [{ key: "title", value: " " }] }), entry.displayName);
   assert.equal(metaobjectEntryLabel({}, { handle: entry.handle }), entry.handle);
 });
+
+test("META-007 malformed metaobject field identities and entry IDs fail before provider calls", async () => {
+  let calls = 0;
+  const admin = { graphql: async () => { calls++; throw new Error("Unexpected provider call"); } };
+  const supported = [{ name: "single_line_text_field", supportedValidations: [] }];
+  for (const item of [null, { key: ["title"], name: "Title", type: "single_line_text_field" },
+    { key: "title", name: ["Title"], type: "single_line_text_field" },
+    { key: "title", name: " ", type: "single_line_text_field" }])
+    await assert.rejects(createMetaobjectDefinition(admin, {
+      type: "vsn_faq", name: "FAQ", fields: [item],
+    }, supported), /unique keys/);
+  for (const id of [null, "", ["gid://shopify/Metaobject/1"], 1])
+    await assert.rejects(saveMetaobjectEntry(admin, definition, {
+      id, handle: "faq", values: { question: "Q" },
+    }), /Invalid metaobject entry/);
+  assert.equal(calls, 0);
+});
+
+test("META-007 omitted prototype-named fields are not implicit edits", async () => {
+  const extra = { ...definition, fieldDefinitions: [
+    ...definition.fieldDefinitions,
+    { key: "constructor", name: "Constructor", type: { name: "single_line_text_field" }, required: false },
+  ] };
+  let sent;
+  const admin = { graphql: async (_, { variables }) => {
+    sent = variables.metaobject;
+    return Response.json({ data: { metaobjectCreate: { userErrors: [], metaobject: {
+      id: "gid://shopify/Metaobject/123", type: extra.type, handle: sent.handle, fields: sent.fields,
+    } } } });
+  } };
+  await saveMetaobjectEntry(admin, extra, { handle: "faq", values: { question: "Q" } });
+  assert.deepEqual(sent.fields, [{ key: "question", value: "Q" }]);
+  assert.deepEqual(entryValuesForSave({ fields: [] }, { constructor: "", toString: "" }), {});
+  assert.deepEqual(entryValuesForSave({ fields: [] }, { constructor: "Explicit" }), { constructor: "Explicit" });
+});

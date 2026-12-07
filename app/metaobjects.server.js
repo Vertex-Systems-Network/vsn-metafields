@@ -76,7 +76,7 @@ export async function listMetaobjectEntries(admin, type, after = null) {
   return data.metaobjects;
 }
 export async function readMetaobjectEntry(admin, id, type) {
-  if (!/^gid:\/\/shopify\/Metaobject\/[0-9]+$/.test(id))
+  if (typeof id !== "string" || !/^gid:\/\/shopify\/Metaobject\/[0-9]+$/.test(id))
     throw new RangeError("Invalid metaobject entry.");
   const data = await graph(
     admin,
@@ -101,11 +101,13 @@ export async function createMetaobjectDefinition(admin, input, supportedTypes) {
     throw new RangeError("Add 1–25 fields.");
   const keys = new Set();
   const fields = input.fields.map((item) => {
+    if (!item || typeof item !== "object" || Array.isArray(item))
+      throw new RangeError("Fields require unique keys, labels and supported types.");
     const typeInfo = supportedTypes.find((t) => t.name === item.type);
     if (
-      !/^[a-z][a-z0-9_]{1,63}$/.test(item.key) ||
+      typeof item.key !== "string" || !/^[a-z][a-z0-9_]{1,63}$/.test(item.key) ||
       keys.has(item.key) ||
-      !item.name ||
+      typeof item.name !== "string" || !item.name.trim() ||
       item.name.length > 255 ||
       !typeInfo ||
       !editableValueType(item.type)
@@ -201,7 +203,9 @@ export async function updateMetaobjectDefinition(admin, definition, input) {
 }
 export async function saveMetaobjectEntry(admin, definition, input) {
   merchantMetaobjectType(definition.type);
-  const handle = String(input.handle || "").trim();
+  if (input.id !== undefined && (typeof input.id !== "string" || !/^gid:\/\/shopify\/Metaobject\/[0-9]+$/.test(input.id)))
+    throw new RangeError("Invalid metaobject entry.");
+  const handle = typeof input.handle === "string" ? input.handle.trim() : "";
   if (!/^[a-z0-9][a-z0-9-]{0,127}$/.test(handle))
     throw new RangeError(
       "Enter a lowercase handle using letters, numbers and hyphens.",
@@ -231,7 +235,7 @@ export async function saveMetaobjectEntry(admin, definition, input) {
   const fields = [];
   const cleared = [];
   for (const field of definition.fieldDefinitions) {
-    const raw = input.values[field.key];
+    const raw = Object.hasOwn(input.values, field.key) ? input.values[field.key] : undefined;
     if (raw === undefined) {
       if (!input.id && field.required)
         throw new RangeError(`${field.name} is required.`);

@@ -46,7 +46,10 @@
   {%- liquid
     assign key_setting = 'key_' | append: index
     assign label_setting = 'label_' | append: index
-    assign field_identity = block.settings[key_setting] | strip | split: '.'
+    assign raw_identity = block.settings[key_setting] | strip
+    assign field_identity = raw_identity | split: '.'
+    assign identity_first = raw_identity | slice: 0, 1
+    assign identity_last = raw_identity | slice: -1, 1
     assign field_namespace = block.settings.namespace | strip
     assign field_key = field_identity | first | strip
     assign valid_identity = true
@@ -56,7 +59,7 @@
     elsif field_identity.size > 2
       assign valid_identity = false
     endif
-    if field_namespace == blank or field_key == blank
+    if field_namespace == blank or field_key == blank or identity_first == '.' or identity_last == '.'
       assign valid_identity = false
     endif
     assign field = nil
