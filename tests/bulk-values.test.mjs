@@ -171,6 +171,23 @@ test("CSV preserves quoted commas/newlines and spreadsheet formula strings as da
     /100/,
   );
 });
+
+test("META-011 CSV preview reports physical source lines after blank and multiline records", () => {
+  const header = exportValueCsv([]).trimEnd();
+  const prefix = "PRODUCT,gid://shopify/Product/1,vsn_metafields,care,single_line_text_field,";
+  const first = prefix + '"""first"""';
+  const multiline = prefix + '"\r\n""second"""';
+  const source = [header, "", first, multiline, "", "bad,row", first].join("\r\n");
+  for (const newline of ["\r\n", "\n", "\r"]) {
+    const csv = source.replaceAll("\r\n", newline);
+    const rows = parseImportCsv(csv, 4);
+    assert.deepEqual(rows.map((item) => item.row), [3, 4, 7, 8]);
+    assert.deepEqual(rows.map((item) => item.value), ["first", "second", undefined, "first"]);
+    assert.match(rows[2].parseError, /column count/);
+    assert.throws(() => parseImportCsv(csv, 3), /3 rows/);
+  }
+});
+
 test("additive SQLite ledger migration preserves pre-existing session data", async () => {
   assert.equal(
     (await db.session.findUnique({ where: { id: "existing" } })).state,

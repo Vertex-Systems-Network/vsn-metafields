@@ -1,6 +1,7 @@
 # @shopify/shopify-app-template-react-router
 
 ## Unreleased
+- Preserve physical CSV source line numbers in import previews and validation errors after blank records or multiline quoted fields, including CRLF/LF/CR regression coverage.
 - Validate Shopify scope-update webhook arrays and serialized handles before changing stored offline session scopes; add malformed-payload and lock regressions.
 - Reject malformed privacy webhook identifiers before request persistence or customer redaction; preserve exact decimal IDs and add no-read/no-delete regressions.
 - Enforce plan-specific CSV byte limits during file selection and pasted-content preview with recoverable inline feedback; add regression tests.
