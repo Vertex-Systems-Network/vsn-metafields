@@ -346,6 +346,28 @@ export async function retryImport(db, shop, input) {
   return publicJob(await readJob(db, shop, job.id));
 }
 
+// Remove only the exact reviewed revision, never an active import lease.
+export async function removeImportJob(db, shop, input) {
+  const job = await readJob(db, shop, input.id);
+  if (input.confirm !== `REMOVE_JOB:${job.id}` ||
+      !Number.isSafeInteger(input.revision) || input.revision !== job.revision)
+    throw new RangeError("Reload and confirm removal of the saved import log.");
+  const now = new Date();
+  if (job.lockUntil && job.lockUntil > now)
+    throw new RangeError("Wait until the active chunk finishes.");
+  const deleted = await db.metafieldJob.deleteMany({
+    where: {
+      id: job.id,
+      shop,
+      revision: job.revision,
+      expiresAt: { gt: now },
+      OR: [{ lockUntil: null }, { lockUntil: { lte: now } }],
+    },
+  });
+  if (deleted.count !== 1) throw new RangeError("Job changed; reload.");
+  return job.id;
+}
+
 export async function purgeExpiredJobs(db, now = new Date()) {
   const result = await db.metafieldJob.deleteMany({
     where: { expiresAt: { lte: now } },
