@@ -133,3 +133,13 @@ export function importApplyInput(job, consent) {
     confirm: `APPLY:${job.id}:${job.inputHash}`,
   };
 }
+
+// Keep Shopify embedded context, but do not let a privacy deep link or a
+// previous export parameter turn a list request into a detail/download request.
+export function importApiUrl(search, params = {}) {
+  const query = new URLSearchParams(search);
+  query.delete("id");
+  query.delete("export");
+  for (const [key, value] of Object.entries(params)) query.set(key, value);
+  return `/app/api/bulk?${query}`;
+}

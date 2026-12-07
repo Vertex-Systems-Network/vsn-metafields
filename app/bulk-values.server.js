@@ -29,6 +29,8 @@ export function publicJob(job) {
   };
 }
 export async function readJob(db, shop, id) {
+  if (typeof id !== "string" || !id.trim() || id.length > 256)
+    throw new RangeError("A valid import job ID is required.");
   const job = await db.metafieldJob.findFirst({
     where: { id, shop, expiresAt: { gt: new Date() } },
   });
@@ -177,7 +179,7 @@ export async function runImportChunk(admin, db, shop, input, plan) {
     throw new RangeError("Wait until the preview finishes validating.");
   if (
     input.confirm !== `APPLY:${job.id}:${job.inputHash}` ||
-    Number(input.revision) !== job.revision
+    !Number.isSafeInteger(input.revision) || input.revision !== job.revision
   )
     throw new RangeError("Reload and confirm the exact import preview.");
   if (["complete", "cancelled"].includes(job.status)) return publicJob(job);
@@ -322,7 +324,7 @@ export async function retryImport(db, shop, input) {
     results = JSON.parse(job.resultsJson);
   if (
     job.status !== "complete" ||
-    Number(input.revision) !== job.revision ||
+    !Number.isSafeInteger(input.revision) || input.revision !== job.revision ||
     input.confirm !== `RETRY:${job.id}:${job.inputHash}`
   )
     throw new RangeError("Confirm retry of this completed job.");
