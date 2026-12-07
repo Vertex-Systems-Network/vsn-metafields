@@ -13,6 +13,7 @@ import {
   PREVIEW_CHUNK,
   runImportChunk,
   retryImport,
+  removeImportJob,
   readJob,
   redactCustomerJobs,
   purgeExpiredJobs,
@@ -681,5 +682,46 @@ test("META-011 apply and retry reject coercible revision values without claiming
     assert.equal(resumed.status, "paused");
   } finally {
     await db.metafieldJob.delete({ where: { id: preview.id } });
+  }
+});
+
+test("META-011 import removal requires the reviewed revision, shop and an inactive lease", async () => {
+  const isolated = "removal-test.myshopify.com";
+  const admin = api();
+  const preview = await previewImport(admin, db, isolated, exportValueCsv([row(98232)]));
+  const input = { id: preview.id, revision: preview.revision, confirm: `REMOVE_JOB:${preview.id}` };
+  try {
+    for (const revision of [undefined, String(preview.revision), [preview.revision], preview.revision + 1])
+      await assert.rejects(removeImportJob(db, isolated, { ...input, revision }), /confirm removal/);
+    await assert.rejects(removeImportJob(db, isolated, { ...input, confirm: "wrong" }), /confirm removal/);
+    await assert.rejects(removeImportJob(db, shop, input), /not found/);
+    await db.metafieldJob.update({ where: { id: preview.id }, data: { revision: { increment: 1 } } });
+    await assert.rejects(removeImportJob(db, isolated, input), /confirm removal/);
+    const current = { ...input, revision: preview.revision + 1 };
+    await db.metafieldJob.update({ where: { id: preview.id }, data: {
+      lockUntil: new Date(Date.now() + 120000), lockToken: "test-active",
+    } });
+    await assert.rejects(removeImportJob(db, isolated, current), /active chunk/);
+    // Simulate a lease appearing between the first read and the conditional delete.
+    await db.metafieldJob.update({ where: { id: preview.id }, data: { lockUntil: null, lockToken: null } });
+    const racing = { metafieldJob: {
+      findFirst: (args) => db.metafieldJob.findFirst(args),
+      deleteMany: async (args) => {
+        await db.metafieldJob.update({ where: { id: preview.id }, data: {
+          lockUntil: new Date(Date.now() + 120000), lockToken: "test-racing",
+        } });
+        return db.metafieldJob.deleteMany(args);
+      },
+    } };
+    await assert.rejects(removeImportJob(racing, isolated, current), /Job changed/);
+    assert.ok(await readJob(db, isolated, preview.id));
+    await db.metafieldJob.update({ where: { id: preview.id }, data: {
+      lockUntil: new Date(Date.now() - 1000), lockToken: "test-expired",
+    } });
+    assert.equal(await removeImportJob(db, isolated, current), preview.id);
+    await assert.rejects(readJob(db, isolated, preview.id), /not found/);
+    assert.equal(admin.writes, 0);
+  } finally {
+    await db.metafieldJob.deleteMany({ where: { id: preview.id, shop: isolated } });
   }
 });

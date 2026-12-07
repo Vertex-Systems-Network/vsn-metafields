@@ -528,3 +528,13 @@ test("META-011 import list and detail use isolated embedded-context URLs", () =>
   assert.match(source, /load\(url\(\)\)/);
   assert.match(source, /if \(selected\) loadDetail\(url\(\{ id: selected \}\)\)/);
 });
+
+test("META-011 saved import removal sends the reviewed revision and clears selection only after success", () => {
+  const source = readFileSync("app/routes/app.import.jsx", "utf8");
+  const api = readFileSync("app/routes/app.api.bulk.jsx", "utf8");
+  assert.match(source, /if \(mutation\.data\?\.ok\) \{[\s\S]*?if \(mutation\.data\.removedId\) \{\s*setSelected\(\(current\) => current === mutation\.data\.removedId \? "" : current\)/);
+  const handler = source.slice(source.indexOf('tone="critical"\n              disabled={busy'));
+  assert.match(handler, /action: "remove",\s*id: job\.id,\s*revision: job\.revision,\s*confirm:/);
+  assert.doesNotMatch(handler, /setSelected\(""\)/);
+  assert.match(api, /const removedId = await removeImportJob\(db, session\.shop, input\);\s*return featureJson\(\{ ok: true, removedId/);
+});

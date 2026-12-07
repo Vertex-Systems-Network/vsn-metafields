@@ -53,7 +53,9 @@ export default function Import() {
   useEffect(() => {
     if (mutation.data?.ok) {
       load(url());
-      if (mutation.data.job) {
+      if (mutation.data.removedId) {
+        setSelected((current) => current === mutation.data.removedId ? "" : current);
+      } else if (mutation.data.job) {
         setSelected(mutation.data.job.id);
         loadDetail(url({ id: mutation.data.job.id }));
       }
@@ -431,6 +433,7 @@ export default function Import() {
               tone="critical"
               disabled={busy || Boolean(autoApply) || job.status === "running"}
               onClick={() => {
+                if (busy || autoApply || job.status === "running") return;
                 if (
                   window.confirm(
                     "Remove this saved job and snapshots? Shopify values stay unchanged.",
@@ -439,9 +442,9 @@ export default function Import() {
                   submit({
                     action: "remove",
                     id: job.id,
+                    revision: job.revision,
                     confirm: `REMOVE_JOB:${job.id}`,
                   });
-                  setSelected("");
                 }
               }}
             >
