@@ -327,6 +327,10 @@ test("oversized preview and post-downgrade apply stop before DB claims or Shopif
   const job = {
     id: "job",
     rowsJson,
+    resultsJson: "[]",
+    cursor: 0,
+    status: "preview",
+    revision: 1,
     inputHash: createHash("sha256").update(rowsJson).digest("hex"),
   };
   const db = { metafieldJob: { findFirst: async () => job } };
