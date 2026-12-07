@@ -505,3 +505,19 @@ test("META-011 import preview enforces plan bytes for files and pasted CSV", () 
   assert.match(source, /if \(!csv \|\| oversized \|\| busy \|\| autoApply\) return;/);
   assert.match(source, /role="alert">\s*\{oversized \|\| fileError === "oversized"/);
 });
+
+test("META-011 import download failure opens the matching copy fallback and announces recovery", () => {
+  const source = readFileSync("app/routes/app.import.jsx", "utf8");
+  assert.match(source, /const dispatched = tryDownloadCsv\(filename, source\)/);
+  assert.match(source, /if \(!dispatched\) \{\s*if \(kind === "template"\) setShowTemplate\(true\);\s*else setVisibleExport\(kind\)/);
+  for (const kind of ["template", "before", "proposed"])
+    assert.ok(source.includes('requestDownload("' + kind + '"'));
+  assert.match(source, /role="alert">\s*The browser could not start the download/);
+});
+
+test("META-011 failed automatic validation exposes explicit guarded resume for the selected job", () => {
+  const source = readFileSync("app/routes/app.import.jsx", "utf8");
+  assert.match(source, /job\.status === "validating" && mutation\.data\?\.error && \(/);
+  assert.match(source, /if \(busy \|\| detail\.state !== "idle"\) return;\s*submit\(\{ action: "validate", id: job\.id \}\)/);
+  assert.match(source, /Resume validation/);
+});

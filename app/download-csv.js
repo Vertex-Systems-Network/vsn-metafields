@@ -25,3 +25,14 @@ export function downloadCsv(name, source, host = window) {
     }
   }
 }
+
+// A synchronous embedded-browser failure must not strand the merchant.
+// A successful dispatch is not evidence that a file was actually downloaded.
+export function tryDownloadCsv(name, source, host = window) {
+  try {
+    downloadCsv(name, source, host);
+    return true;
+  } catch {
+    return false;
+  }
+}

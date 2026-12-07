@@ -1,6 +1,7 @@
 # @shopify/shopify-app-template-react-router
 
 ## Unreleased
+- Recover from synchronous CSV template/snapshot download failures by exposing the matching copyable CSV and accessible feedback; add explicit resume for failed chunked preview validation and regression coverage.
 - Preserve physical CSV source line numbers in import previews and validation errors after blank records or multiline quoted fields, including CRLF/LF/CR regression coverage.
 - Validate Shopify scope-update webhook arrays and serialized handles before changing stored offline session scopes; add malformed-payload and lock regressions.
 - Reject malformed privacy webhook identifiers before request persistence or customer redaction; preserve exact decimal IDs and add no-read/no-delete regressions.

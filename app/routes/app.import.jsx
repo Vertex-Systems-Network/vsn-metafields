@@ -3,7 +3,7 @@ import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { Link, useFetcher, useLocation } from "react-router";
 import { CSV_MAX_BYTES, csvByteLimit, exportValueCsv, importApplyInput } from "../bulk-csv";
 import { createCsvFileSelection } from "../csv-file-selection";
-import { downloadCsv } from "../download-csv";
+import { tryDownloadCsv } from "../download-csv";
 import { PageIntro, HelpLink } from "../components/Workspace";
 import { LoadingState } from "../components/LoadingState";
 const ROW_PREVIEW_LIMIT = 200;
@@ -22,6 +22,7 @@ export default function Import() {
     [fileError, setFileError] = useState(""),
     [visibleExport, setVisibleExport] = useState(null),
     [showTemplate, setShowTemplate] = useState(false),
+    [downloadError, setDownloadError] = useState(null),
     [autoApply, setAutoApply] = useState(null);
   const templateCsv = exportValueCsv([
     {
@@ -51,6 +52,7 @@ export default function Import() {
     setConfirmed(null);
     setAutoApply(null);
     setVisibleExport(null);
+    setDownloadError((current) => current === "template" ? current : null);
   }, [selected, loadDetail, url]);
   useEffect(() => {
     if (mutation.data?.ok) {
@@ -104,6 +106,14 @@ export default function Import() {
       .map((row) => ({ ...row, value: row.before })),
   ) : "";
   const proposedCsv = job ? exportValueCsv(job.rows.filter((row) => row.valid)) : "";
+  const requestDownload = (kind, filename, source) => {
+    const dispatched = tryDownloadCsv(filename, source);
+    setDownloadError(dispatched ? null : kind);
+    if (!dispatched) {
+      if (kind === "template") setShowTemplate(true);
+      else setVisibleExport(kind);
+    }
+  };
   const submit = (input) =>
     mutation.submit(input, {
       method: "post",
@@ -136,17 +146,25 @@ export default function Import() {
           value_json.
         </s-text>
         <ActionButton
-          onClick={() => downloadCsv("metafields-template.csv", templateCsv)}
+          onClick={() => requestDownload("template", "metafields-template.csv", templateCsv)}
         >
           Download CSV template
         </ActionButton>
         <ActionButton
           aria-expanded={showTemplate}
           aria-controls={showTemplate ? "visible-import-template" : undefined}
-          onClick={() => setShowTemplate(!showTemplate)}
+          onClick={() => {
+            setShowTemplate(!showTemplate);
+            if (downloadError === "template") setDownloadError(null);
+          }}
         >
           {showTemplate ? "Hide CSV template" : "Show CSV template"}
         </ActionButton>
+        {downloadError === "template" && (
+          <div className="vsn-notice error" role="alert">
+            The browser could not start the download. Copy the CSV template below instead.
+          </div>
+        )}
         {showTemplate && (
           <div>
             <label htmlFor="visible-import-template">CSV template for copying</label>
@@ -249,6 +267,17 @@ export default function Import() {
                 }
               />
             )}
+            {job.status === "validating" && mutation.data?.error && (
+              <ActionButton
+                disabled={busy || detail.state !== "idle"}
+                onClick={() => {
+                  if (busy || detail.state !== "idle") return;
+                  submit({ action: "validate", id: job.id });
+                }}
+              >
+                Resume validation
+              </ActionButton>
+            )}
             {job.rows.length > ROW_PREVIEW_LIMIT && (
               <s-text>
                 Showing the first {ROW_PREVIEW_LIMIT} of {job.rows.length} rows.
@@ -298,14 +327,14 @@ export default function Import() {
             </s-text>
             <ActionButton
               onClick={() =>
-                downloadCsv(`metafields-before-${job.id}.csv`, beforeCsv)
+                requestDownload("before", `metafields-before-${job.id}.csv`, beforeCsv)
               }
             >
               Export before snapshot
             </ActionButton>
             <ActionButton
               onClick={() =>
-                downloadCsv(`metafields-proposed-${job.id}.csv`, proposedCsv)
+                requestDownload("proposed", `metafields-proposed-${job.id}.csv`, proposedCsv)
               }
             >
               Export proposed values
@@ -313,17 +342,28 @@ export default function Import() {
             <ActionButton
               aria-expanded={visibleExport === "before"}
               aria-controls={visibleExport === "before" ? "visible-import-export" : undefined}
-              onClick={() => setVisibleExport(visibleExport === "before" ? null : "before")}
+              onClick={() => {
+                setVisibleExport(visibleExport === "before" ? null : "before");
+                setDownloadError(null);
+              }}
             >
               Show before CSV
             </ActionButton>
             <ActionButton
               aria-expanded={visibleExport === "proposed"}
               aria-controls={visibleExport === "proposed" ? "visible-import-export" : undefined}
-              onClick={() => setVisibleExport(visibleExport === "proposed" ? null : "proposed")}
+              onClick={() => {
+                setVisibleExport(visibleExport === "proposed" ? null : "proposed");
+                setDownloadError(null);
+              }}
             >
               Show proposed CSV
             </ActionButton>
+            {(downloadError === "before" || downloadError === "proposed") && (
+              <div className="vsn-notice error" role="alert">
+                The browser could not start the download. Copy the CSV snapshot below instead.
+              </div>
+            )}
             {visibleExport && (
               <div>
                 <label htmlFor="visible-import-export">{visibleExport === "before" ? "Before snapshot CSV" : "Proposed values CSV"}</label>
