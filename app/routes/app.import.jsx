@@ -1,7 +1,7 @@
 import ActionButton from "../components/ActionButton";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { Link, useFetcher, useLocation } from "react-router";
-import { CSV_MAX_BYTES, csvByteLimit, exportValueCsv, importApplyInput } from "../bulk-csv";
+import { CSV_MAX_BYTES, csvByteLimit, exportValueCsv, importApplyInput, importApiUrl } from "../bulk-csv";
 import { createCsvFileSelection } from "../csv-file-selection";
 import { tryDownloadCsv } from "../download-csv";
 import { PageIntro, HelpLink } from "../components/Workspace";
@@ -35,11 +35,7 @@ export default function Import() {
     },
   ]);
   const url = useCallback(
-    (params = {}) => {
-      const s = new URLSearchParams(location.search);
-      for (const [k, v] of Object.entries(params)) s.set(k, v);
-      return `/app/api/bulk?${s}`;
-    },
+    (params = {}) => importApiUrl(location.search, params),
     [location.search],
   );
   const load = list.load,

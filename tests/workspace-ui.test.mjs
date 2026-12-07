@@ -521,3 +521,10 @@ test("META-011 failed automatic validation exposes explicit guarded resume for t
   assert.match(source, /if \(busy \|\| detail\.state !== "idle"\) return;\s*submit\(\{ action: "validate", id: job\.id \}\)/);
   assert.match(source, /Resume validation/);
 });
+
+test("META-011 import list and detail use isolated embedded-context URLs", () => {
+  const source = readFileSync("app/routes/app.import.jsx", "utf8");
+  assert.match(source, /\(params = \{\}\) => importApiUrl\(location\.search, params\)/);
+  assert.match(source, /load\(url\(\)\)/);
+  assert.match(source, /if \(selected\) loadDetail\(url\(\{ id: selected \}\)\)/);
+});

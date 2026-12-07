@@ -1,6 +1,7 @@
 # @shopify/shopify-app-template-react-router
 
 ## Unreleased
+- Isolate import list/detail URLs from privacy deep-link selection and stale export parameters; reject malformed import job IDs before database reads and require exact numeric apply/retry revisions, with regression coverage.
 - Recover from synchronous CSV template/snapshot download failures by exposing the matching copyable CSV and accessible feedback; add explicit resume for failed chunked preview validation and regression coverage.
 - Preserve physical CSV source line numbers in import previews and validation errors after blank records or multiline quoted fields, including CRLF/LF/CR regression coverage.
 - Validate Shopify scope-update webhook arrays and serialized handles before changing stored offline session scopes; add malformed-payload and lock regressions.

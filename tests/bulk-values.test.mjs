@@ -5,7 +5,7 @@ import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 import { execFileSync } from "node:child_process";
 import { createRequire } from "node:module";
-import { parseImportCsv, exportValueCsv, importApplyInput } from "../app/bulk-csv.js";
+import { parseImportCsv, exportValueCsv, importApplyInput, importApiUrl } from "../app/bulk-csv.js";
 import { PLAN_BY_ID } from "../app/billing-config.js";
 import {
   previewImport,
@@ -628,4 +628,58 @@ test("META-011 malformed customer redaction identifiers cannot authorize snapsho
   assert.equal(await redactCustomerJobs(fake, shop, { customer: {} }), 0);
   assert.equal(reads, 0);
   assert.equal(deletes, 0);
+});
+
+test("META-011 import deep links preserve embedded context without leaking selection into list requests", () => {
+  const search = "?host=embedded&shop=shop.myshopify.com&id=old-job&export=before";
+  const list = new URL(importApiUrl(search), "https://example.test");
+  assert.equal(list.pathname, "/app/api/bulk");
+  assert.equal(list.searchParams.get("host"), "embedded");
+  assert.equal(list.searchParams.get("shop"), "shop.myshopify.com");
+  assert.equal(list.searchParams.has("id"), false);
+  assert.equal(list.searchParams.has("export"), false);
+  const detail = new URL(importApiUrl(search, { id: "selected-job" }), "https://example.test");
+  assert.equal(detail.searchParams.get("id"), "selected-job");
+  assert.equal(detail.searchParams.has("export"), false);
+  const download = new URL(importApiUrl(search, { id: "selected-job", export: "after" }), "https://example.test");
+  assert.equal(download.searchParams.get("export"), "after");
+});
+
+test("META-011 malformed import job identities fail before any database read", async () => {
+  let reads = 0;
+  const fake = { metafieldJob: {
+    findFirst: async () => { reads++; return null; },
+  } };
+  for (const id of [undefined, null, "", " ", 42, ["job"], {}, "x".repeat(257)]) {
+    await assert.rejects(readJob(fake, shop, id), /valid import job ID/);
+    await assert.rejects(validatePreviewChunk(api(), fake, shop, { id }), /valid import job ID/);
+    await assert.rejects(runImportChunk(api(), fake, shop, { id }), /valid import job ID/);
+    await assert.rejects(retryImport(fake, shop, { id }), /valid import job ID/);
+  }
+  assert.equal(reads, 0);
+  await assert.rejects(readJob(fake, shop, "real-job"), /not found/);
+  assert.equal(reads, 1);
+});
+
+test("META-011 apply and retry reject coercible revision values without claiming or writing", async () => {
+  const admin = api();
+  const preview = await previewImport(admin, db, shop, exportValueCsv([row(98231)]));
+  try {
+    for (const revision of [String(preview.revision), [preview.revision], null, true, undefined]) {
+      await assert.rejects(runImportChunk(admin, db, shop, { ...apply(preview), revision }), /confirm/);
+    }
+    assert.equal(admin.writes, 0);
+    assert.equal((await readJob(db, shop, preview.id)).revision, preview.revision);
+    admin.fail = true;
+    const completed = await runImportChunk(admin, db, shop, apply(preview));
+    assert.equal(completed.results[0].status, "failed");
+    const retry = { id: completed.id, confirm: `RETRY:${completed.id}:${completed.inputHash}` };
+    for (const revision of [String(completed.revision), [completed.revision], null, true, undefined])
+      await assert.rejects(retryImport(db, shop, { ...retry, revision }), /Confirm retry/);
+    assert.equal((await readJob(db, shop, preview.id)).revision, completed.revision);
+    const resumed = await retryImport(db, shop, { ...retry, revision: completed.revision });
+    assert.equal(resumed.status, "paused");
+  } finally {
+    await db.metafieldJob.delete({ where: { id: preview.id } });
+  }
 });
