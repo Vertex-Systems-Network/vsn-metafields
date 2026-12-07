@@ -131,7 +131,8 @@ export async function listDataRequests(db, shop) {
 }
 
 export async function completeDataRequest(db, shop, id, confirmation, reviewVersion) {
-  if (typeof id !== "string" || !id.startsWith(`${shop}:`) || !numericId(id.slice(shop.length + 1)) ||
+  if (typeof shop !== "string" || !shop || typeof id !== "string" ||
+      !id.startsWith(`${shop}:`) || !numericId(id.slice(shop.length + 1)) ||
       confirmation !== `FULFILLED:${id}`)
     throw new RangeError("Explicit fulfillment confirmation required.");
   if (typeof reviewVersion !== "string" ||
@@ -139,48 +140,59 @@ export async function completeDataRequest(db, shop, id, confirmation, reviewVers
       Number.isNaN(Date.parse(reviewVersion.slice(0, 24)))) {
     throw new RangeError("Reload the privacy request and review its current data before fulfillment.");
   }
-  // Never record fulfillment when the original order scope is unreadable.
-  // Recover and review it first. Customer/contact matches alone are not proof
-  // that every Shopify order in the request has been accounted for.
-  const request = await db.privacyRequest.findFirst({
-    where: { id, shop, status: "pending" },
-    select: {
-      id: true, ordersJson: true, customerId: true, customerEmail: true, customerPhone: true, updatedAt: true,
-    },
-  });
-  if (!request) throw new RangeError("Request was already fulfilled or not found.");
-  if (request.updatedAt.toISOString() !== reviewVersion.slice(0, 24))
-    throw new RangeError("Privacy request changed after review. Reload and review it again.");
-  if (parseStoredPrivacyOrderIds(request.ordersJson) === null)
-    throw new RangeError("Stored order IDs are unreadable. Recover and review them before fulfillment.");
-  // An unreadable retained import can still contain personal information.
-  // Do not allow completion just because a merchant dismissed the UI warning.
-  // Only examine this shop's currently retained snapshots; other shops must
-  // never influence this request's fulfillment decision.
-  const retained = await db.metafieldJob.findMany({
-    where: { shop, expiresAt: { gt: new Date() } },
-    select: { id: true, rowsJson: true, resultsJson: true },
-  });
-  if (unreadableJobIds(retained).length)
-    throw new RangeError(
-      "Unreadable retained import snapshots need recovery before privacy fulfillment.",
-    );
-  if (privacyReviewVersion(request, retainedReviewDigest(retained)) !== reviewVersion)
-    throw new RangeError("Privacy request or retained imports changed after review. Reload and review them again.");
-  const result = await db.privacyRequest.updateMany({
-    // Compare all reviewed scope and identifiers atomically. A concurrent
-    // correction must require the operator to reload before fulfillment.
-    where: {
-      id, shop, status: "pending",
-      ordersJson: request.ordersJson,
-      updatedAt: request.updatedAt,
-      customerId: request.customerId,
-      customerEmail: request.customerEmail,
-      customerPhone: request.customerPhone,
-    },
-    data: { status: "fulfilled", completedAt: new Date(), customerId: null, customerEmail: null, customerPhone: null, ordersJson: "[]" },
-  });
-  if (result.count !== 1) throw new RangeError("Request was already fulfilled or not found.");
+  // Read the reviewed request, retained snapshots and write the fulfillment
+  // within one serializable database transaction. Do not retry automatically:
+  // a serialization conflict requires the merchant to review current data.
+  try {
+    await db.$transaction(async (tx) => {
+      // Never record fulfillment when the original order scope is unreadable.
+      // Recover and review it first. Customer/contact matches alone are not proof
+      // that every Shopify order in the request has been accounted for.
+      const request = await tx.privacyRequest.findFirst({
+        where: { id, shop, status: "pending" },
+        select: {
+          id: true, ordersJson: true, customerId: true, customerEmail: true, customerPhone: true, updatedAt: true,
+        },
+      });
+      if (!request) throw new RangeError("Request was already fulfilled or not found.");
+      if (request.updatedAt.toISOString() !== reviewVersion.slice(0, 24))
+        throw new RangeError("Privacy request changed after review. Reload and review it again.");
+      if (parseStoredPrivacyOrderIds(request.ordersJson) === null)
+        throw new RangeError("Stored order IDs are unreadable. Recover and review them before fulfillment.");
+      // An unreadable retained import can still contain personal information.
+      // Do not allow completion just because a merchant dismissed the UI warning.
+      // Only examine this shop's currently retained snapshots; other shops must
+      // never influence this request's fulfillment decision.
+      const retained = await tx.metafieldJob.findMany({
+        where: { shop, expiresAt: { gt: new Date() } },
+        select: { id: true, rowsJson: true, resultsJson: true },
+      });
+      if (unreadableJobIds(retained).length)
+        throw new RangeError(
+          "Unreadable retained import snapshots need recovery before privacy fulfillment.",
+        );
+      if (privacyReviewVersion(request, retainedReviewDigest(retained)) !== reviewVersion)
+        throw new RangeError("Privacy request or retained imports changed after review. Reload and review them again.");
+      const result = await tx.privacyRequest.updateMany({
+        // Compare all reviewed scope and identifiers atomically. A concurrent
+        // correction must require the operator to reload before fulfillment.
+        where: {
+          id, shop, status: "pending",
+          ordersJson: request.ordersJson,
+          updatedAt: request.updatedAt,
+          customerId: request.customerId,
+          customerEmail: request.customerEmail,
+          customerPhone: request.customerPhone,
+        },
+        data: { status: "fulfilled", completedAt: new Date(), customerId: null, customerEmail: null, customerPhone: null, ordersJson: "[]" },
+      });
+      if (result.count !== 1) throw new RangeError("Request was already fulfilled or not found.");
+    }, { isolationLevel: "Serializable", timeout: 15000 });
+  } catch (error) {
+    if (error?.code === "P2034")
+      throw new RangeError("Privacy review conflicted with a concurrent update. Reload and review the current data before fulfillment.");
+    throw error;
+  }
 }
 
 export async function purgeCompletedRequests(db, now = new Date()) {

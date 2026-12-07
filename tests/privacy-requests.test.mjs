@@ -288,6 +288,11 @@ test("META-011 privacy fulfillment compare-and-set rejects order scope changed b
   });
   let updateAttempted = false;
   const adversarialDb = {
+      $transaction: async (callback, options) => {
+        assert.equal(options.isolationLevel, "Serializable");
+        // This adapter exercises the request CAS with a deterministic injected race.
+        return callback(adversarialDb);
+      },
     metafieldJob: { findMany: (args) => db.metafieldJob.findMany(args) },
     privacyRequest: {
       findFirst: (args) => db.privacyRequest.findFirst(args),
@@ -341,6 +346,11 @@ test("META-011 concurrent change to any reviewed customer identity rejects stale
     });
     let updateAttempted = false;
     const adversarialDb = {
+      $transaction: async (callback, options) => {
+        assert.equal(options.isolationLevel, "Serializable");
+        // This adapter exercises the request CAS with a deterministic injected race.
+        return callback(adversarialDb);
+      },
       metafieldJob: { findMany: (args) => db.metafieldJob.findMany(args) },
       privacyRequest: {
         findFirst: (args) => db.privacyRequest.findFirst(args),
@@ -539,4 +549,37 @@ test("META-011 malformed privacy fulfillment request IDs fail before database ac
   for (const id of [undefined, null, [], "", "another.myshopify.com:42", shop + ":bad"]) {
     await assert.rejects(completeDataRequest({}, shop, id, `FULFILLED:${id}`, ""), /confirmation/);
   }
+});
+
+test("META-011 privacy fulfillment rolls back the complete update if its transaction fails", async () => {
+  const target = "privacy-transaction-test.myshopify.com";
+  const id = target + ":8302";
+  await recordDataRequest(db, target, {
+    shop_domain: target, data_request: { id: 8302 },
+    customer: { email: "person@example.com" }, orders_requested: [],
+  });
+  const shown = (await listDataRequests(db, target)).requests[0];
+  const conflicted = {
+    $transaction: (callback, options) => {
+      assert.equal(options.isolationLevel, "Serializable");
+      return db.$transaction(async (tx) => {
+        await callback(tx);
+        const uncommitted = await tx.privacyRequest.findUnique({ where: { id } });
+        assert.equal(uncommitted.status, "fulfilled");
+        assert.equal(uncommitted.customerEmail, null);
+        throw Object.assign(new Error("Synthetic serialization conflict"), { code: "P2034" });
+      }, options);
+    },
+  };
+  await assert.rejects(
+    completeDataRequest(conflicted, target, id, "FULFILLED:" + id, shown.reviewVersion),
+    /concurrent update.*Reload/,
+  );
+  const pending = await db.privacyRequest.findUnique({ where: { id } });
+  assert.equal(pending.status, "pending");
+  assert.equal(pending.customerEmail, "person@example.com");
+  assert.equal(pending.completedAt, null);
+  const fresh = (await listDataRequests(db, target)).requests[0];
+  await completeDataRequest(db, target, id, "FULFILLED:" + id, fresh.reviewVersion);
+  assert.equal((await db.privacyRequest.findUnique({ where: { id } })).status, "fulfilled");
 });

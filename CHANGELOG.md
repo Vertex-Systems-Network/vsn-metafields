@@ -1,6 +1,7 @@
 # @shopify/shopify-app-template-react-router
 
 ## Unreleased
+- Run privacy fulfillment request/snapshot verification and conditional completion in one serializable transaction; require fresh review on transaction conflicts and verify rollback on failure.
 - Bind privacy fulfillment review versions to the exact request scope and retained same-shop preview/result snapshot bytes; reject stale review after import changes and malformed fulfillment IDs, with regression coverage.
 - Bind saved import removal to the reviewed revision and an atomic inactive-lease check; preserve selected job on failed removal and clear only the confirmed removed job, with concurrency regressions.
 - Isolate import list/detail URLs from privacy deep-link selection and stale export parameters; reject malformed import job IDs before database reads and require exact numeric apply/retry revisions, with regression coverage.
