@@ -1,6 +1,7 @@
 # @shopify/shopify-app-template-react-router
 
 ## Unreleased
+- Harden storefront variant timeout and response identity checks, reject invalid/coerced selection IDs and malformed field identities across all five blocks, and prevent malformed metaobject inputs or inherited properties from becoming unintended field edits; add regression coverage.
 - Bind saved import removal to the reviewed revision and an atomic inactive-lease check; preserve selected job on failed removal and clear only the confirmed removed job, with concurrency regressions.
 - Isolate import list/detail URLs from privacy deep-link selection and stale export parameters; reject malformed import job IDs before database reads and require exact numeric apply/retry revisions, with regression coverage.
 - Recover from synchronous CSV template/snapshot download failures by exposing the matching copyable CSV and accessible feedback; add explicit resume for failed chunked preview validation and regression coverage.

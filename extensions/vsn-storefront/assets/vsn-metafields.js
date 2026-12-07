@@ -5,9 +5,10 @@
   const debounceTimers = new Map();
   // Support theme events carrying Shopify's numeric IDs or resource-scoped GIDs.
   function canonicalId(value, resource) {
-    const text = String(value ?? '');
-    if (/^\d+$/.test(text)) return text;
-    const match = new RegExp('^gid://shopify/' + resource + '/(\\d+)$').exec(text);
+    if (typeof value !== 'string' && !(typeof value === 'number' && Number.isSafeInteger(value) && value > 0)) return null;
+    const text = String(value);
+    if (/^[1-9]\d*$/.test(text)) return text;
+    const match = new RegExp('^gid://shopify/' + resource + '/([1-9]\\d*)$').exec(text);
     return match?.[1] || null;
   }
   function selection(event) {
@@ -19,10 +20,11 @@
     if (event.detail && Object.prototype.hasOwnProperty.call(event.detail, 'variant')) {
       return { variant: canonicalId(event.detail.variant?.id, 'ProductVariant'), product };
     }
-    const rawVariant = form?.querySelector('[name="id"]')?.value ??
+    const variantInput = form?.querySelector('[name="id"]');
+    const rawVariant = variantInput ? variantInput.value :
       new URL(location.href).searchParams.get('variant');
     const variant = canonicalId(rawVariant, 'ProductVariant');
-    if (!variant) return null;
+    if (!variant && !variantInput) return null;
     return { variant, product };
   }
   function eligibleBlocks(product) {
@@ -40,15 +42,24 @@
       controllers.get(block.id)?.abort();
       const controller = new AbortController();
       controllers.set(block.id, controller);
-      const timeout = setTimeout(() => controller.abort(), 8000);
+      const timeout = setTimeout(() => {
+        controller.abort();
+        if (controllers.get(block.id) === controller) {
+          controllers.delete(block.id);
+          if (block.isConnected) block.hidden = true;
+          block.removeAttribute('aria-busy');
+        }
+      }, 8000);
       block.setAttribute('aria-busy', 'true');
       try {
         const response = await fetch(url, { signal: controller.signal, credentials: 'same-origin' });
         if (!response.ok) throw Error('Section unavailable');
         const page = new DOMParser().parseFromString(await response.text(), 'text/html');
         const next = page.getElementById(block.id);
-        if (controllers.get(block.id) !== controller) return;
-        if (next && next.dataset.vsnProduct === block.dataset.vsnProduct && next.dataset.vsnVariant === String(variant) && block.isConnected) {
+        if (controllers.get(block.id) !== controller || controller.signal.aborted) return;
+        if (next && next.dataset.vsnSource === 'variant' && next.dataset.vsnTrack === 'true' &&
+            next.dataset.vsnSection === block.dataset.vsnSection &&
+            next.dataset.vsnProduct === block.dataset.vsnProduct && next.dataset.vsnVariant === String(variant) && block.isConnected) {
           block.replaceWith(next);
         } else {
           block.hidden = true;

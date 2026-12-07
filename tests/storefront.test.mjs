@@ -294,9 +294,13 @@ test("specifications reject malformed namespace.key identities", async () => {
     label_2: "Empty namespace",
     key_3: "custom.material",
     label_3: "Valid",
+    key_4: "material.",
+    label_4: "Trailing dot",
+    key_5: "custom.material.",
+    label_5: "Trailing qualified dot",
     hide_empty: false,
   }, { product });
-  assert.doesNotMatch(output, /Malformed|Empty namespace/);
+  assert.doesNotMatch(output, /Malformed|Empty namespace|Trailing dot|Trailing qualified dot/);
   assert.match(output, /<dt>Valid<\/dt><dd>Public value<\/dd>/);
 });
 
@@ -728,5 +732,18 @@ test("META-006 five ordered specifications render typed formats from the selecte
     assert.match(html, /vsn-value-list--inline/);
     assert.match(html, /<li>First<\/li><li>&lt;Second&gt;<\/li>/);
     assert.doesNotMatch(html, /Wrong product|<Second>/);
+  }
+});
+
+test("META-006 malformed trailing-dot identities do not resolve single-field values", async () => {
+  const product = { id: 1, metafields: { custom: {
+    material: { type: "single_line_text_field", value: "Not a valid selection" },
+  } } };
+  for (const field_key of ["material.", "custom.material.", ".material"]) {
+    const output = await renderBlock("vsn-single-field", {
+      source: "product", namespace: "custom", field_key, fallback: "Unavailable",
+    }, { product });
+    assert.doesNotMatch(output, /Not a valid selection/);
+    assert.match(output, /Unavailable/);
   }
 });

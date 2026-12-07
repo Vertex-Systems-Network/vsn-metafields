@@ -11,11 +11,11 @@ function harness(configs = [{}], rejectOnAbort = false) {
   const listeners = new Map(), timers = new Map(), requests = [];
   let timerId = 0;
   const blocks = [];
-  function makeBlock({ id = "vsn-one", variant = "1", product = "10", track = "true", hidden = false } = {}) {
+  function makeBlock({ id = "vsn-one", variant = "1", product = "10", track = "true", hidden = false, source = "variant", section = "product-section" } = {}) {
     const attributes = new Map();
     return {
       id, hidden, isConnected: true,
-      dataset: { vsnSource: "variant", vsnTrack: track, vsnVariant: variant, vsnProduct: product, vsnSection: "product-section" },
+      dataset: { vsnSource: source, vsnTrack: track, vsnVariant: variant, vsnProduct: product, vsnSection: section },
       setAttribute: (key, value) => attributes.set(key, value),
       removeAttribute: key => attributes.delete(key),
       getAttribute: key => attributes.get(key),
@@ -389,4 +389,40 @@ test("META-009 rejects foreign, malformed and cross-resource GID selections", as
   await unrelated.fire(80);
   assert.equal(unrelated.requests.length, 0);
   assert.ok(unrelated.blocks.every((b) => !b.hidden));
+});
+
+test("META-009 timed-out response cannot restore stale values even if abort is ignored", async () => {
+  const h = harness();
+  h.emit("2"); await h.fire(80); await h.fire(8000);
+  assert.equal(h.requests[0].options.signal.aborted, true);
+  assert.equal(h.blocks[0].hidden, true);
+  assert.equal(h.blocks[0].getAttribute("aria-busy"), undefined);
+  h.requests[0].respond(h.makeBlock({ variant: "2" })); await settle();
+  assert.equal(h.blocks[0].dataset.vsnVariant, "1");
+  h.emit("3"); await h.fire(80);
+  h.requests[1].respond(h.makeBlock({ variant: "3" })); await settle();
+  assert.equal(h.blocks[0].dataset.vsnVariant, "3");
+  assert.equal(h.blocks[0].hidden, false);
+});
+
+test("META-009 refresh rejects changed section, source or tracking configuration", async () => {
+  for (const config of [{ section: "other" }, { source: "product" }, { track: "false" }]) {
+    const h = harness();
+    h.emit("2"); await h.fire(80);
+    h.requests[0].respond(h.makeBlock({ variant: "2", ...config })); await settle();
+    assert.equal(h.blocks[0].dataset.vsnVariant, "1");
+    assert.equal(h.blocks[0].hidden, true);
+  }
+});
+
+test("META-009 invalid form selections hide stale values; unsafe or coerced IDs never fetch", async () => {
+  for (const invalid of ["", "0", "01", ["2"], Number.MAX_SAFE_INTEGER + 1, 0, -1, true]) {
+    const h = harness();
+    h.emitForm(invalid); await h.fire(80);
+    assert.equal(h.requests.length, 0);
+    assert.equal(h.blocks[0].hidden, true);
+  }
+  const h = harness();
+  h.emit(2, 10); await h.fire(80);
+  assert.equal(h.requests[0].url.searchParams.get("variant"), "2");
 });

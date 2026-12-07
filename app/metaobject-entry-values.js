@@ -10,7 +10,7 @@ export function entryValuesForSave(editing, values) {
     // The editor still displays those inputs as blank; blank versus missing
     // is NOT a user edit and must never become an implicit clear mutation.
     Object.entries(values).filter(
-      ([key, value]) => value !== (previous[key] ?? ""),
+      ([key, value]) => value !== (Object.hasOwn(previous, key) ? previous[key] : ""),
     ),
   );
   return changed;
