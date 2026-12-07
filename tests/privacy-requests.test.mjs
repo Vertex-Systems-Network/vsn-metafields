@@ -24,8 +24,8 @@ after(async () => { await db?.$disconnect(); rmSync(folder,{recursive:true,force
 const shop = "privacy-test.myshopify.com";
 // Existing direct-service tests simulate a freshly loaded merchant review.
 async function reviewedCompleteDataRequest(database, targetShop, id, confirmation) {
-  const row = await db.privacyRequest.findUnique({ where: { id } });
-  return completeDataRequest(database, targetShop, id, confirmation, row?.updatedAt?.toISOString());
+  const review = (await listDataRequests(db, targetShop)).requests.find((item) => item.id === id);
+  return completeDataRequest(database, targetShop, id, confirmation, review?.reviewVersion);
 }
 const payload = {shop_domain:shop,data_request:{id:42},customer:{id:null,email:"Person@Example.COM",phone:null},orders_requested:[]};
 test("Shopify CLI placeholder mismatch is acknowledged only for signed test delivery", () => {
@@ -389,7 +389,7 @@ test("META-011 merchant screen reviewVersion rejects outdated request before ful
     data: {
       customerEmail: "updated@example.com",
       ordersJson: JSON.stringify(["111", "222"]),
-      updatedAt: new Date(Date.parse(firstVersion) + 10000),
+      updatedAt: new Date(Date.parse(firstVersion.slice(0, 24)) + 10000),
     },
   });
   await assert.rejects(
@@ -491,4 +491,52 @@ test("META-011 privacy request IDs reject coercion and unsafe numbers while exac
   assert.deepEqual(parseStoredPrivacyOrderIds(result.ordersJson), [exact]);
   for (const customer of [{ email: ["person@example.com"] }, { phone: "-------" }, { email: "not-an-email" }])
     assert.throws(() => parseDataRequest(shop, { ...payload, customer }), /Invalid privacy contact identifier/);
+});
+
+test("META-011 fulfillment rejects retained snapshot changes since merchant review", async () => {
+  const target = "privacy-retained-review.myshopify.com";
+  const other = "privacy-retained-review-other.myshopify.com";
+  const id = target + ":8301";
+  await recordDataRequest(db, target, {
+    shop_domain: target, data_request: { id: 8301 },
+    customer: { email: "person@example.com" }, orders_requested: [],
+  });
+  const fixture = (jobId, shop) => ({
+    id: jobId, shop, inputHash: "legacy", rowsJson: "[]", resultsJson: "[]",
+    expiresAt: new Date(Date.now() + 86400000),
+  });
+  await db.metafieldJob.create({ data: fixture("review-existing", target) });
+  const review = async () => (await listDataRequests(db, target)).requests[0];
+  const complete = (shown) => completeDataRequest(db, target, id, "FULFILLED:" + id, shown.reviewVersion);
+  const assertStale = async (shown) => {
+    await assert.rejects(complete(shown), /retained imports changed after review/);
+    const stored = await db.privacyRequest.findUnique({ where: { id } });
+    assert.equal(stored.status, "pending");
+    assert.equal(stored.customerEmail, "person@example.com");
+  };
+  const initial = await review();
+  await db.metafieldJob.update({ where: { id: "review-existing" },
+    data: { resultsJson: JSON.stringify([{ row: 1, error: "changed" }]) } });
+  await assertStale(initial);
+  const afterResult = await review();
+  await db.metafieldJob.update({ where: { id: "review-existing" },
+    data: { rowsJson: JSON.stringify([{ row: 1, value: "new content" }]) } });
+  await assertStale(afterResult);
+  const afterRows = await review();
+  await db.metafieldJob.create({ data: fixture("review-new", target) });
+  await assertStale(afterRows);
+  const afterNew = await review();
+  await db.metafieldJob.delete({ where: { id: "review-new" } });
+  await assertStale(afterNew);
+  const fresh = await review();
+  await db.metafieldJob.create({ data: fixture("review-other", other) });
+  assert.equal((await review()).reviewVersion, fresh.reviewVersion);
+  await complete(fresh);
+  assert.equal((await db.privacyRequest.findUnique({ where: { id } })).status, "fulfilled");
+});
+
+test("META-011 malformed privacy fulfillment request IDs fail before database access", async () => {
+  for (const id of [undefined, null, [], "", "another.myshopify.com:42", shop + ":bad"]) {
+    await assert.rejects(completeDataRequest({}, shop, id, `FULFILLED:${id}`, ""), /confirmation/);
+  }
 });
