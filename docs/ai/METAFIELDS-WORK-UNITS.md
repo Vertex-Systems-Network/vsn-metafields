@@ -155,3 +155,7 @@ PR #543 remains blocked (latest head 5037f77c; no exact-head checks, earlier Qua
 ### META-011 branch integration — December 8 PKT
 
 PR #544 merged to development c95daa38 after exact-head App Validation 47904922987 and Quality Gates 47904923139 passed. Resolve #543's two documentation conflicts by preserving both branches' unreleased entries and appended checkpoints; all disjoint application/test changes retained. No acceptance count changes. Fresh CI on integrated head required.
+
+### META-006 settings matrix expansion — December 8 PKT
+
+Expand offline Liquid contract coverage: every range/color setting at both boundary configurations, independent 45-key fixture roundtrips and per-instance output, all explicit and auto source selections, hidden/empty rows, and mid-width three-to-two-column card reflow. JSON fixture serialization is not actual Shopify editor persistence; Shopify-only media output, real section dimensions, zoom, screen reader, and two-theme verification remain outstanding. Integrate on #543 after merging #544 history to avoid another documentation-only conflict. No acceptance count change until installed-theme evidence exists. Fresh exact-head CI required.
