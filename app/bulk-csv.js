@@ -143,3 +143,17 @@ export function importApiUrl(search, params = {}) {
   for (const [key, value] of Object.entries(params)) query.set(key, value);
   return `/app/api/bulk?${query}`;
 }
+
+// The fetcher can briefly expose an older detail after a successful mutation.
+// Never schedule its revision again, including double-invoked React effects.
+export function importChunkKey(action, job) {
+  if (!["validate", "apply"].includes(action) || !job?.id ||
+      !Number.isSafeInteger(job.revision) || job.revision < 0) return null;
+  return JSON.stringify([action, job.id, job.revision]);
+}
+
+export function canAutoSubmitImportChunk(action, job, lastKey, latestJob) {
+  const key = importChunkKey(action, job);
+  return Boolean(key && key !== lastKey &&
+    !(latestJob?.id === job.id && latestJob.revision > job.revision));
+}

@@ -5,6 +5,8 @@ export function featureJson(payload, status = 200) {
   });
 }
 export async function boundedJson(request, maxBytes = 256000) {
+  if (!Number.isSafeInteger(maxBytes) || maxBytes < 1)
+    throw new RangeError("Invalid request size limit.");
   const reader = request.body?.getReader();
   if (!reader) throw new RangeError("Request body is required.");
   const chunks = [];
@@ -15,7 +17,7 @@ export async function boundedJson(request, maxBytes = 256000) {
       if (done) break;
       size += value.byteLength;
       if (size > maxBytes) {
-        await reader.cancel();
+        try { await reader.cancel(); } catch { /* still reject oversized input */ }
         throw new RangeError("Request is too large.");
       }
       chunks.push(value);
@@ -29,10 +31,9 @@ export async function boundedJson(request, maxBytes = 256000) {
     bytes.set(chunk, offset);
     offset += chunk.byteLength;
   }
-  const body = new TextDecoder().decode(bytes);
   let input;
   try {
-    input = JSON.parse(body);
+    input = JSON.parse(new TextDecoder("utf-8", { fatal: true }).decode(bytes));
   } catch {
     throw new RangeError("Enter valid JSON.");
   }

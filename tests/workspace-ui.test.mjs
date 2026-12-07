@@ -518,7 +518,7 @@ test("META-011 import download failure opens the matching copy fallback and anno
 test("META-011 failed automatic validation exposes explicit guarded resume for the selected job", () => {
   const source = readFileSync("app/routes/app.import.jsx", "utf8");
   assert.match(source, /job\.status === "validating" && mutation\.data\?\.error && \(/);
-  assert.match(source, /if \(busy \|\| detail\.state !== "idle"\) return;\s*submit\(\{ action: "validate", id: job\.id \}\)/);
+  assert.match(source, /if \(busy \|\| detail\.state !== "idle"\) return;\s*submit\(\{ action: "validate", id: job\.id, revision: job\.revision \}\)/);
   assert.match(source, /Resume validation/);
 });
 
@@ -537,4 +537,12 @@ test("META-011 saved import removal sends the reviewed revision and clears selec
   assert.match(handler, /action: "remove",\s*id: job\.id,\s*revision: job\.revision,\s*confirm:/);
   assert.doesNotMatch(handler, /setSelected\(""\)/);
   assert.match(api, /const removedId = await removeImportJob\(db, session\.shop, input\);\s*return featureJson\(\{ ok: true, removedId/);
+});
+
+test("META-011 automatic import dispatch deduplicates revisions and handles each successful mutation once", () => {
+  const source = readFileSync("app/routes/app.import.jsx", "utf8");
+  assert.match(source, /canAutoSubmitImportChunk\(nextChunk, job, lastChunk\.current, mutation\.data\?\.job\)/);
+  assert.match(source, /lastChunk\.current = importChunkKey\(nextChunk, job\);\s*mutation\.submit/);
+  assert.match(source, /action: "validate", id: job\.id, revision: job\.revision/);
+  assert.match(source, /mutation\.state !== "idle" \|\| handledMutation\.current === mutation\.data/);
 });

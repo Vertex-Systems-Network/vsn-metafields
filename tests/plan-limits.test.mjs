@@ -559,7 +559,7 @@ test("failed-import retry denies lower tiers before touching saved jobs and igno
         databaseReads++;
       },
     },
-    "../bulk-csv": {},
+    "../bulk-csv": { CSV_MAX_BYTES: 5000000 },
     "../feature-request.server": helpers,
   });
   const response = await route.action({
@@ -853,4 +853,23 @@ test("every plan's advertised limits are exactly what the server enforces", asyn
   // Features unlock exactly from Premium (pro-plan) upward.
   const premium = PLANS.findIndex((p) => p.id === "pro-plan");
   PLANS.forEach((p, i) => assert.equal(p.features.publicMetaobjects, i >= premium, p.id));
+});
+
+test("META-011 bounded JSON rejects malformed UTF-8 and oversized input even when stream cancellation fails", async () => {
+  const malformed = Uint8Array.from([123, 34, 120, 34, 58, 34, 255, 34, 125]);
+  await assert.rejects(boundedJson(new Request("https://example.invalid", {
+    method: "POST", body: malformed,
+  })), /valid JSON/);
+  let released = false;
+  const request = { body: { getReader: () => ({
+    read: async () => ({ done: false, value: new Uint8Array(9) }),
+    cancel: async () => { throw new Error("Cancellation failed"); },
+    releaseLock: () => { released = true; },
+  }) } };
+  await assert.rejects(boundedJson(request, 8), /too large/);
+  assert.equal(released, true);
+  await assert.rejects(boundedJson(request, NaN), /Invalid request size limit/);
+  assert.deepEqual(await boundedJson(new Request("https://example.invalid", {
+    method: "POST", body: '{"value":"café"}',
+  })), { value: "café" });
 });

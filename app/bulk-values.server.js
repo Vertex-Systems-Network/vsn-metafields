@@ -15,7 +15,25 @@ import { assertPlanCount, assertListValue } from "./plan-limits.server.js";
 
 const hash = (value) => createHash("sha256").update(value).digest("hex");
 const lifetime = 7 * 24 * 60 * 60 * 1000;
+function checkedJobSnapshots(job) {
+  let rows, results;
+  try {
+    rows = JSON.parse(job.rowsJson);
+    results = JSON.parse(job.resultsJson);
+  } catch {
+    throw new RangeError("Saved import snapshots are unreadable. Recover the job before processing.");
+  }
+  if (!Array.isArray(rows) || !Array.isArray(results) ||
+      rows.some((row) => !row || typeof row !== "object" || Array.isArray(row)) ||
+      results.some((row) => !row || typeof row !== "object" || Array.isArray(row)) ||
+      results.length > rows.length ||
+      !Number.isSafeInteger(job.cursor) || job.cursor < 0 || job.cursor > rows.length)
+    throw new RangeError("Saved import snapshots are unreadable. Recover the job before processing.");
+  return { rows, results };
+}
+
 export function publicJob(job) {
+  const { rows, results } = checkedJobSnapshots(job);
   return {
     id: job.id,
     status: job.status,
@@ -24,11 +42,13 @@ export function publicJob(job) {
     cursor: job.cursor,
     createdAt: job.createdAt,
     expiresAt: job.expiresAt,
-    rows: JSON.parse(job.rowsJson),
-    results: JSON.parse(job.resultsJson),
+    rows,
+    results,
   };
 }
 export async function readJob(db, shop, id) {
+  if (typeof shop !== "string" || !shop.trim())
+    throw new RangeError("A valid shop is required.");
   if (typeof id !== "string" || !id.trim() || id.length > 256)
     throw new RangeError("A valid import job ID is required.");
   const job = await db.metafieldJob.findFirst({
@@ -131,13 +151,20 @@ export async function previewImport(admin, db, shop, csv, plan) {
       expiresAt: new Date(Date.now() + lifetime),
     },
   });
-  return validatePreviewChunk(admin, db, shop, { id: job.id }, plan);
+  return validatePreviewChunk(admin, db, shop, { id: job.id, revision: job.revision }, plan);
 }
 
 export async function validatePreviewChunk(admin, db, shop, input, plan) {
   const job = await readJob(db, shop, input.id);
+  if (!Number.isSafeInteger(input.revision) || input.revision !== job.revision)
+    throw new RangeError("Preview changed; reload the job.");
   if (job.status !== "validating") return publicJob(job);
-  const rows = JSON.parse(job.rowsJson);
+  const { rows } = checkedJobSnapshots(job);
+  if (plan) {
+    assertPlanCount(plan, "importRows", rows.length, "rows per import job");
+    for (const row of rows.filter((item) => item.valid))
+      assertListValue(plan, row.type, row.value);
+  }
   const definitions = new Map(),
     start = Date.now();
   let cursor = job.cursor;
@@ -169,8 +196,8 @@ export async function validatePreviewChunk(admin, db, shop, input, plan) {
 }
 export async function runImportChunk(admin, db, shop, input, plan) {
   const job = await readJob(db, shop, input.id);
+  const { rows, results } = checkedJobSnapshots(job);
   if (plan) {
-    const rows = JSON.parse(job.rowsJson);
     assertPlanCount(plan, "importRows", rows.length, "rows per import job");
     for (const row of rows.filter((r) => r.valid))
       assertListValue(plan, row.type, row.value);
@@ -205,8 +232,6 @@ export async function runImportChunk(admin, db, shop, input, plan) {
     throw new RangeError(
       "Another request is processing this import. Reload its status.",
     );
-  const rows = JSON.parse(job.rowsJson),
-    results = JSON.parse(job.resultsJson);
   let cursor = job.cursor,
     revision = job.revision + 1;
   const persist = async (status) => {
@@ -320,8 +345,8 @@ export async function runImportChunk(admin, db, shop, input, plan) {
   return publicJob(await readJob(db, shop, job.id));
 }
 export async function retryImport(db, shop, input) {
-  const job = await readJob(db, shop, input.id),
-    results = JSON.parse(job.resultsJson);
+  const job = await readJob(db, shop, input.id);
+  const { results } = checkedJobSnapshots(job);
   if (
     job.status !== "complete" ||
     !Number.isSafeInteger(input.revision) || input.revision !== job.revision ||
