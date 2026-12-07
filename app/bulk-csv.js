@@ -26,6 +26,7 @@ export function parseImportCsv(source, maxRows = 100) {
   let cell = "",
     quoted = false,
     closed = false;
+  let line = 1, recordStart = 1;
   for (let i = 0; i < source.length; i++) {
     const c = source[i];
     if (quoted) {
@@ -35,7 +36,11 @@ export function parseImportCsv(source, maxRows = 100) {
       } else if (c === '"') {
         quoted = false;
         closed = true;
-      } else cell += c;
+      } else {
+        cell += c;
+        // A quoted field may span physical lines. CRLF counts once.
+        if (c === "\n" || (c === "\r" && source[i + 1] !== "\n")) line++;
+      }
     } else if (c === '"') {
       if (cell || closed) throw new RangeError("Malformed CSV quote.");
       quoted = true;
@@ -46,7 +51,9 @@ export function parseImportCsv(source, maxRows = 100) {
     } else if (c === "\n" || c === "\r") {
       if (c === "\r" && source[i + 1] === "\n") i++;
       row.push(cell);
-      if (row.some((v) => v !== "")) rows.push([...row]);
+      if (row.some((v) => v !== "")) rows.push({ values: [...row], line: recordStart });
+      line++;
+      recordStart = line;
       row.length = 0;
       cell = "";
       closed = false;
@@ -59,18 +66,18 @@ export function parseImportCsv(source, maxRows = 100) {
   }
   if (quoted) throw new RangeError("CSV quote was not closed.");
   row.push(cell);
-  if (row.some((v) => v !== "")) rows.push(row);
-  const header = rows.shift();
+  if (row.some((v) => v !== "")) rows.push({ values: row, line: recordStart });
+  const header = rows.shift()?.values;
   if (
     JSON.stringify(header) !== JSON.stringify(CSV_HEADER) ||
     !rows.length ||
     rows.length > maxRows
   )
     throw new RangeError(`Use the supplied CSV header and 1–${maxRows} rows.`);
-  return rows.map((values, index) => {
+  return rows.map(({ values, line: sourceLine }) => {
     if (values.length !== CSV_HEADER.length)
       return {
-        row: index + 2,
+        row: sourceLine,
         parseError: "CSV column count does not match the header.",
       };
     const item = Object.fromEntries(
@@ -79,11 +86,11 @@ export function parseImportCsv(source, maxRows = 100) {
     try {
       const value = JSON.parse(item.value_json);
       if (typeof value !== "string") throw new Error();
-      return { ...item, row: index + 2, value };
+      return { ...item, row: sourceLine, value };
     } catch {
       return {
         ...item,
-        row: index + 2,
+        row: sourceLine,
         parseError: "value_json must contain a JSON-encoded string.",
       };
     }
