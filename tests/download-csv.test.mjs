@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { downloadCsv } from "../app/download-csv.js";
+import { downloadCsv, tryDownloadCsv } from "../app/download-csv.js";
 
 test("CSV download clicks a connected link before releasing its Blob URL", () => {
   const events = [];
@@ -116,4 +116,27 @@ test("CSV download still schedules Blob URL cleanup if anchor removal throws", (
   };
   assert.throws(() => downloadCsv("qa.csv", "csv", host), /Sandbox blocked removal/);
   assert.equal(revoked, true);
+});
+
+test("META-011 download dispatch reports synchronous failure for recoverable copy UI", () => {
+  let revoked = false;
+  const host = {
+    Blob,
+    URL: {
+      createObjectURL: () => "blob:csv",
+      revokeObjectURL: () => { revoked = true; },
+    },
+    document: {
+      body: { append() {} },
+      createElement: () => ({ click() { throw new Error("Blocked download"); }, remove() {} }),
+    },
+    setTimeout(callback) { callback(); },
+  };
+  assert.equal(tryDownloadCsv("qa.csv", "csv", host), false);
+  assert.equal(revoked, true);
+  assert.equal(tryDownloadCsv("qa.csv", "csv", {
+    ...host, URL: { createObjectURL() { throw new Error("Blob blocked"); } },
+  }), false);
+  host.document.createElement = () => ({ click() {}, remove() {} });
+  assert.equal(tryDownloadCsv("qa.csv", "csv", host), true);
 });
