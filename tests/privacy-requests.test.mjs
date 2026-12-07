@@ -471,3 +471,24 @@ test("META-011 privacy fulfillment UI consent is bound to the reviewed request v
   assert.match(page, /reviewVersion: confirmed\.reviewVersion/);
   assert.doesNotMatch(page, /checked=\{confirmed === item\.id\}/);
 });
+
+
+test("META-011 privacy request IDs reject coercion and unsafe numbers while exact decimal strings survive", () => {
+  for (const id of [[42], true, 0, Number.MAX_SAFE_INTEGER + 1, "01", {}]) {
+    assert.throws(() => parseDataRequest(shop, { ...payload, data_request: { id } }), /Missing data request ID/);
+    assert.throws(() => parseDataRequest(shop, { ...payload, customer: { id } }), /Invalid data request customer ID/);
+    assert.throws(() => parseDataRequest(shop, { ...payload, orders_requested: [id] }), /Invalid order IDs/);
+    assert.equal(parseStoredPrivacyOrderIds(JSON.stringify([id])), null);
+  }
+  const exact = "9007199254740993";
+  const result = parseDataRequest(shop, { ...payload, data_request: { id: exact },
+    customer: { id: exact, email: " Person@Example.COM ", phone: "+1 (555) 123-4567" },
+    orders_requested: [exact] });
+  assert.equal(result.id, shop + ":" + exact);
+  assert.equal(result.customerId, exact);
+  assert.equal(result.customerEmail, "person@example.com");
+  assert.equal(result.customerPhone, "+1 (555) 123-4567");
+  assert.deepEqual(parseStoredPrivacyOrderIds(result.ordersJson), [exact]);
+  for (const customer of [{ email: ["person@example.com"] }, { phone: "-------" }, { email: "not-an-email" }])
+    assert.throws(() => parseDataRequest(shop, { ...payload, customer }), /Invalid privacy contact identifier/);
+});

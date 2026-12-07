@@ -10,6 +10,7 @@ import { valuesEquivalent } from "./value-types.js";
 import { parseImportCsv } from "./bulk-csv.js";
 import { IMPORT_ROWS_PER_FILE } from "./billing-config.js";
 import { parseRetainedJobRows } from "./retained-job-snapshots.js";
+import { privacyNumericId, privacyContact } from "./privacy-identifiers.js";
 import { assertPlanCount, assertListValue } from "./plan-limits.server.js";
 
 const hash = (value) => createHash("sha256").update(value).digest("hex");
@@ -353,19 +354,22 @@ export async function purgeExpiredJobs(db, now = new Date()) {
 // Older previews might contain identifiers or contact text, including in invalid rows.
 // Remove the whole matching job so preview and result snapshots disappear together.
 export async function redactCustomerJobs(db, shop, payload) {
-  const customerId = String(payload?.customer?.id ?? "");
+  const rawCustomerId = payload?.customer?.id;
+  const customerId = privacyNumericId(rawCustomerId);
+  if (rawCustomerId != null && !customerId)
+    throw new RangeError("Invalid redaction customer ID.");
   const orderList = payload?.orders_to_redact ?? [];
   // Validate signed webhook scope *before* touching retained snapshots.
   // Stringifying malformed IDs could otherwise treat an invalid scope as
   // authorization to remove unrelated unreadable legacy snapshots.
   if (!Array.isArray(orderList) || orderList.length > 1000 ||
-      orderList.some((id) => !/^\d+$/.test(String(id ?? ""))))
+      orderList.some((id) => !privacyNumericId(id)))
     throw new RangeError("Invalid redaction order IDs.");
   const orders = new Set(orderList.map(String));
-  const email = String(payload?.customer?.email ?? "").trim().toLowerCase();
-  const phone = String(payload?.customer?.phone ?? "").trim();
-  const hasPhone = /^\+?[0-9 ()-]{7,}$/.test(phone);
-  if (!/^\d+$/.test(customerId) && orders.size === 0 && !email && !hasPhone)
+  const email = privacyContact(payload?.customer?.email, "email");
+  const phone = privacyContact(payload?.customer?.phone, "phone");
+  const hasPhone = Boolean(phone);
+  if (!customerId && orders.size === 0 && !email && !hasPhone)
     return 0;
   const customerGid = `gid://shopify/Customer/${customerId}`;
   const orderGids = new Set([...orders].map((id) => `gid://shopify/Order/${id}`));

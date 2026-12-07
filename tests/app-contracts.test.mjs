@@ -3,6 +3,7 @@ import assert from "node:assert/strict";
 import fs from "node:fs";
 import path from "node:path";
 import process from "node:process";
+import { parseWebhookScopeList, updateAuthenticatedOfflineScope } from "../app/offline-session-lifecycle.server.js";
 import { normalizeExpectedStagingShop, resolveStagingShop } from "../scripts/cloudflare/staging-shop-selection.mjs";
 
 const root = process.cwd();
@@ -1283,4 +1284,26 @@ test("staging reset requires exact certified configuration and only deletes conf
     } } });
   } });
   assert.deepEqual(result, { ok: true, shop: env.STAGING_SHOP, deletedSessionCount: 2, productionShopTouched: false });
+});
+
+
+test("META-011 scope webhook accepts only explicit Shopify handle arrays", async () => {
+  assert.equal(parseWebhookScopeList(["read_products", "write_products"]), "read_products,write_products");
+  assert.equal(parseWebhookScopeList([]), "");
+  for (const value of [
+    null, undefined, "read_products", {}, [null], [true], [1],
+    [["read_products"]], ["read_products,write_products"], [" read_products"],
+    ["read_products\n"], ["read_products", "read_products"], [""],
+  ]) assert.throws(() => parseWebhookScopeList(value), /Invalid Shopify webhook scope list/);
+  const source = read("app/routes/webhooks.app.scopes_update.jsx");
+  assert.match(source, /await authenticate\.webhook\(request\)[\s\S]*?parseWebhookScopeList\(payload\?\.current\)[\s\S]*?await updateAuthenticatedOfflineScope\(shop, session, scope\)/);
+  assert.doesNotMatch(source, /current\.toString\(/);
+
+  const shop = "scope-test.myshopify.com";
+  const session = { id: "offline_" + shop, shop, isOnline: false };
+  let calls = 0;
+  const options = { dbFactory: async () => { calls++; throw new Error("Unexpected DB access"); } };
+  for (const scope of ["read_products,,write_products", "[object Object]", "read_products,read_products", " read_products", "read_products\n"])
+    await assert.rejects(updateAuthenticatedOfflineScope(shop, session, scope, options), /Invalid Shopify webhook scope list/);
+  assert.equal(calls, 0);
 });
