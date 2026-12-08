@@ -1,6 +1,7 @@
 # @shopify/shopify-app-template-react-router
 
 ## Unreleased
+- Update development-only LiquidJS to 10.30.1 and the coordinated TypeScript ESLint family to 8.72.1 using context-verified Dependabot lockfile changes; retain existing runtime dependency versions.
 - Expand Specifications tests across every range/color boundary, all resource sources and two independently serialized 45-setting fixtures; reflow three-column cards to two columns in mid-width containers.
 - Align the post-downgrade apply regression fixture with the validated persisted job shape, retaining the plan-limit rejection assertion.
 - Require exact revisions and current plan limits for resumed CSV validation, deduplicate automatic chunk dispatch and mutation handling, reject unreadable saved snapshot structures before claiming jobs, and harden bounded JSON UTF-8 and cancellation handling; add focused regressions.
