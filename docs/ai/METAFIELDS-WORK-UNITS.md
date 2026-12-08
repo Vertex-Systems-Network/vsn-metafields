@@ -175,3 +175,7 @@ Review all ten open Dependabot PRs targeting main; do not merge them directly. R
 ### Dependency and onboarding branch integration — December 8 PKT
 
 PR #545 merged at 4de3d013 after exact head d41d2cc0 App Validation 48041918564 and Quality Gates 48041918689 passed. Prior development 98e86dfe also passed both postmerge checks. Resolve #546 documentation-only overlap preserving both changelog and work history; carry development code/test blobs exactly. Fresh integrated CI and dependency audit required; do not close bot PRs before verified merge. Installed acceptance and staging/live unchanged.
+
+### Remaining acceptance execution preparation — December 8 PKT
+
+PR #546 merged at b7d61d8e after exact integrated head 83f6d46c App Validation 48042509956, Dependency Security Audit 48042509833 and Quality Gates 48042509991 passed. #484/#485/#486 closed after manifest and lockfile verification. Seven major/protected dependency proposals explicitly carried forward with reasons. Add read-only acceptance packet generator mapped to canonical pending gates and actual 45-setting schema, fixture matrix, safety/approval boundaries and regression coverage. See docs/ai/METAFIELDS-ACCEPTANCE-EXECUTION.md. No actual acceptance or staging/live operation; ledger unchanged. Fresh CI required.
