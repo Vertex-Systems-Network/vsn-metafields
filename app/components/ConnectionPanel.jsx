@@ -1,6 +1,8 @@
 import PropTypes from "prop-types";
 import { REFERENCE_PERMISSIONS } from "../permission-client";
 import { LoadingState } from "./LoadingState";
+import { Link } from "react-router";
+import { onboardingSteps } from "../connection-workspace";
 
 const CORE = {
   values: {
@@ -22,8 +24,10 @@ export function ConnectionPanel({
   permissionMessage,
   onCopy,
   copied,
+  search = "",
 }) {
   const features = info?.features || {};
+  const steps = info ? onboardingSteps(info) : [];
   return (
     <section
       id="connection"
@@ -84,13 +88,29 @@ export function ConnectionPanel({
               <dd>{info.importJobCount ?? 0}</dd>
             </div>
           </dl>
+          <div className="vsn-help-topic" aria-labelledby="setup-checklist-title">
+            <h3 id="setup-checklist-title">Get your workspace ready</h3>
+            <p role="status">{steps.filter(step => step.status === "verified").length} of 2 connection prerequisites verified. Content and theme steps require your own checks.</p>
+            <ol>
+              {steps.map(step => (
+                <li key={step.id}>
+                  <strong>{step.label}</strong>{" "}
+                  <span className={`vsn-badge ${step.status === "verified" ? "ready" : "attention"}`}>
+                    {step.status === "verified" ? "Verified" : step.status === "action" ? "Action needed" : step.status === "waiting" ? "Complete prerequisites first" : "Verify manually"}
+                  </span>{" "}
+                  {step.status !== "verified" && step.status !== "waiting" &&
+                    <Link to={{ pathname: step.path, search, hash: step.hash || "" }}>{step.action}</Link>}
+                </li>
+              ))}
+            </ol>
+          </div>
           <div className="vsn-permission-grid">
             {Object.entries({ ...CORE, ...REFERENCE_PERMISSIONS }).map(
               ([key, details]) => {
                 const state = features[key];
                 if (!state) return null;
                 const missing = state.missing || [];
-                const optional = Boolean(REFERENCE_PERMISSIONS[key]);
+                const optional = Object.hasOwn(REFERENCE_PERMISSIONS, key);
                 return (
                   <article className="vsn-permission-card" key={key}>
                     <div className="vsn-card-heading">
@@ -113,6 +133,8 @@ export function ConnectionPanel({
                           : "Ask the store owner to reopen or update the app installation."}
                       </p>
                     )}
+                    {!optional && missing.length > 0 && <Link to={{ pathname: "/app/guide", search, hash: "#first-field-title" }}>Review installation guidance</Link>}
+                    {!state.ready && !missing.length && <Link to={{ pathname: "/app/packages", search }}>View plans</Link>}
                     {optional && missing.length > 0 && (
                       <button
                         className="vsn-button primary"
@@ -164,4 +186,5 @@ ConnectionPanel.propTypes = {
   permissionMessage: PropTypes.object,
   onCopy: PropTypes.func.isRequired,
   copied: PropTypes.bool,
+  search: PropTypes.string,
 };

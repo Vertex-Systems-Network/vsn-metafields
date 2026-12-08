@@ -459,8 +459,9 @@ test("META-010 failed Shopify permission modal refreshes server diagnostics and 
   const guide = readFileSync(resolve("app/routes/app.guide.jsx"), "utf8");
   const panel = readFileSync(resolve("app/components/ConnectionPanel.jsx"), "utf8");
   const onRequest = guide.slice(guide.indexOf("onRequest={async (feature) => {"), guide.indexOf("onCopy={async"));
-  assert.match(onRequest, /result === "already-granted"/);
-  assert.match(onRequest, /finally \{[\s\S]*?load\(`\/app\/api\/diagnostics\$\{location\.search\}`\)/);
+  assert.match(onRequest, /result = await requestReferencePermission/);
+  assert.match(onRequest, /finally \{[\s\S]*?load\(diagnosticUrl\(location\.search, request\)\)/);
+  assert.match(guide, /permissionReadbackNotice\(pending, readback\)/);
   assert.match(panel, /role=\{permissionMessage\.tone === "error" \? "alert" : "status"\}/);
 });
 
@@ -570,7 +571,7 @@ test("META-010 diagnostics hide stale readiness and copy controls during refresh
   assert.match(panel(verified), /Copy support diagnostics/);
   assert.match(panel(verified), /class="vsn-badge ready"/);
   const guide = readFileSync("app/routes/app.guide.jsx", "utf8");
-  assert.match(guide, /if \(permissionInFlight\.current \|\| diagnostics\.state !== "idle" \|\| !info\) return;/);
+  assert.match(guide, /if \(permissionInFlight\.current \|\| checking \|\| !info \|\|[\s\S]*?Object\.hasOwn\(REFERENCE_PERMISSIONS, feature\)\) return;/);
   assert.match(guide, /permissionInFlight\.current = true/);
   const dashboard = readFileSync("app/routes/app._index.jsx", "utf8");
   assert.match(dashboard, /Retry connection check/);
@@ -613,4 +614,19 @@ test("META-011 import continuation reconciles compact results and does not repla
   assert.match(source, /if \(!updated\) \{[\s\S]*?setAutoApply\(null\);[\s\S]*?setRecoveryRequired\(true\);[\s\S]*?loadDetail/);
   assert.match(source, /!recoveryRequired && handledMutation\.current === mutation\.data/);
   assert.match(source, /latestImportSnapshot\(selected, detail\.data, mutationSnapshot\)/);
+});
+
+test("META-010 verified connection exposes guided setup without claiming manual work is complete", async () => {
+  const html = await renderRoute("app.guide.jsx", [{ data: { ok: true, diagnostics: {
+    environment: "staging", database: "reachable", hasActivePlan: true,
+    features: { values: { ready: true, missing: [] }, metaobjects: { ready: true, missing: [] } },
+  } } }]);
+  assert.match(html, /2 of 2 connection prerequisites verified/);
+  assert.match(html, /Verify manually/);
+  assert.match(html, /href="\/app\?shop=example.myshopify.com&amp;host=embedded#definition-editor"/);
+  assert.match(html, /Theme setup guide/);
+  const api = readFileSync("app/routes/app.api.diagnostics.jsx", "utf8");
+  assert.match(api, /const identity = check === null \? \{\} : \{ check \}/);
+  assert.match(api, /\.\.\.identity,\s*diagnostics:/);
+  assert.match(api, /\.\.\.\(await response\.json\(\)\), \.\.\.identity/);
 });

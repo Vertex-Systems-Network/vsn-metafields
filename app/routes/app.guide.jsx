@@ -11,7 +11,8 @@ import {
 import { HelpScreenshot } from "../components/HelpScreenshot";
 import { PageIntro } from "../components/Workspace";
 import { ConnectionPanel } from "../components/ConnectionPanel";
-import { requestReferencePermission } from "../permission-client";
+import { REFERENCE_PERMISSIONS, requestReferencePermission } from "../permission-client";
+import { diagnosticUrl, diagnosticReadback, permissionReadbackNotice } from "../connection-workspace";
 export default function Guide() {
   const diagnostics = useFetcher(),
     location = useLocation(),
@@ -19,6 +20,9 @@ export default function Guide() {
   const [requesting, setRequesting] = useState("");
   const permissionInFlight = useRef(false);
   const [permissionMessage, setPermissionMessage] = useState(null);
+  const [check, setCheck] = useState(null);
+  const sequence = useRef(0);
+  const pendingPermission = useRef(null);
   const [search, setSearch] = useState("");
   const matches = HELP_TOPICS.filter((topic) =>
     JSON.stringify([topic, topic.id === "storefront" ? THEME_HELP : []])
@@ -28,9 +32,31 @@ export default function Guide() {
   const load = diagnostics.load;
   useEffect(() => {
     setCopied(false);
-    load(`/app/api/diagnostics${location.search}`);
+    const request = String(++sequence.current);
+    setCheck(request);
+    pendingPermission.current = null;
+    setPermissionMessage(null);
+    load(diagnosticUrl(location.search, request));
   }, [load, location.search]);
-  const info = diagnostics.state === "idle" && diagnostics.data?.ok === true ? diagnostics.data.diagnostics : null;
+  const readback = diagnosticReadback(diagnostics.data, check);
+  const checking = diagnostics.state !== "idle" || (check !== null && !readback);
+  const info = !checking && readback?.ok === true ? readback.diagnostics : null;
+  useEffect(() => {
+    const pending = pendingPermission.current;
+    if (!pending || checking || !readback || readback.check !== pending.check) return;
+    pendingPermission.current = null;
+    setPermissionMessage(permissionReadbackNotice(pending, readback));
+    permissionInFlight.current = false;
+    setRequesting("");
+  }, [checking, readback]);
+  const refresh = () => {
+    if (permissionInFlight.current) return;
+    const request = String(++sequence.current);
+    setCopied(false);
+    setPermissionMessage(null);
+    setCheck(request);
+    load(diagnosticUrl(location.search, request));
+  };
   return (
     <s-page inline-size="large" heading="Help center">
       <PageIntro
@@ -42,6 +68,56 @@ export default function Guide() {
           Connection & permissions
         </a>
       </PageIntro>
+      <ConnectionPanel
+        info={info}
+        checking={checking}
+        error={readback?.error}
+        search={location.search}
+        onRefresh={refresh}
+        requesting={requesting}
+        permissionMessage={permissionMessage}
+        onRequest={async (feature) => {
+          if (permissionInFlight.current || checking || !info ||
+              !Object.hasOwn(REFERENCE_PERMISSIONS, feature)) return;
+          permissionInFlight.current = true;
+          setCopied(false);
+          setRequesting(feature);
+          setPermissionMessage(null);
+          let result = "error";
+          try {
+            result = await requestReferencePermission(window.shopify, feature);
+          } catch {
+            // Even a failed or declined consent session can change scopes.
+          } finally {
+            const request = String(++sequence.current);
+            pendingPermission.current = { check: request, feature, result, label: REFERENCE_PERMISSIONS[feature].label };
+            setCheck(request);
+            setPermissionMessage({ tone: "warning", text: "Checking the installed permission with Shopify…" });
+            try {
+              await load(diagnosticUrl(location.search, request));
+            } catch {
+              pendingPermission.current = null;
+              permissionInFlight.current = false;
+              setRequesting("");
+              setPermissionMessage({ tone: "error", text: "Connection verification failed. Refresh status before retrying." });
+            }
+          }
+        }}
+        copied={copied}
+        onCopy={async () => {
+          if (!info || permissionInFlight.current || checking) return;
+          try {
+            await navigator.clipboard.writeText(JSON.stringify(info, null, 2));
+            setCopied(true);
+          } catch {
+            setCopied(false);
+            setPermissionMessage({
+              tone: "error",
+              text: "Copy failed. Open technical connection details to share the visible status with support.",
+            });
+          }
+        }}
+      />
       <section
         className="vsn-help-topic vsn-help-start"
         aria-labelledby="first-field-title"
@@ -233,65 +309,7 @@ export default function Guide() {
           </button>
         </div>
       )}
-      <ConnectionPanel
-        info={info}
-        checking={diagnostics.state !== "idle"}
-        error={diagnostics.data?.error}
-        onRefresh={() => {
-          setCopied(false);
-          setPermissionMessage(null);
-          load(`/app/api/diagnostics${location.search}`);
-        }}
-        requesting={requesting}
-        permissionMessage={permissionMessage}
-        onRequest={async (feature) => {
-          if (permissionInFlight.current || diagnostics.state !== "idle" || !info) return;
-          permissionInFlight.current = true;
-          setCopied(false);
-          setRequesting(feature);
-          setPermissionMessage(null);
-          try {
-            const result = await requestReferencePermission(
-              window.shopify,
-              feature,
-            );
-            setPermissionMessage({
-              tone: result === "declined" ? "warning" : "success",
-              text:
-                result === "declined"
-                  ? "Permission was declined. You can keep using the other tools and enable this picker later."
-                  : result === "already-granted"
-                    ? "Permission is already enabled. Refreshing verified connection status…"
-                    : "Shopify confirmed permission. Refreshing the verified connection status…",
-            });
-          } catch (error) {
-            setPermissionMessage({ tone: "error", text: error.message });
-          } finally {
-            // A declined or timed-out modal can still change installed scopes.
-            // Always reload the server-verified permission status.
-            try {
-              await load(`/app/api/diagnostics${location.search}`);
-            } finally {
-              permissionInFlight.current = false;
-              setRequesting("");
-            }
-          }
-        }}
-        copied={copied}
-        onCopy={async () => {
-          if (!info || permissionInFlight.current || diagnostics.state !== "idle") return;
-          try {
-            await navigator.clipboard.writeText(JSON.stringify(info, null, 2));
-            setCopied(true);
-          } catch {
-            setCopied(false);
-            setPermissionMessage({
-              tone: "error",
-              text: "Copy failed. Open technical connection details to share the visible status with support.",
-            });
-          }
-        }}
-      />
+
     </s-page>
   );
 }

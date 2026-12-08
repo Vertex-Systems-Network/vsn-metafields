@@ -2,6 +2,7 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import { featureDiagnostics } from "../app/diagnostics.server.js";
 import { requestReferencePermission } from "../app/permission-client.js";
+import { diagnosticUrl, diagnosticReadback, permissionReadbackNotice, onboardingSteps } from "../app/connection-workspace.js";
 test("diagnostics separate granted permissions from paid entitlement and optional scope gaps", async () => {
   const admin = {
     graphql: async () => ({
@@ -268,4 +269,32 @@ test("META-010 diagnostics deduplicate provider scopes and reject non-callable A
   assert.equal(result.features.pageReferences.ready, true);
   for (const scopes of [{ query: true, request: () => {} }, { query: () => {}, request: {} }])
     await assert.rejects(requestReferencePermission({ scopes }, "fileReferences"), /inside Shopify Admin/);
+});
+
+test("META-010 permission outcome is derived from exact server readback, not modal success", () => {
+  const pending = { feature: "fileReferences", label: "Files & media", result: "granted", check: "2" };
+  const response = (check, missing, ready) => ({ ok: true, check, diagnostics: { features: { fileReferences: { missing, ready } } } });
+  assert.equal(diagnosticReadback(response("1", [], true), "2"), null);
+  assert.equal(diagnosticReadback(response("2", [], true), "2").check, "2");
+  assert.equal(permissionReadbackNotice(pending, response("2", ["read_files"], false)).tone, "warning");
+  assert.equal(permissionReadbackNotice(pending, response("2", [], false)).tone, "warning");
+  assert.equal(permissionReadbackNotice(pending, response("2", [], true)).tone, "success");
+  assert.equal(permissionReadbackNotice(pending, { ok: false, check: "2" }).tone, "error");
+  assert.equal(permissionReadbackNotice({ ...pending, result: "declined" }, response("2", ["read_files"], false)).tone, "warning");
+  assert.equal(permissionReadbackNotice({ ...pending, result: "error" }, response("2", [], true)).tone, "success");
+  assert.equal(permissionReadbackNotice(pending, { ok: true, diagnostics: {} }).tone, "error");
+  const url = new URL(diagnosticUrl("?shop=test.myshopify.com&host=abc&check=old", "2"), "https://app.invalid");
+  assert.equal(url.searchParams.get("shop"), "test.myshopify.com");
+  assert.equal(url.searchParams.get("host"), "abc");
+  assert.equal(url.searchParams.get("check"), "2");
+});
+
+test("META-010 onboarding distinguishes verified prerequisites from manual content/theme checks", () => {
+  const info = { hasActivePlan: true, features: { values: { missing: [] }, metaobjects: { missing: [] } } };
+  const steps = onboardingSteps(info);
+  assert.deepEqual(steps.map(s => s.status), ["verified", "verified", "manual", "manual", "manual", "manual"]);
+  assert.deepEqual(onboardingSteps({ ...info, hasActivePlan: false }).map(s => s.status), ["action", "verified", "waiting", "waiting", "waiting", "waiting"]);
+  assert.deepEqual(onboardingSteps({ hasActivePlan: true, features: {} }).map(s => s.status), ["verified", "action", "waiting", "waiting", "waiting", "waiting"]);
+  assert.equal(steps.find(s => s.id === "value").hash, "#value-editor");
+  assert.equal(steps.find(s => s.id === "plan").path, "/app/packages");
 });
