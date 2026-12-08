@@ -295,7 +295,13 @@ export default function Index() {
   if (!statusFetcher.data.ok)
     return (
       <s-page inline-size="large" heading={appName}>
-        <s-banner tone="critical">{statusFetcher.data.error}</s-banner>
+        <s-banner tone="critical">{statusFetcher.data.error || "Could not verify the app connection."}</s-banner>
+        <ActionButton loading={statusFetcher.state !== "idle"} disabled={statusFetcher.state !== "idle"} onClick={() => loadStatus(apiUrl("/app/api/status"))}>
+          Retry connection check
+        </ActionButton>
+        <Link to={{ pathname: "/app/guide", search: location.search, hash: "#connection" }}>
+          Connection and permissions
+        </Link>
       </s-page>
     );
   if (!statusFetcher.data.hasActivePlan)
