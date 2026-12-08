@@ -1,3 +1,5 @@
+// Include the workspace helper regressions in the explicit contract suite.
+import "./metaobject-workspace.test.mjs";
 import { metaobjectEntryFingerprint, verifyMetaobjectEntryFingerprint } from "../app/metaobject-entry-fingerprint.js";
 import test from "node:test";
 import assert from "node:assert/strict";
