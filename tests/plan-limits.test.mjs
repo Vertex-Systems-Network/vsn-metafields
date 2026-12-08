@@ -879,6 +879,7 @@ test("META-011 bounded JSON rejects malformed UTF-8 and oversized input even whe
 });
 
 test("META-007 route checks only own supplied list fields and rejects non-object patches", async () => {
+  const SHOP = "staging-oath3rth.myshopify.com";
   const definition = {
     id: "gid://shopify/MetaobjectDefinition/1", type: "vsn_qa", editable: true,
     access: { storefront: "NONE" }, capabilities: { publishable: { enabled: true } },

@@ -1,6 +1,7 @@
 # @shopify/shopify-app-template-react-router
 
 ## Unreleased
+- Reject malformed metaobject collection pages, repeated definition cursors, duplicate identities and wrong-type entries; fix the new route test's missing shop fixture.
 - Verify Shopify's returned metaobject publishing state on create/update, reject malformed status and mutation IDs, and validate only explicitly supplied list fields at the route boundary.
 - Record real local Chromium DOM variant-refresh regression results on the exact shipped asset with controlled mock transport, including timeout and recovery; preserve installed-theme acceptance boundary.
 - Record local Chromium reflow measurements for eight viewport/section configurations using the exact merged storefront stylesheet and synthetic content fixtures; retain installed-theme acceptance boundary.

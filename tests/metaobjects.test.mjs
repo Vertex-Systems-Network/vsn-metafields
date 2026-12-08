@@ -4,6 +4,8 @@ import assert from "node:assert/strict";
 import { entryValuesForSave, metaobjectEntryLabel } from "../app/metaobject-entry-values.js";
 import {
   merchantMetaobjectType,
+  listMetaobjectDefinitions,
+  listMetaobjectEntries,
   createMetaobjectDefinition,
   saveMetaobjectEntry,
   removeMetaobjectEntry,
@@ -779,4 +781,66 @@ test("META-007 create and update require Shopify publishing readback, not merely
   returnedId = id;
   returnedStatus = undefined;
   await saveMetaobjectEntry(admin, { ...definition, capabilities: { publishable: { enabled: false } } }, { handle: "qa", values: { question: "Q" } });
+});
+
+test("META-007 definition listing validates identity and terminates cursor cycles", async () => {
+  const node = (id, type) => ({ id: "gid://shopify/MetaobjectDefinition/" + id, type, fieldDefinitions: [] });
+  const page = (nodes, next, cursor) => ({ nodes, pageInfo: { hasNextPage: next, endCursor: cursor } });
+  const adminForPages = (pages) => {
+    let calls = 0;
+    return { get calls() { return calls; }, graphql: async () => {
+      if (calls >= pages.length) throw Error("Unexpected extra page");
+      return Response.json({ data: { metaobjectDefinitions: pages[calls++] } });
+    } };
+  };
+  const valid = adminForPages([
+    page([node(1, "vsn_faq")], true, "opaque-A"),
+    page([node(2, "shopify--faq")], false, null),
+  ]);
+  assert.deepEqual((await listMetaobjectDefinitions(valid)).map(x => [x.type, x.editable]), [["vsn_faq", true], ["shopify--faq", false]]);
+  assert.equal(valid.calls, 2);
+  for (const pages of [
+    [page([node(1, "vsn_faq")], "false", null)],
+    [page([null], false, null)],
+    [page([{ ...node(1, "vsn_faq"), id: "not-a-gid" }], false, null)],
+    [page([node(1, "vsn_faq")], true, " ")],
+    [page([], true, "opaque-A")],
+    [page([node(1, "vsn_faq")], true, "opaque-A"), page([node(1, "vsn_other")], false, null)],
+    [page([node(1, "vsn_faq")], true, "opaque-A"), page([node(2, "vsn_faq")], false, null)],
+    [page([node(1, "vsn_faq")], true, "opaque-A"), page([node(2, "vsn_other")], true, "opaque-B"), page([node(3, "vsn_third")], true, "opaque-A")],
+  ]) {
+    const admin = adminForPages(pages);
+    await assert.rejects(listMetaobjectDefinitions(admin), /unavailable|invalid or duplicate|did not advance/);
+    assert.ok(admin.calls <= pages.length);
+  }
+});
+
+test("META-007 entry listing rejects malformed pages, wrong types and invalid cursors", async () => {
+  const node = { id: "gid://shopify/Metaobject/1", type: "vsn_faq", handle: "qa", fields: [] };
+  const page = (nodes, next, cursor) => ({ nodes, pageInfo: { hasNextPage: next, endCursor: cursor } });
+  let calls = 0;
+  let response = page([node], true, "opaque-next");
+  const admin = { graphql: async (_, { variables }) => {
+    calls++;
+    assert.equal(variables.type, "vsn_faq");
+    return Response.json({ data: { metaobjects: response } });
+  } };
+  assert.deepEqual(await listMetaobjectEntries(admin, "vsn_faq"), response);
+  for (const cursor of [0, {}, [], "", " "])
+    await assert.rejects(listMetaobjectEntries(admin, "vsn_faq", cursor), /Invalid metaobject entry cursor/);
+  assert.equal(calls, 1);
+  for (const invalid of [
+    page([node], "false", null),
+    page([node], true, "opaque-next"),
+    page([], true, "other"),
+    page([node, node], false, null),
+    page([{ ...node, type: "vsn_other" }], false, null),
+    page([{ ...node, fields: null }], false, null),
+    page([null], false, null),
+  ]) {
+    response = invalid;
+    await assert.rejects(listMetaobjectEntries(admin, "vsn_faq", "opaque-next"), /unavailable|invalid or duplicate|did not advance/);
+  }
+  response = page([], false, null);
+  assert.deepEqual(await listMetaobjectEntries(admin, "vsn_faq", "opaque-next"), response);
 });
