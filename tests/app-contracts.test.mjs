@@ -1332,3 +1332,53 @@ test("remaining acceptance packet covers canonical pending gates without claimin
   assert.throws(() => prepareAcceptance(changed, schema), /Unmapped acceptance gate/);
   assert.throws(() => prepareAcceptance(ledger, { settings: [] }), /settings changed/);
 });
+
+test("ESLint flat config preserves legacy effective lint rules and application coverage", async () => {
+  const { default: internals } = await import("eslint/use-at-your-own-risk");
+  const { FlatESLint, LegacyESLint } = internals;
+  const legacy = new LegacyESLint({
+    useEslintrc: false,
+    overrideConfigFile: ".eslintrc.cjs",
+    ignorePath: ".gitignore",
+  });
+  const flat = new FlatESLint({ overrideConfigFile: "eslint.config.js" });
+  const severity = value => {
+    const level = Array.isArray(value) ? value[0] : value;
+    return typeof level === "string" ? { off: 0, warn: 1, error: 2 }[level] : level;
+  };
+  const activeRules = config => Object.fromEntries(Object.entries(config.rules || {})
+    .filter(([, rule]) => severity(rule) > 0).map(([name, rule]) => [name, severity(rule)]));
+  for (const file of [
+    "app/routes/app._index.jsx",
+    "app/components/ConnectionPanel.jsx",
+    "app/routes/app.api.diagnostics.jsx",
+    "app/diagnostics.server.js",
+    "app/entry.server.tsx",
+    "vite.config.ts",
+    "extensions/vsn-storefront/assets/vsn-metafields.js",
+  ]) {
+    assert.equal(await flat.isPathIgnored(file), false, file);
+    const old = await legacy.calculateConfigForFile(file);
+    const current = await flat.calculateConfigForFile(file);
+    assert.deepEqual(activeRules(current), activeRules(old), file + " effective rule severity changed");
+    assert.equal(current.languageOptions.globals.shopify, "readonly", file);
+    if (file.endsWith(".jsx") || file.endsWith(".tsx")) {
+      assert.ok(severity(current.rules["react-hooks/rules-of-hooks"]) > 0);
+      assert.ok(severity(current.rules["jsx-a11y/no-noninteractive-tabindex"]) > 0);
+      assert.ok(severity(current.rules["react/no-unknown-property"]) > 0);
+      assert.deepEqual(current.rules["react/no-unknown-property"].slice(1), old.rules["react/no-unknown-property"].slice(1));
+    }
+    if (file.endsWith(".ts") || file.endsWith(".tsx"))
+      assert.ok(severity(current.rules["@typescript-eslint/no-unused-vars"]) > 0);
+  }
+  for (const file of ["node_modules/pkg/index.js", ".react-router/types/index.ts", "build/server/index.js",
+    "prisma/generated/client/index.js", "extensions/example/dist/index.js", "tests/storefront.test.mjs"])
+    assert.equal(await flat.isPathIgnored(file), true, file);
+  // Exercise actual parser/plugin execution, not merely the config structure.
+  const [invalid] = await flat.lintText("export default function Component() { return <img src=\"x\" />; }", {
+    filePath: "app/components/FlatLintFixture.jsx",
+  });
+  assert.ok(invalid.messages.some(message => message.ruleId === "jsx-a11y/alt-text"));
+  const [typed] = await flat.lintText("export const number: number = 1;", { filePath: "app/flat-lint-fixture.ts" });
+  assert.equal(typed.fatalErrorCount, 0);
+});
