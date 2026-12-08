@@ -231,8 +231,9 @@ export function reconcileImportResult(base, response) {
     return null;
   const results = base.results.slice();
   for (const [index, item] of patch.items.entries()) results[patch.from + index] = item;
-  const { resultPatch: omitted, ...metadata } = response;
-  return { ...metadata, rows: base.rows, results };
+  const merged = { ...response, rows: base.rows, results };
+  delete merged.resultPatch;
+  return merged;
 }
 
 // Both React Router revalidation and a mutation can produce snapshots. Never
