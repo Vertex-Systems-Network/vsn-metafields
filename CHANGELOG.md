@@ -1,6 +1,7 @@
 # @shopify/shopify-app-template-react-router
 
 ## Unreleased
+- Record local Chromium reflow measurements for eight viewport/section configurations using the exact merged storefront stylesheet and synthetic content fixtures; retain installed-theme acceptance boundary.
 - Add an offline remaining-acceptance packet generator and canonical-gate/schema regression tests; document dependency closeout and exact evidence requirements.
 - Update development-only LiquidJS to 10.30.1 and the coordinated TypeScript ESLint family to 8.72.1 using context-verified Dependabot lockfile changes; retain existing runtime dependency versions.
 - Scope the connection refresh regression to the actual diagnostics panel, with positive verified-readback controls, rather than matching unrelated instructional help text.
