@@ -1,6 +1,7 @@
 # @shopify/shopify-app-template-react-router
 
 ## Unreleased
+- Record real local Chromium DOM variant-refresh regression results on the exact shipped asset with controlled mock transport, including timeout and recovery; preserve installed-theme acceptance boundary.
 - Record local Chromium reflow measurements for eight viewport/section configurations using the exact merged storefront stylesheet and synthetic content fixtures; retain installed-theme acceptance boundary.
 - Add an offline remaining-acceptance packet generator and canonical-gate/schema regression tests; document dependency closeout and exact evidence requirements.
 - Update development-only LiquidJS to 10.30.1 and the coordinated TypeScript ESLint family to 8.72.1 using context-verified Dependabot lockfile changes; retain existing runtime dependency versions.
