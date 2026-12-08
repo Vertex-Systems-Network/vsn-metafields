@@ -1406,3 +1406,22 @@ test("coordinated React 19 runtime and GraphQL 17 schema tooling load from the e
   // Offline schema-tooling contract only. Authenticated Shopify schema
   // introspection and installed web-component hydration are separate gates.
 });
+
+test("Shopify UI and session adapter patch versions retain the certified router and Prisma family", async () => {
+  const lock = JSON.parse(read("package-lock.json")).packages;
+  const manifest = JSON.parse(read("package.json"));
+  for (const [name, version] of [
+    ["@shopify/app-bridge-react", "4.3.1"],
+    ["@shopify/app-bridge-types", "0.7.5"],
+    ["@shopify/polaris-types", "2.0.0"],
+    ["@shopify/shopify-app-session-storage-prisma", "11.0.5"],
+  ]) assert.equal(lock["node_modules/" + name].version, version, name);
+  assert.equal(manifest.dependencies["@shopify/shopify-app-react-router"], "3.0.2");
+  assert.equal(lock["node_modules/@shopify/shopify-app-react-router"].version, "3.0.2");
+  for (const name of ["prisma", "@prisma/client", "@prisma/adapter-pg"])
+    assert.equal(lock["node_modules/" + name].version, "6.19.3");
+  const { PrismaSessionStorage } = await import("@shopify/shopify-app-session-storage-prisma");
+  assert.equal(typeof PrismaSessionStorage, "function");
+  for (const method of ["storeSession", "loadSession", "deleteSession", "deleteSessions", "findSessionsByShop"])
+    assert.equal(typeof PrismaSessionStorage.prototype[method], "function", method);
+});

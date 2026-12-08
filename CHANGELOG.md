@@ -1,6 +1,7 @@
 # @shopify/shopify-app-template-react-router
 
 ## Unreleased
+- Upgrade Shopify App Bridge 4.3.1, bridge types 0.7.5, Polaris types 2.0.0 and Prisma session-storage 11.0.5 while retaining the exact reviewed router, Shopify API and Prisma 6 pins; verify session adapter and offline coordination contracts.
 - Coordinate React and React DOM 19.3.1, React types 19.3.0 and GraphQL 17.0.2 in one runtime migration candidate, with exact lockfile and rendering/schema-tooling regression coverage.
 - Declare standard globalThis consistently in the lint configuration and remove redundant inline declarations without changing Worker runtime code.
 - Adopt ESLint flat configuration using the current locked parser and plugin versions, with effective-rule parity checks, existing source scope and legacy fallback; prepare for major lint-toolchain upgrades without weakening quality gates.
