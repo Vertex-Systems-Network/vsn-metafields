@@ -1384,3 +1384,25 @@ test("ESLint flat config preserves legacy effective lint rules and application c
   const [typed] = await flat.lintText("export const number: number = 1;", { filePath: "app/flat-lint-fixture.ts" });
   assert.equal(typed.fatalErrorCount, 0);
 });
+
+test("coordinated React 19 runtime and GraphQL 17 schema tooling load from the exact lockfile", async () => {
+  const { default: react } = await import("react");
+  const dom = await import("react-dom/server");
+  const graphql = await import("graphql");
+  const lock = JSON.parse(read("package-lock.json"));
+  assert.equal(react.version, lock.packages["node_modules/react"].version);
+  assert.equal(react.version, lock.packages["node_modules/react-dom"].version);
+  assert.match(react.version, /^19\./);
+  assert.equal(graphql.version, lock.packages["node_modules/graphql"].version);
+  assert.match(graphql.version, /^17\./);
+  const html = dom.renderToString(react.createElement("s-page", { heading: "Runtime check" },
+    react.createElement("s-button", { disabled: true }, "Review")));
+  assert.match(html, /<s-page[^>]*heading="Runtime check"/);
+  assert.match(html, /<s-button[^>]*disabled[^>]*>Review<\/s-button>/);
+  const schema = graphql.buildSchema("type Query { node(id: ID!): Item } type Item { id: ID! label: String }");
+  const restored = graphql.buildClientSchema(graphql.introspectionFromSchema(schema));
+  assert.deepEqual(graphql.validate(restored, graphql.parse("query Example($id: ID!) { node(id: $id) { id label } }")), []);
+  assert.equal(graphql.validate(restored, graphql.parse("{ node(id: \"1\") { unknown } }")).length, 1);
+  // Offline schema-tooling contract only. Authenticated Shopify schema
+  // introspection and installed web-component hydration are separate gates.
+});
