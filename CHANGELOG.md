@@ -1,6 +1,7 @@
 # @shopify/shopify-app-template-react-router
 
 ## Unreleased
+- Add an offline remaining-acceptance packet generator and canonical-gate/schema regression tests; document dependency closeout and exact evidence requirements.
 - Update development-only LiquidJS to 10.30.1 and the coordinated TypeScript ESLint family to 8.72.1 using context-verified Dependabot lockfile changes; retain existing runtime dependency versions.
 - Scope the connection refresh regression to the actual diagnostics panel, with positive verified-readback controls, rather than matching unrelated instructional help text.
 - Improve onboarding connection recovery: reject malformed/duplicate scope readback, guard overlapping permission prompts, hide stale readiness while checking or after failure, preserve accessible notices and add dashboard retry/diagnostics navigation.

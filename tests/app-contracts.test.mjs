@@ -1307,3 +1307,27 @@ test("META-011 scope webhook accepts only explicit Shopify handle arrays", async
     await assert.rejects(updateAuthenticatedOfflineScope(shop, session, scope, options), /Invalid Shopify webhook scope list/);
   assert.equal(calls, 0);
 });
+
+test("remaining acceptance packet covers canonical pending gates without claiming execution", async () => {
+  const { loadAcceptancePacket, prepareAcceptance } = await import("../scripts/metafields/prepare-acceptance.mjs");
+  const ledger = JSON.parse(read("config/ai/pending-acceptance-progress.json"));
+  const packet = loadAcceptancePacket();
+  const pending = ledger.units.flatMap((unit) => unit.checks.filter((check) => !check.verified).map((check) => unit.id + "/" + check.id));
+  assert.deepEqual(packet.pending.map((check) => check.id), pending);
+  assert.equal(packet.executionAllowed, false);
+  assert.equal(packet.kind, "acceptance_preparation_only");
+  assert.ok(packet.pending.every((check) => check.status === "not_executed" && check.requiredEvidence.includes("actual_observations")));
+  assert.equal(packet.verifiedModules, ledger.overall_verified_complete);
+  assert.equal(packet.specifications.settingMatrix.length, 45);
+  const matrix = Object.fromEntries(packet.specifications.settingMatrix.map((setting) => [setting.id, setting]));
+  assert.deepEqual(matrix.layout.values, ["rows", "table", "cards"]);
+  assert.deepEqual(matrix.hide_empty.values, [true, false]);
+  assert.deepEqual(packet.specifications.browserZoomPercent, [100, 200, 400]);
+  const schema = JSON.parse(read("extensions/vsn-storefront/blocks/vsn-specifications.liquid").match(/{% schema %}([\s\S]*?){% endschema %}/)[1]);
+  for (const setting of schema.settings.filter((setting) => setting.type === "range"))
+    assert.ok(matrix[setting.id].values.includes(setting.min) && matrix[setting.id].values.includes(setting.max), setting.id);
+  const changed = structuredClone(ledger);
+  changed.units[0].checks.push({ id: "unmapped", verified: false });
+  assert.throws(() => prepareAcceptance(changed, schema), /Unmapped acceptance gate/);
+  assert.throws(() => prepareAcceptance(ledger, { settings: [] }), /settings changed/);
+});
