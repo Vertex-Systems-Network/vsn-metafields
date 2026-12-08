@@ -180,7 +180,7 @@ test("META-010 permission request unconfirmed response never becomes granted", a
 });
 
 test("META-010 unavailable or malformed Shopify installation scopes never appear as missing permissions", async () => {
-  for (const scopes of [undefined, null, {}, [null], [{ handle: null }], [{ handle: 8 }], [{ handle: "" }]]) {
+  for (const scopes of [undefined, null, {}, [null], [{ handle: null }], [{ handle: 8 }], [{ handle: "" }], [{ handle: " read_files" }], [{ handle: "read files" }], [{ handle: "READ_FILES" }]]) {
     const admin = {
       graphql: async () => Response.json({
         data: {
@@ -256,4 +256,16 @@ test("META-010 malformed post-approval scope readback cannot claim permission", 
   await assert.rejects(requestReferencePermission(shopify, "fileReferences"), /did not confirm installed permissions/);
   assert.equal(prompts, 1);
   assert.equal(reads, 2);
+});
+
+test("META-010 diagnostics deduplicate provider scopes and reject non-callable App Bridge APIs", async () => {
+  const admin = { graphql: async () => Response.json({ data: {
+    currentAppInstallation: { accessScopes: [{ handle: "read_files" }, { handle: "read_files" }, { handle: "write_content" }] },
+  } }) };
+  const result = await featureDiagnostics(admin, true);
+  assert.deepEqual(result.grantedScopes, ["read_files", "write_content"]);
+  assert.equal(result.features.fileReferences.ready, true);
+  assert.equal(result.features.pageReferences.ready, true);
+  for (const scopes of [{ query: true, request: () => {} }, { query: () => {}, request: {} }])
+    await assert.rejects(requestReferencePermission({ scopes }, "fileReferences"), /inside Shopify Admin/);
 });

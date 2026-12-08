@@ -23,11 +23,11 @@ export async function featureDiagnostics(
   );
   const scopes = data?.currentAppInstallation?.accessScopes;
   if (!Array.isArray(scopes) ||
-      scopes.some((item) => typeof item?.handle !== "string" || !item.handle.trim()))
+      scopes.some((item) => typeof item?.handle !== "string" || !/^[a-z][a-z0-9_]*$/.test(item.handle)))
     throw new Error(
       "Shopify did not confirm the installed app permissions. Refresh connection status or reopen the app.",
     );
-  const granted = scopes.map((s) => s.handle).sort();
+  const granted = [...new Set(scopes.map((s) => s.handle))].sort();
   const implied = new Set(granted);
   for (const scope of granted)
     if (scope.startsWith("write_"))

@@ -29,6 +29,7 @@ export function ConnectionPanel({
       id="connection"
       className="vsn-panel"
       aria-labelledby="connection-heading"
+      aria-busy={checking || Boolean(requesting)}
     >
       <div className="vsn-panel-heading">
         <div>
@@ -53,6 +54,14 @@ export function ConnectionPanel({
       {error && (
         <div className="vsn-notice error" role="alert">
           {error}
+        </div>
+      )}
+      {permissionMessage && (
+        <div
+          className={`vsn-notice ${permissionMessage.tone || ""}`}
+          role={permissionMessage.tone === "error" ? "alert" : "status"}
+        >
+          {permissionMessage.text}
         </div>
       )}
       {info && (
@@ -120,16 +129,8 @@ export function ConnectionPanel({
               },
             )}
           </div>
-          {permissionMessage && (
-            <div
-              className={`vsn-notice ${permissionMessage.tone || ""}`}
-              role={permissionMessage.tone === "error" ? "alert" : "status"}
-            >
-              {permissionMessage.text}
-            </div>
-          )}
           <div className="vsn-action-row">
-            <button className="vsn-button secondary" onClick={onCopy}>
+            <button className="vsn-button secondary" disabled={checking || Boolean(requesting)} onClick={onCopy}>
               {copied ? "Diagnostics copied" : "Copy support diagnostics"}
             </button>
             <span className="vsn-context-help">
