@@ -1,6 +1,7 @@
 # @shopify/shopify-app-template-react-router
 
 ## Unreleased
+- Declare standard globalThis consistently in the lint configuration and remove redundant inline declarations without changing Worker runtime code.
 - Adopt ESLint flat configuration using the current locked parser and plugin versions, with effective-rule parity checks, existing source scope and legacy fallback; prepare for major lint-toolchain upgrades without weakening quality gates.
 - Centralize all five storefront block owner and field resolution into shared isolated Liquid snippets, including Specifications row identities; preserve existing saved schema settings and suppress variant tracking when product identity is absent.
 - Add guided connection onboarding, verified prerequisite versus manual setup distinctions, dashboard entry points, and request-correlated server confirmation after optional permission consent. Preserve existing plan and scope enforcement.

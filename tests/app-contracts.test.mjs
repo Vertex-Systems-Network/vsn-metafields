@@ -1353,8 +1353,10 @@ test("ESLint flat config preserves legacy effective lint rules and application c
     "app/components/ConnectionPanel.jsx",
     "app/routes/app.api.diagnostics.jsx",
     "app/diagnostics.server.js",
-    "app/entry.server.tsx",
+    // Synthetic paths exercise the TypeScript preset for future TS sources.
+    "app/flat-lint-fixture.tsx",
     "vite.config.ts",
+    "vite.config.js",
     "extensions/vsn-storefront/assets/vsn-metafields.js",
   ]) {
     assert.equal(await flat.isPathIgnored(file), false, file);
