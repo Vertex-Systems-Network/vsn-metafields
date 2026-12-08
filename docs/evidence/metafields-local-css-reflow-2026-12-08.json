@@ -1,0 +1,209 @@
+{
+  "schema_version": 1,
+  "date": "2026-12-08",
+  "work_units": [
+    "META-006",
+    "META-009",
+    "META-011"
+  ],
+  "environment": "Local headless Chromium 144.0.7559.96 via Python Playwright; synthetic HTML fixtures, no network",
+  "source_sha": "c2e72253b3834b45afc1542f3bd8b32dd20572cc",
+  "stylesheet": {
+    "path": "extensions/vsn-storefront/assets/vsn-metafields.css",
+    "git_blob_sha": "b67bc2b21649533a7c5d6e95a2dd72a975639725",
+    "verification": "Fetched exact source; local git hash-object matched before browser execution."
+  },
+  "method": {
+    "fixtures": "Rows and table plus cards 1/2/3 columns, 3-column reference cards, FAQ disclosure and mobile/desktop visibility samples. Max desktop/mobile padding 48/32 px, font 32/28 px, label 32 px, border 4 px, gap 32 px, radius 32 px, long unbroken strings, zero, false label, link and inline list.",
+    "measurements": "Actual scrollWidth minus clientWidth on document and 8 visible blocks; computed grid-template-columns; FAQ focus then Enter and overflow after open. Viewports 900px tall; constrained main widths; no real zoom."
+  },
+  "results": [
+    {
+      "viewport_px": 320,
+      "section_px": 320,
+      "inner_content_px": 248,
+      "specification_columns": 1,
+      "reference_columns": 1,
+      "document_overflow_px": 0,
+      "visible_block_overflows_px": [
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0
+      ],
+      "desktop_visible": false,
+      "mobile_visible": true,
+      "faq_keyboard_opens": true,
+      "faq_overflow_after_open_px": 0
+    },
+    {
+      "viewport_px": 375,
+      "section_px": 375,
+      "inner_content_px": 303,
+      "specification_columns": 1,
+      "reference_columns": 1,
+      "document_overflow_px": 0,
+      "visible_block_overflows_px": [
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0
+      ],
+      "desktop_visible": false,
+      "mobile_visible": true,
+      "faq_keyboard_opens": true,
+      "faq_overflow_after_open_px": 0
+    },
+    {
+      "viewport_px": 768,
+      "section_px": 768,
+      "inner_content_px": 664,
+      "specification_columns": 2,
+      "reference_columns": 2,
+      "document_overflow_px": 0,
+      "visible_block_overflows_px": [
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0
+      ],
+      "desktop_visible": true,
+      "mobile_visible": false,
+      "faq_keyboard_opens": true,
+      "faq_overflow_after_open_px": 0
+    },
+    {
+      "viewport_px": 1280,
+      "section_px": 1280,
+      "inner_content_px": 1096,
+      "specification_columns": 3,
+      "reference_columns": 3,
+      "document_overflow_px": 0,
+      "visible_block_overflows_px": [
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0
+      ],
+      "desktop_visible": true,
+      "mobile_visible": false,
+      "faq_keyboard_opens": true,
+      "faq_overflow_after_open_px": 0
+    },
+    {
+      "viewport_px": 1280,
+      "section_px": 320,
+      "inner_content_px": 216,
+      "specification_columns": 1,
+      "reference_columns": 1,
+      "document_overflow_px": 0,
+      "visible_block_overflows_px": [
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0
+      ],
+      "desktop_visible": true,
+      "mobile_visible": false,
+      "faq_keyboard_opens": true,
+      "faq_overflow_after_open_px": 0
+    },
+    {
+      "viewport_px": 1280,
+      "section_px": 600,
+      "inner_content_px": 496,
+      "specification_columns": 1,
+      "reference_columns": 1,
+      "document_overflow_px": 0,
+      "visible_block_overflows_px": [
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0
+      ],
+      "desktop_visible": true,
+      "mobile_visible": false,
+      "faq_keyboard_opens": true,
+      "faq_overflow_after_open_px": 0
+    },
+    {
+      "viewport_px": 1280,
+      "section_px": 700,
+      "inner_content_px": 596,
+      "specification_columns": 2,
+      "reference_columns": 2,
+      "document_overflow_px": 0,
+      "visible_block_overflows_px": [
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0
+      ],
+      "desktop_visible": true,
+      "mobile_visible": false,
+      "faq_keyboard_opens": true,
+      "faq_overflow_after_open_px": 0
+    },
+    {
+      "viewport_px": 1280,
+      "section_px": 1000,
+      "inner_content_px": 896,
+      "specification_columns": 3,
+      "reference_columns": 3,
+      "document_overflow_px": 0,
+      "visible_block_overflows_px": [
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0
+      ],
+      "desktop_visible": true,
+      "mobile_visible": false,
+      "faq_keyboard_opens": true,
+      "faq_overflow_after_open_px": 0
+    }
+  ],
+  "limitations": [
+    "Synthetic HTML, not rendered Liquid, Shopify-only filters, actual Horizon/Tinker or merchant data.",
+    "No actual browser zoom, axe scan, screen-reader, measured network performance or authenticated workflow.",
+    "No canonical acceptance gate changed; no new certification."
+  ],
+  "safety": {
+    "network_requests_blocked": true,
+    "staging_touched": false,
+    "production_touched": false,
+    "billing_or_subscription_changed": false
+  }
+}
