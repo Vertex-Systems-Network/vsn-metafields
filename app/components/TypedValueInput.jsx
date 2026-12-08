@@ -12,11 +12,13 @@ export default function TypedValueInput({
   references = [],
   onFindReferences,
   referencesLoading = false,
+  disabled = false,
 }) {
   const [search, setSearch] = useState("");
   const base = type.replace(/^list\./, ""),
     isList = type.startsWith("list.");
   const addReference = (id) => {
+    if (disabled) return;
     if (!isList) {
       onChange(id);
       return;
@@ -53,6 +55,7 @@ export default function TypedValueInput({
         <s-select
           label="Value"
           value={value}
+          disabled={disabled}
           onInput={(e) => onChange(e.target.value)}
         >
           <s-option value="">Choose a value</s-option>
@@ -71,12 +74,14 @@ export default function TypedValueInput({
         <s-text-field
           label={`Value (${type})`}
           value={value}
+          disabled={disabled}
           onInput={(e) => onChange(e.target.value)}
         />
       ) : (
         <s-text-area
           label={`Value (${type})`}
           value={value}
+          disabled={disabled}
           onInput={(e) => onChange(e.target.value)}
         />
       )}
@@ -85,11 +90,13 @@ export default function TypedValueInput({
           <s-search-field
             label="Reference search or metaobject type"
             value={search}
+            disabled={disabled}
             onInput={(e) => setSearch(e.target.value)}
           />
           <ActionButton
             variant="info"
             loading={referencesLoading}
+            disabled={disabled}
             onClick={() => onFindReferences(base, search)}
           >
             Find references
@@ -97,6 +104,7 @@ export default function TypedValueInput({
           <s-select
             label="Add a reference"
             value=""
+            disabled={disabled || referencesLoading}
             onInput={(e) => {
               if (e.target.value) addReference(e.target.value);
             }}
@@ -131,4 +139,5 @@ TypedValueInput.propTypes = {
   ),
   onFindReferences: PropTypes.func,
   referencesLoading: PropTypes.bool,
+  disabled: PropTypes.bool,
 };

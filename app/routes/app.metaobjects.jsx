@@ -10,6 +10,7 @@ import ValidationEditor from "../components/ValidationEditor";
 import { fieldTypeOption } from "../field-presentation";
 import { entryValuesForSave, metaobjectEntryLabel } from "../metaobject-entry-values";
 import { metaobjectEntryFingerprint } from "../metaobject-entry-fingerprint";
+import { metaobjectApiUrl, metaobjectPageMatches, nextMetaobjectPage, metaobjectPageParams, createMetaobjectSubmissionGate } from "../metaobject-workspace";
 const initialField = () => ({
   key: "title",
   name: "Title",
@@ -38,12 +39,14 @@ export default function Metaobjects() {
     [refreshTarget, setRefreshTarget] = useState(null);
   const [mutationAction, setMutationAction] = useState("");
   const handledMutation = useRef(null);
+  const [page, setPage] = useState(null);
+  const pageRef = useRef(null), pageSequence = useRef(0);
+  const [preparing, setPreparing] = useState(false);
+  const [submissionError, setSubmissionError] = useState("");
+  const submissionGate = useRef(null);
+  if (!submissionGate.current) submissionGate.current = createMetaobjectSubmissionGate();
   const url = useCallback(
-    (params = {}) => {
-      const search = new URLSearchParams(location.search);
-      for (const [k, v] of Object.entries(params)) search.set(k, v);
-      return `/app/api/metaobjects?${search}`;
-    },
+    (params = {}) => metaobjectApiUrl(location.search, params),
     [location.search],
   );
   const load = catalog.load,
@@ -59,9 +62,20 @@ export default function Metaobjects() {
     load(url());
   }, [load, url]);
   const selectedType = definition?.type;
+  const requestPage = useCallback((type, intent = "first", response) => {
+    const target = nextMetaobjectPage(pageRef.current, type, intent, response, String(++pageSequence.current));
+    if (!target) return;
+    pageRef.current = target;
+    setPage(target);
+    loadEntries(url(metaobjectPageParams(target)));
+  }, [loadEntries, url]);
   useEffect(() => {
-    if (selectedType) loadEntries(url({ type: selectedType }));
-  }, [selectedType, loadEntries, url]);
+    if (selectedType) requestPage(selectedType);
+    else {
+      pageRef.current = null;
+      setPage(null);
+    }
+  }, [selectedType, requestPage]);
   useEffect(() => {
     if (mutation.state !== "idle" || !mutation.data?.success ||
         handledMutation.current === mutation.data) return;
@@ -85,7 +99,7 @@ export default function Metaobjects() {
     }
     if (["saveEntry", "deleteEntry"].includes(mutationAction) &&
         selectedType === mutation.data.type) {
-      loadEntries(url({ type: selectedType }));
+      requestPage(selectedType);
     }
     load(url());
     setEditing(null);
@@ -94,7 +108,7 @@ export default function Metaobjects() {
     // Every new reusable entry starts as a private draft.
     setStatus("DRAFT");
     setPublicConfirm(false);
-  }, [mutation.state, mutation.data, mutationAction, selectedType, load, loadEntries, url]);
+  }, [mutation.state, mutation.data, mutationAction, selectedType, load, requestPage, url]);
   useEffect(() => {
     const entry = freshEntry.data?.entry;
     if (
@@ -118,25 +132,42 @@ export default function Metaobjects() {
     setStatus(entry.capabilities?.publishable?.status || "DRAFT");
     setPublicConfirm(false);
     setRefreshTarget(null);
-    loadEntries(url({ type: refreshTarget.type }));
+    requestPage(refreshTarget.type);
   }, [
     freshEntry.data,
     refreshTarget,
     definition,
     editing,
     mutation,
-    loadEntries,
-    url,
+    requestPage,
   ]);
-  const busy = mutation.state !== "idle",
+  const busy = preparing || mutation.state !== "idle",
     ready = catalog.state === "idle" && catalog.data?.ok;
-  const submit = (input) => {
+  const definitionLocked = busy || !ready || Boolean(definitionId && !definition?.editable);
+  const entryLocked = definitionLocked || freshEntry.state !== "idle";
+  const submit = async (input, snapshot) => {
+    if (busy || !ready || submissionGate.current.active) return;
+    setSubmissionError("");
     setMutationAction(input.action);
-    mutation.submit(input, {
-      method: "post",
-      encType: "application/json",
-      action: url(),
-    });
+    setPreparing(true);
+    mutation.reset();
+    try {
+      await submissionGate.current.run(
+        async () => ({
+          ...input,
+          ...(snapshot ? { expectedDigest: await metaobjectEntryFingerprint(snapshot) } : {}),
+        }),
+        (prepared) => mutation.submit(prepared, {
+          method: "post",
+          encType: "application/json",
+          action: url(),
+        }),
+      );
+    } catch {
+      setSubmissionError("Could not prepare or confirm the request. Reload the entry before retrying.");
+    } finally {
+      setPreparing(false);
+    }
   };
   const updateField = (index, key, value) =>
     setFields((current) =>
@@ -151,6 +182,10 @@ export default function Metaobjects() {
       ),
     );
   const select = (id) => {
+    if (busy || !ready || submissionGate.current.active) return;
+    setSubmissionError("");
+    pageRef.current = null;
+    setPage(null);
     mutation.reset();
     freshEntry.reset();
     setRefreshTarget(null);
@@ -169,18 +204,22 @@ export default function Metaobjects() {
       setFields([initialField()]);
     }
   };
-  const selectedEntries =
-    definition &&
-    entries.data?.type === definition.type &&
-    Array.isArray(entries.data?.nodes)
-      ? entries.data.nodes
-      : [];
+  const selectedPage = page?.type === selectedType ? page : null;
+  const pageCurrent = Boolean(selectedPage && entries.state === "idle" &&
+    metaobjectPageMatches(selectedPage, entries.data));
+  const pageReady = pageCurrent && entries.data?.ok === true && Array.isArray(entries.data.nodes);
+  const selectedEntries = pageReady ? entries.data.nodes : [];
+  const pageError = pageCurrent && entries.data?.ok === false ? entries.data.error : "";
+  const nextPageAvailable = pageReady && Boolean(nextMetaobjectPage(selectedPage, selectedType, "next", entries.data, "0"));
+  const pageLoading = !selectedPage || entries.state !== "idle";
   // Until the plan loads, allow no new fields rather than guessing a tier.
   const fieldLimit = catalog.data?.plan?.limits?.metaobjectFields ?? 0;
   const canPublish = catalog.data?.plan?.features?.publicMetaobjects === true;
-  const mutationNotice = mutation.data?.error ? (
+  const mutationNotice = submissionError ? (
+    <s-banner tone="critical">{submissionError}</s-banner>
+  ) : !busy && mutation.data?.error ? (
     <s-banner tone="critical">{mutation.data.error}</s-banner>
-  ) : mutation.data?.success ? (
+  ) : !busy && mutation.data?.success ? (
     <s-banner tone="success">{mutation.data.message}</s-banner>
   ) : null;
   return (
@@ -201,6 +240,7 @@ export default function Metaobjects() {
       {catalog.data?.error && (
         <div className="vsn-notice error" role="alert">
           {catalog.data.error}{" "}
+          <ActionButton disabled={busy || catalog.state !== "idle"} onClick={() => load(url())}>Retry definitions</ActionButton>
           <HelpLink topic="recovery">Troubleshooting</HelpLink>
         </div>
       )}
@@ -237,23 +277,27 @@ export default function Metaobjects() {
         </s-select>
         <s-text-field
           label="Name"
+            disabled={definitionLocked}
           value={name}
           onInput={(e) => setName(e.target.value)}
         />
         {!definition && (
           <s-text-field
             label="Merchant-owned type"
+            disabled={definitionLocked}
             value={type}
             onInput={(e) => setType(e.target.value)}
           />
         )}
         <s-text-area
           label="Description"
+            disabled={definitionLocked}
           value={description}
           onInput={(e) => setDescription(e.target.value)}
         />
         <s-select
           label="Storefront access"
+            disabled={definitionLocked}
           value={storefront}
           onInput={(e) => setStorefront(e.target.value)}
         >
@@ -277,22 +321,26 @@ export default function Metaobjects() {
               <s-box key={index} padding="base" borderWidth="base">
                 <s-text-field
                   label={`Field ${index + 1} key`}
+                  disabled={definitionLocked}
                   value={field.key}
                   onInput={(e) => updateField(index, "key", e.target.value)}
                 />
                 <s-text-field
                   label={`Field ${index + 1} label`}
+                  disabled={definitionLocked}
                   value={field.name}
                   onInput={(e) => updateField(index, "name", e.target.value)}
                 />
                 <SearchableSelect
                   label="Field type"
+                  disabled={definitionLocked}
                   value={field.type}
                   onChange={(value) => updateField(index, "type", value)}
                   options={types.map(fieldTypeOption)}
                 />
                 <s-checkbox
                   label="Required"
+                  disabled={definitionLocked}
                   checked={field.required}
                   onChange={(e) =>
                     updateField(index, "required", e.target.checked)
@@ -310,11 +358,11 @@ export default function Metaobjects() {
                       : JSON.stringify(field.validations)
                   }
                   onChange={(value) => updateField(index, "validations", value)}
-                  disabled={busy}
+                  disabled={definitionLocked}
                 />
                 <div className="vsn-action-row">
                   <ActionButton
-                    disabled={fields.length === 1 || busy}
+                    disabled={fields.length === 1 || definitionLocked}
                     onClick={() =>
                       setFields((f) => f.filter((_, i) => i !== index))
                     }
@@ -326,7 +374,7 @@ export default function Metaobjects() {
             ))}
             <div className="vsn-action-row">
               <ActionButton
-                disabled={fields.length >= fieldLimit || busy || !ready}
+                disabled={fields.length >= fieldLimit || definitionLocked}
                 onClick={() =>
                   setFields((f) => {
                     let next = 1;
@@ -352,7 +400,7 @@ export default function Metaobjects() {
         <ActionButton
           variant="primary"
           loading={busy}
-          disabled={!ready || busy || (definition && !definition.editable)}
+          disabled={definitionLocked}
           onClick={() => {
             if (definition) {
               const widening =
@@ -412,7 +460,7 @@ export default function Metaobjects() {
             </s-text>
             <ActionButton
               tone="critical"
-              disabled={busy || !definition.editable}
+              disabled={definitionLocked}
               onClick={() => {
                 if (
                   window.confirm(`Remove empty definition ${definition.type}?`)
@@ -438,6 +486,7 @@ export default function Metaobjects() {
         >
           <s-text-field
             label="Handle"
+          disabled={entryLocked}
             value={handle}
             onInput={(e) => {
               setHandle(e.target.value);
@@ -451,15 +500,16 @@ export default function Metaobjects() {
                 {field.required ? " *" : ""}
               </s-heading>
               <TypedValueInput
+                disabled={entryLocked}
                 referencesLoading={references.state !== "idle"}
                 type={field.type.name}
                 validations={field.validations || []}
-                value={values[field.key] || ""}
+                value={Object.hasOwn(values, field.key) ? values[field.key] : ""}
                 onChange={(value) =>
                   setValues((v) => ({ ...v, [field.key]: value }))
                 }
                 references={
-                  references.data?.type ===
+                  references.state === "idle" && references.data?.ok && references.data?.type ===
                   field.type.name.replace(/^list\./, "")
                     ? references.data.references || []
                     : []
@@ -476,6 +526,7 @@ export default function Metaobjects() {
           {definition.capabilities?.publishable?.enabled && (
             <s-select
               label="Publish status"
+              disabled={entryLocked}
               value={status}
               onInput={(e) => {
                 setStatus(e.target.value);
@@ -500,6 +551,7 @@ export default function Metaobjects() {
             definition.access?.storefront === "PUBLIC_READ" && (
               <s-checkbox
                 label="Publish this entry as public content"
+                disabled={entryLocked}
                 checked={publicConfirm}
                 onChange={(e) => setPublicConfirm(e.target.checked)}
               />
@@ -508,9 +560,7 @@ export default function Metaobjects() {
             variant="primary"
             loading={busy}
             disabled={
-              busy ||
-              freshEntry.state !== "idle" ||
-              !definition.editable ||
+              entryLocked ||
               (definition.access?.storefront === "PUBLIC_READ" &&
                 (status === "ACTIVE" ||
                   !definition.capabilities?.publishable?.enabled) &&
@@ -519,24 +569,20 @@ export default function Metaobjects() {
                 definition.access?.storefront === "PUBLIC_READ" &&
                 !publicConfirm)
             }
-            onClick={async () => {
-              const expectedDigest = editing
-                ? await metaobjectEntryFingerprint(editing)
-                : undefined;
+            onClick={() => {
               submit({
                 action: "saveEntry",
                 definitionId,
                 type: definition.type,
                 id: editing?.id,
                 updatedAt: editing?.updatedAt,
-                expectedDigest,
                 handle,
                 values: entryValuesForSave(editing, values),
                 status,
                 confirmPublic: publicConfirm
                   ? `PUBLISH:${definition.type}:${handle}`
                   : "",
-              });
+              }, editing);
             }}
           >
             Save entry
@@ -553,6 +599,8 @@ export default function Metaobjects() {
               loading={freshEntry.state !== "idle"}
               disabled={busy || freshEntry.state !== "idle"}
               onClick={() => {
+                if (busy || submissionGate.current.active) return;
+                setSubmissionError("");
                 const refresh = String(Date.now());
                 setRefreshTarget({
                   id: editing.id,
@@ -572,6 +620,8 @@ export default function Metaobjects() {
             <ActionButton
               disabled={busy || freshEntry.state !== "idle"}
               onClick={() => {
+                if (busy || submissionGate.current.active) return;
+                setSubmissionError("");
                 mutation.reset();
                 freshEntry.reset();
                 setRefreshTarget(null);
@@ -589,13 +639,16 @@ export default function Metaobjects() {
       )}
       {definition && (
         <s-section heading="Entries">
-          {entries.state !== "idle" && (
+          {pageLoading && (
             <LoadingState label="Loading entries…" />
           )}
-          {entries.state === "idle" &&
-            entries.data?.ok &&
-            entries.data.type === definition.type &&
-            !selectedEntries.length && (
+          {!pageLoading && !pageReady && (
+            <div className="vsn-notice error" role="alert">
+              {pageError || "Could not verify this page of entries."}
+              <ActionButton disabled={busy} onClick={() => requestPage(definition.type, "retry")}>Retry page</ActionButton>
+            </div>
+          )}
+          {pageReady && !selectedEntries.length && (
               <div className="vsn-empty">
                 <h3>No entries on this page</h3>
                 <p>
@@ -604,6 +657,7 @@ export default function Metaobjects() {
                 </p>
               </div>
             )}
+          <div className="vsn-table-wrap" role="region" aria-label="Metaobject entries" tabIndex={0} aria-busy={pageLoading}>
           <s-table>
             <s-table-header-row>
               <s-table-header listSlot="primary">Entry</s-table-header>
@@ -624,11 +678,11 @@ export default function Metaobjects() {
                   <s-table-cell>
                     <ActionButton
                       disabled={
-                        busy ||
-                        freshEntry.state !== "idle" ||
-                        !definition.editable
+                        entryLocked || !pageReady
                       }
                       onClick={() => {
+                        if (entryLocked || submissionGate.current.active) return;
+                        setSubmissionError("");
                         mutation.reset();
                         freshEntry.reset();
                         setRefreshTarget(null);
@@ -659,27 +713,23 @@ export default function Metaobjects() {
                     <ActionButton
                       tone="critical"
                       disabled={
-                        busy ||
-                        freshEntry.state !== "idle" ||
-                        !definition.editable
+                        entryLocked || !pageReady
                       }
-                      onClick={async () => {
+                      onClick={() => {
+                        if (entryLocked || submissionGate.current.active) return;
                         if (
                           window.confirm(
                             `Remove ${entry.handle}? References may become empty.`,
                           )
                         ) {
-                          const expectedDigest =
-                            await metaobjectEntryFingerprint(entry);
                           submit({
                             action: "deleteEntry",
                             definitionId,
                             type: definition.type,
                             id: entry.id,
                             updatedAt: entry.updatedAt,
-                            expectedDigest,
                             confirm: `DELETE_ENTRY:${entry.id}:${entry.handle}`,
-                          });
+                          }, entry);
                         }
                       }}
                     >
@@ -690,30 +740,28 @@ export default function Metaobjects() {
               ))}
             </s-table-body>
           </s-table>
-          {entries.data?.type === definition.type &&
-            entries.data.pageInfo?.hasNextPage && (
-              <ActionButton
-                onClick={() =>
-                  loadEntries(
-                    url({
-                      type: definition.type,
-                      after: entries.data.pageInfo.endCursor,
-                    }),
-                  )
-                }
-              >
-                Next entries
-              </ActionButton>
-            )}
-          <ActionButton
-            onClick={() => loadEntries(url({ type: definition.type }))}
-          >
-            Reload from first page
-          </ActionButton>
+          </div>
+          <div className="vsn-action-row">
+            <ActionButton disabled={busy || pageLoading || !selectedPage || selectedPage.index === 0}
+              onClick={() => requestPage(definition.type, "previous")}>
+              Previous entries
+            </ActionButton>
+            <span role="status" className="vsn-field-details">
+              Page {(selectedPage?.index ?? 0) + 1}{pageReady ? ` · ${selectedEntries.length} entries` : ""}
+            </span>
+            <ActionButton disabled={busy || !nextPageAvailable}
+              onClick={() => requestPage(definition.type, "next", entries.data)}>
+              Next entries
+            </ActionButton>
+            <ActionButton disabled={busy || pageLoading}
+              onClick={() => requestPage(definition.type)}>
+              Reload from first page
+            </ActionButton>
+          </div>
           {mutationAction === "deleteEntry" && mutationNotice}
         </s-section>
       )}
-      {[catalog, entries, references, freshEntry].map((f, i) =>
+      {[references, freshEntry].map((f, i) =>
         f.data?.error ? (
           <s-banner key={i} tone="critical">
             {f.data.error}

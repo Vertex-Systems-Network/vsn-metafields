@@ -903,3 +903,36 @@ test("META-007 route checks only own supplied list fields and rejects non-object
   assert.equal((await route.action({ request: jsonRequest({ ...base, values: { constructor: '["explicit"]' } }) })).status, 200);
   assert.equal(writes, 2);
 });
+
+test("META-007 entries API echoes page identity on success, failure and plan denial without trusting client identity for authorization", async () => {
+  let active = true, fail = false, calls = 0;
+  const route = serverRoute("app.api.metaobjects.jsx", {
+    "../shopify.server": { authenticate: { admin: async () => ({ admin: {} }) } },
+    "../active-plan.server": { hasActivePlan: async () => active },
+    "../plan-limits.server": limits, "../definitions.server": {},
+    "../metaobjects.server": { listMetaobjectEntries: async (_, type, after) => {
+      calls++;
+      assert.equal(type, "vsn_faq");
+      assert.equal(after, "opaque+cursor");
+      if (fail) throw Error("Shopify page unavailable");
+      return { nodes: [], pageInfo: { hasNextPage: false, endCursor: null } };
+    } },
+    "../feature-request.server": helpers,
+  });
+  const request = () => new Request("https://staging.invalid/app/api/metaobjects?type=vsn_faq&after=opaque%2Bcursor&pageRequest=123");
+  for (const [enabled, failing, status] of [[true, false, 200], [true, true, 502], [false, false, 403]]) {
+    active = enabled; fail = failing;
+    const response = await route.loader({ request: request() });
+    assert.equal(response.status, status);
+    assert.equal(response.headers.get("Cache-Control"), "no-store");
+    const result = await response.json();
+    assert.equal(result.type, "vsn_faq");
+    assert.equal(result.after, "opaque+cursor");
+    assert.equal(result.pageRequest, "123");
+    assert.equal(result.ok, status === 200);
+  }
+  active = true;
+  const invalid = await route.loader({ request: new Request("https://staging.invalid/app/api/metaobjects?type=vsn_faq&pageRequest=bad") });
+  assert.equal(invalid.status, 400);
+  assert.equal(calls, 2);
+});

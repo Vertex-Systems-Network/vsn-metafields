@@ -441,7 +441,7 @@ test("Metafields uses Stock Down Sort content width and top-level Shopify approv
 
 test("META-010 successful metaobject mutation returns editor to Draft, never inherits Active", () => {
   const source = readFileSync("app/routes/app.metaobjects.jsx", "utf8");
-  const effect = source.match(/useEffect\(\(\) => \{\n    if \(mutation\.state !== "idle" \|\| !mutation\.data\?\.success \|\|[\s\S]*?\n  \}, \[mutation\.state, mutation\.data, mutationAction, selectedType, load, loadEntries, url\]\);/)?.[0];
+  const effect = source.match(/useEffect\(\(\) => \{\n    if \(mutation\.state !== "idle" \|\| !mutation\.data\?\.success \|\|[\s\S]*?\n  \}, \[mutation\.state, mutation\.data, mutationAction, selectedType, load, requestPage, url\]\);/)?.[0];
   assert.ok(effect, "Metaobject success effect must remain explicit and guarded");
   const guard = effect.indexOf("handledMutation.current === mutation.data) return;");
   const handled = effect.indexOf("handledMutation.current = mutation.data;");
@@ -479,7 +479,7 @@ test("Metaobjects route displays the persisted field label and refreshes after c
   assert.ok(source.includes("metaobjectEntryLabel(definition, entry)"));
   assert.ok(source.includes('setDefinitionId(saved.id)'));
   assert.ok(source.includes('saved.type === mutation.data.type'));
-  assert.ok(source.includes('loadEntries(url({ type: selectedType }))'));
+  assert.ok(source.includes('requestPage(selectedType)'));
   assert.ok(source.includes('mutationAction === "saveEntry" && mutationNotice'));
 });
 
@@ -575,4 +575,18 @@ test("META-010 diagnostics hide stale readiness and copy controls during refresh
   const dashboard = readFileSync("app/routes/app._index.jsx", "utf8");
   assert.match(dashboard, /Retry connection check/);
   assert.match(dashboard, /hash: "#connection"/);
+});
+
+test("META-007 workspace binds rows and navigation to the current requested page, and freezes editor before async preparation", () => {
+  const source = readFileSync("app/routes/app.metaobjects.jsx", "utf8");
+  assert.match(source, /entries\.state === "idle" &&\s*metaobjectPageMatches\(selectedPage, entries\.data\)/);
+  assert.match(source, /const selectedEntries = pageReady \? entries\.data\.nodes : \[\]/);
+  assert.match(source, /Previous entries/);
+  assert.match(source, /Retry page/);
+  assert.match(source, /aria-label="Metaobject entries" tabIndex=\{0\}/);
+  assert.match(source, /const busy = preparing \|\| mutation\.state !== "idle"/);
+  assert.match(source, /await submissionGate\.current\.run\([\s\S]*?await metaobjectEntryFingerprint\(snapshot\)/);
+  assert.match(source, /disabled=\{entryLocked\}/);
+  assert.match(source, /disabled=\{definitionLocked\}/);
+  assert.match(source, /Object\.hasOwn\(values, field\.key\)/);
 });
