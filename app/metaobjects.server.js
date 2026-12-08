@@ -210,7 +210,7 @@ export async function saveMetaobjectEntry(admin, definition, input) {
     throw new RangeError(
       "Enter a lowercase handle using letters, numbers and hyphens.",
     );
-  const status = input.status || "DRAFT";
+  const status = input.status === undefined ? "DRAFT" : input.status;
   if (!["DRAFT", "ACTIVE"].includes(status))
     throw new RangeError("Invalid publishing status.");
   if (status === "ACTIVE" && definition.capabilities?.publishable?.enabled !== true)
@@ -266,7 +266,7 @@ export async function saveMetaobjectEntry(admin, definition, input) {
   const entry = {
     handle,
     ...(fields.length ? { fields } : {}),
-    ...(definition.capabilities?.publishable?.enabled
+    ...(definition.capabilities?.publishable?.enabled === true
       ? { capabilities: { publishable: { status } } }
       : {}),
   };
@@ -288,7 +288,7 @@ export async function saveMetaobjectEntry(admin, definition, input) {
       admin,
       `#graphql
       mutation UpdateMerchantMetaobject($id: ID!, $metaobject: MetaobjectUpdateInput!) {
-        metaobjectUpdate(id:$id,metaobject:$metaobject) { metaobject { id type handle fields { key value } values } userErrors { field message code } }
+        metaobjectUpdate(id:$id,metaobject:$metaobject) { metaobject { id type handle fields { key value } values capabilities { publishable { status } } } userErrors { field message code } }
       }`,
       { id: input.id, metaobject: entry },
     );
@@ -298,7 +298,7 @@ export async function saveMetaobjectEntry(admin, definition, input) {
       admin,
       `#graphql
       mutation CreateMerchantMetaobject($metaobject: MetaobjectCreateInput!) {
-        metaobjectCreate(metaobject:$metaobject) { metaobject { id type handle fields { key value } } userErrors { field message code } }
+        metaobjectCreate(metaobject:$metaobject) { metaobject { id type handle fields { key value } capabilities { publishable { status } } } userErrors { field message code } }
       }`,
       { metaobject: { ...entry, type: definition.type } },
     );
@@ -308,7 +308,7 @@ export async function saveMetaobjectEntry(admin, definition, input) {
     throw new RangeError(payload.userErrors[0].message);
   const saved = payload?.metaobject;
   if (
-    !saved?.id ||
+    typeof saved?.id !== "string" || !/^gid:\/\/shopify\/Metaobject\/[0-9]+$/.test(saved.id) ||
     saved.type !== definition.type ||
     saved.handle !== handle ||
     (input.id && saved.id !== input.id) ||
@@ -326,6 +326,8 @@ export async function saveMetaobjectEntry(admin, definition, input) {
     )
   )
     throw new Error("Shopify did not confirm the entry and field values.");
+  if (entry.capabilities && saved.capabilities?.publishable?.status !== status)
+    throw new Error("Shopify did not confirm the requested publishing status. Reload the entry before retrying.");
   return saved;
 }
 export async function removeMetaobjectEntry(admin, definition, input) {

@@ -105,6 +105,7 @@ test("entry create validates required fields, exact publication consent and retu
                 id: "gid://shopify/Metaobject/1",
                 type: "vsn_faq",
                 handle: sent.handle,
+                capabilities: sent.capabilities,
                 fields: sent.fields,
               },
               userErrors: [],
@@ -190,6 +191,7 @@ test("metadata entry edits preserve omitted fields and reject stale timestamps",
                 id,
                 type: "vsn_faq",
                 handle: mutation.handle,
+                capabilities: mutation.capabilities,
                 fields: mutation.fields
                   ? [
                       { key: "question", value: "Old question" },
@@ -514,6 +516,7 @@ test("META-007: raw edited-field payload patches one key and preserves omitted s
               id,
               type: savedState.type,
               handle: savedState.handle,
+              capabilities: input.capabilities,
               fields: savedState.fields,
             },
             userErrors: [],
@@ -573,7 +576,7 @@ test("META-007: a stale second editor is rejected before Shopify mutation and pr
       question = variables.metaobject.fields[0].value;
       updatedAt = "version-2";
       return Response.json({
-        data: { metaobjectUpdate: { metaobject: { id, type: "vsn_faq", handle: "qa-guide", fields: [
+        data: { metaobjectUpdate: { metaobject: { id, type: "vsn_faq", handle: "qa-guide", capabilities: variables.metaobject.capabilities, fields: [
           { key: "question", value: question },
           { key: "answer", value: "Untouched" },
         ] }, userErrors: [] } },
@@ -640,6 +643,7 @@ test("META-007 fingerprint is order-independent, tracks nulls and handle, and pr
       return Response.json({ data: { metaobjectUpdate: {
         metaobject: {
           id, type: current.type, handle: current.handle,
+          capabilities: variables.metaobject.capabilities,
           fields: current.fields.map(({ key, value }) => ({ key, value })),
         },
         userErrors: [],
@@ -725,11 +729,54 @@ test("META-007 omitted prototype-named fields are not implicit edits", async () 
   const admin = { graphql: async (_, { variables }) => {
     sent = variables.metaobject;
     return Response.json({ data: { metaobjectCreate: { userErrors: [], metaobject: {
-      id: "gid://shopify/Metaobject/123", type: extra.type, handle: sent.handle, fields: sent.fields,
+      id: "gid://shopify/Metaobject/123", type: extra.type, handle: sent.handle, capabilities: sent.capabilities, fields: sent.fields,
     } } } });
   } };
   await saveMetaobjectEntry(admin, extra, { handle: "faq", values: { question: "Q" } });
   assert.deepEqual(sent.fields, [{ key: "question", value: "Q" }]);
   assert.deepEqual(entryValuesForSave({ fields: [] }, { constructor: "", toString: "" }), {});
   assert.deepEqual(entryValuesForSave({ fields: [] }, { constructor: "Explicit" }), { constructor: "Explicit" });
+});
+
+test("META-007 create and update require Shopify publishing readback, not merely mutation success", async () => {
+  const id = "gid://shopify/Metaobject/123";
+  let mutations = 0;
+  let returnedStatus;
+  let returnedId = id;
+  const admin = { graphql: async (query, { variables }) => {
+    if (query.includes("SelectedMetaobject")) return Response.json({ data: { metaobject: {
+      id, type: definition.type, handle: "qa", updatedAt: "v1", fields: [],
+    } } });
+    mutations++;
+    assert.match(query, /capabilities\s*\{\s*publishable\s*\{\s*status/);
+    const payload = { metaobject: {
+      id: returnedId, type: definition.type, handle: variables.metaobject.handle,
+      fields: variables.metaobject.fields,
+      ...(returnedStatus === undefined ? {} : { capabilities: { publishable: { status: returnedStatus } } }),
+    }, userErrors: [] };
+    return Response.json({ data: {
+      [query.includes("UpdateMerchantMetaobject") ? "metaobjectUpdate" : "metaobjectCreate"]: payload,
+    } });
+  } };
+  for (const mode of [{}, { id, updatedAt: "v1" }]) {
+    for (const status of ["DRAFT", "ACTIVE"]) {
+      const input = { ...mode, status, handle: "qa", values: { question: "Q" }, confirmPublic: "PUBLISH:vsn_faq:qa" };
+      for (const invalid of [undefined, null, status === "ACTIVE" ? "DRAFT" : "ACTIVE"]) {
+        returnedStatus = invalid;
+        await assert.rejects(saveMetaobjectEntry(admin, definition, input), /did not confirm the requested publishing status/);
+      }
+      returnedStatus = status;
+      assert.equal((await saveMetaobjectEntry(admin, definition, input)).capabilities.publishable.status, status);
+    }
+  }
+  const before = mutations;
+  for (const status of [null, false, "", 0])
+    await assert.rejects(saveMetaobjectEntry(admin, definition, { status, handle: "qa", values: { question: "Q" } }), /Invalid publishing status/);
+  assert.equal(mutations, before);
+  returnedStatus = "DRAFT";
+  returnedId = "invalid";
+  await assert.rejects(saveMetaobjectEntry(admin, definition, { handle: "qa", values: { question: "Q" } }), /did not confirm the entry/);
+  returnedId = id;
+  returnedStatus = undefined;
+  await saveMetaobjectEntry(admin, { ...definition, capabilities: { publishable: { enabled: false } } }, { handle: "qa", values: { question: "Q" } });
 });
