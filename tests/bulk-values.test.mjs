@@ -5,7 +5,7 @@ import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 import { execFileSync } from "node:child_process";
 import { createRequire } from "node:module";
-import { parseImportCsv, exportValueCsv, importApplyInput, importApiUrl, importChunkKey, canAutoSubmitImportChunk } from "../app/bulk-csv.js";
+import { parseImportCsv, exportValueCsv, importApplyInput, importApiUrl, importChunkKey, canAutoSubmitImportChunk, importReview, importJobProgress } from "../app/bulk-csv.js";
 import { PLAN_BY_ID } from "../app/billing-config.js";
 import {
   previewImport,
@@ -17,6 +17,8 @@ import {
   readJob,
   redactCustomerJobs,
   purgeExpiredJobs,
+  publicJob,
+  importLeaseSnapshot,
 } from "../app/bulk-values.server.js";
 const folder = mkdtempSync(join(tmpdir(), "vsn-bulk-tests-"));
 let db;
@@ -785,4 +787,55 @@ test("META-011 automatic chunks skip duplicate and stale revisions without block
   assert.equal(canAutoSubmitImportChunk("validate", { ...job, revision: 4 }, key, null), true);
   assert.equal(canAutoSubmitImportChunk("apply", job, null, { id: "other", revision: 8 }), true);
   assert.equal(importChunkKey("preview", job), null);
+});
+
+test("META-011 all import rows can be reviewed by page, filter and identity without losing source result alignment", () => {
+  const rows = Array.from({ length: 525 }, (_, i) => ({ row: i + 2, ownerId: "gid://shopify/Product/" + (i + 1),
+    namespace: "custom", key: i === 524 ? "last_field" : "care", valid: i !== 500 }));
+  const results = rows.map((row, i) => ({ row: row.row, status: i === 500 ? "invalid" : i === 524 ? "conflict" : i === 300 ? "failed" : "saved" }));
+  const job = { rows, results, status: "complete", cursor: rows.length };
+  const last = importReview(job, "all", "", 999, 50);
+  assert.equal(last.page, 11);
+  assert.equal(last.rows.length, 25);
+  assert.equal(last.rows.at(-1).index, 524);
+  assert.equal(last.rows.at(-1).result.status, "conflict");
+  assert.equal(last.counts.saved, 522);
+  assert.equal(importReview(job, "failed").rows[0].index, 300);
+  assert.equal(importReview(job, "conflict", "LAST_FIELD").rows[0].row.row, 526);
+  assert.equal(importReview(job, "invalid").rows[0].index, 500);
+  assert.equal(importReview(job, "failed", "last_field").matchingCount, 0);
+  assert.equal(importReview(job, "all", "", 1, 1000).rows.length, 50);
+  assert.equal(importReview({ rows: [{ pending: true }, { valid: false }, { valid: true }], results: [] }).counts.validating, 1);
+  assert.deepEqual(importJobProgress(job), { phase: "application", done: 525, total: 525, percent: 100 });
+  assert.deepEqual(importJobProgress({ rows, cursor: 0, status: "preview" }), { phase: "review", done: 525, total: 525, percent: 100 });
+  assert.deepEqual(importJobProgress({ rows, cursor: 50, status: "validating" }), { phase: "validation", done: 50, total: 525, percent: 9 });
+});
+
+test("META-011 lease observations expose no token and require a fresh review before resuming expired running jobs", async () => {
+  const admin = api(), isolatedShop = "recovery-test.myshopify.com";
+  const preview = await previewImport(admin, db, isolatedShop, exportValueCsv([row(9001)]));
+  const future = new Date(Date.now() + 120000);
+  await db.metafieldJob.update({ where: { id: preview.id }, data: {
+    status: "running", lockToken: "test-private-token", lockUntil: future,
+  } });
+  const active = publicJob(await readJob(db, isolatedShop, preview.id));
+  assert.deepEqual(active.lease, { active: true, expiresAt: future.toISOString() });
+  assert.equal(Object.hasOwn(active, "lockToken"), false);
+  assert.equal(JSON.stringify(active).includes("test-private-token"), false);
+  assert.equal(importApplyInput(active, { id: active.id, inputHash: active.inputHash }), null);
+  await assert.rejects(runImportChunk(admin, db, isolatedShop, apply(active)), /Another request/);
+  assert.equal(admin.writes, 0);
+  const expired = new Date(Date.now() - 1000);
+  await db.metafieldJob.update({ where: { id: preview.id }, data: { lockUntil: expired } });
+  const recovered = publicJob(await readJob(db, isolatedShop, preview.id));
+  assert.equal(recovered.lease.active, false);
+  assert.equal(importApplyInput(recovered, null), null);
+  const input = importApplyInput(recovered, { id: recovered.id, inputHash: recovered.inputHash });
+  assert.ok(input);
+  const done = await runImportChunk(admin, db, isolatedShop, input);
+  assert.equal(done.status, "complete");
+  assert.equal(done.lease.active, false);
+  assert.equal(admin.writes, 1);
+  assert.deepEqual(importLeaseSnapshot({ lockUntil: expired }, expired), { active: false, expiresAt: expired.toISOString() });
+  assert.throws(() => importLeaseSnapshot({ lockUntil: "bad" }), /unreadable/);
 });

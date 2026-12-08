@@ -1,6 +1,7 @@
 # @shopify/shopify-app-template-react-router
 
 ## Unreleased
+- Refactor bulk import review into a paginated, filterable full-job workspace with result counts, phase progress, lease-aware recovery, stale-detail action guards, and a stop-after-current-chunk control. Preserve exact preview consent and compare-digest semantics.
 - Replace independent per-block storefront variant fetches with an in-flight section request coordinator, sharing transport and DOM parsing by page/product/section/variant while retaining per-block cancellation, identity validation and recovery. Add shared-response regressions and deterministic request-count coverage.
 - Reject malformed metaobject collection pages, repeated definition cursors, duplicate identities and wrong-type entries; fix the new route test's missing shop fixture.
 - Verify Shopify's returned metaobject publishing state on create/update, reject malformed status and mutation IDs, and validate only explicitly supplied list fields at the route boundary.

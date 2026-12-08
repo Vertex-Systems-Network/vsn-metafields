@@ -519,7 +519,7 @@ test("META-011 import download failure opens the matching copy fallback and anno
 test("META-011 failed automatic validation exposes explicit guarded resume for the selected job", () => {
   const source = readFileSync("app/routes/app.import.jsx", "utf8");
   assert.match(source, /job\.status === "validating" && mutation\.data\?\.error && \(/);
-  assert.match(source, /if \(busy \|\| detail\.state !== "idle"\) return;\s*submit\(\{ action: "validate", id: job\.id, revision: job\.revision \}\)/);
+  assert.match(source, /if \(actionBlocked\) return;\s*submit\(\{ action: "validate", id: job\.id, revision: job\.revision \}\)/);
   assert.match(source, /Resume validation/);
 });
 
@@ -534,7 +534,7 @@ test("META-011 saved import removal sends the reviewed revision and clears selec
   const source = readFileSync("app/routes/app.import.jsx", "utf8");
   const api = readFileSync("app/routes/app.api.bulk.jsx", "utf8");
   assert.match(source, /if \(mutation\.data\?\.ok\) \{[\s\S]*?if \(mutation\.data\.removedId\) \{\s*setSelected\(\(current\) => current === mutation\.data\.removedId \? "" : current\)/);
-  const handler = source.slice(source.indexOf('tone="critical"\n              disabled={busy'));
+  const handler = source.slice(source.indexOf('tone="critical"\n              disabled={actionBlocked'));
   assert.match(handler, /action: "remove",\s*id: job\.id,\s*revision: job\.revision,\s*confirm:/);
   assert.doesNotMatch(handler, /setSelected\(""\)/);
   assert.match(api, /const removedId = await removeImportJob\(db, session\.shop, input\);\s*return featureJson\(\{ ok: true, removedId/);
@@ -575,4 +575,19 @@ test("META-010 diagnostics hide stale readiness and copy controls during refresh
   const dashboard = readFileSync("app/routes/app._index.jsx", "utf8");
   assert.match(dashboard, /Retry connection check/);
   assert.match(dashboard, /hash: "#connection"/);
+});
+
+test("META-011 import workspace uses full review pagination and lease-aware recovery controls", () => {
+  const source = readFileSync("app/routes/app.import.jsx", "utf8");
+  const review = readFileSync("app/components/ImportReview.jsx", "utf8");
+  assert.match(source, /<ImportReview key=\{job\.id\} job=\{job\}/);
+  assert.doesNotMatch(source, /ROW_PREVIEW_LIMIT/);
+  assert.match(source, /const actionBlocked = busy \|\| !jobCurrent \|\| leaseActive/);
+  assert.match(source, /Stop after current chunk/);
+  assert.match(source, /Resume confirmed import/);
+  assert.match(review, /Previous rows/);
+  assert.match(review, /Next rows/);
+  assert.match(review, /Review rows by result/);
+  assert.match(review, /<progress aria-label=/);
+  assert.match(review, /aria-label="Import preview rows"[\s\S]*?tabIndex=\{0\}/);
 });
