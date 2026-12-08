@@ -1,4 +1,3 @@
-/* global globalThis: readonly */
 import { readStagingIdentity } from "./staging-identity.server.js";
 import { validRefreshEnvironment } from "./staging-release-refresh.server.js";
 import { withOfflineCredentialTransaction } from "./offline-credential-transaction.server.js";

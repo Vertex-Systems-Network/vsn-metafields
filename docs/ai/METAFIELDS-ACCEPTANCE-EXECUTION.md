@@ -28,7 +28,7 @@ PR #546 merged to development b7d61d8e, with App Validation 48042509956, Quality
 | #487 Shopify SDK | Offline token coordination patch pins router 3.0.2 and integrity; major Polaris types change | Review and re-certify SDK patch, auth/session/Worker tests, embedded UI |
 | #482 GraphQL 17 | Major change to existing GraphQL 16/provider integration | Verify schema, provider contracts and dependency peer compatibility |
 | #481/#479 React 19 | React/DOM and types must move together | Coordinated rendering/hydration, embedded UI, build and browser acceptance |
-| #480 ESLint 10 | Legacy .eslintrc.cjs and current lint invocation | Flat config migration and plugin compatibility |
+| #480 ESLint 10 | Existing React Hooks plugin supports 8 only; React, JSX a11y and import plugins declare through 9 | Flat config bridge proposed on current pins; coordinated plugin and major ESLint compatibility remains required |
 | #478 Prisma 7 | Client, CLI and adapter all pinned to 6.19.3 | Coordinated schema/client/adapter migration, Node and Worker/session/DB certification |
 | #538 setup-node | Touches protected release workflows; development already has v7.1.0 in audit workflow | Review pinned action and authorized workflow update separately |
 
