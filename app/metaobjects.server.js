@@ -23,8 +23,27 @@ export function metaobjectEditable(type) {
     return false;
   }
 }
+function checkedMetaobjectPage(connection, after, label, limit) {
+  if (
+    !Array.isArray(connection?.nodes) ||
+    connection.nodes.length > limit ||
+    typeof connection.pageInfo?.hasNextPage !== "boolean"
+  )
+    throw new Error(label + " unavailable.");
+  const { hasNextPage, endCursor } = connection.pageInfo;
+  if (hasNextPage && (
+    typeof endCursor !== "string" || !endCursor.trim() ||
+    endCursor === after || connection.nodes.length === 0
+  ))
+    throw new Error(label + " pagination did not advance.");
+  return connection;
+}
+const isMetaobjectGid = (id, resource) =>
+  typeof id === "string" && new RegExp("^gid://shopify/" + resource + "/[0-9]+$").test(id);
+
 export async function listMetaobjectDefinitions(admin) {
   const definitions = [];
+  const seenIds = new Set(), seenTypes = new Set(), seenCursors = new Set();
   let after = null;
   for (let page = 0; page < 100; page++) {
     const data = await graph(
@@ -38,28 +57,30 @@ export async function listMetaobjectDefinitions(admin) {
       }`,
       { after },
     );
-    const connection = data.metaobjectDefinitions;
-    if (!Array.isArray(connection?.nodes) || !connection.pageInfo)
-      throw new Error("Metaobject definitions unavailable.");
-    definitions.push(
-      ...connection.nodes.map((item) => ({
-        ...item,
-        editable: metaobjectEditable(item.type),
-      })),
-    );
+    const connection = checkedMetaobjectPage(data.metaobjectDefinitions, after, "Metaobject definitions", 100);
+    for (const item of connection.nodes) {
+      if (!isMetaobjectGid(item?.id, "MetaobjectDefinition") ||
+          typeof item.type !== "string" || !item.type.trim() ||
+          !Array.isArray(item.fieldDefinitions) ||
+          seenIds.has(item.id) || seenTypes.has(item.type))
+        throw new Error("Shopify returned an invalid or duplicate metaobject definition.");
+      seenIds.add(item.id);
+      seenTypes.add(item.type);
+      definitions.push({ ...item, editable: metaobjectEditable(item.type) });
+    }
     if (!connection.pageInfo.hasNextPage) return definitions;
-    if (
-      !connection.pageInfo.endCursor ||
-      after === connection.pageInfo.endCursor
-    )
-      throw new Error("Metaobject definition pagination did not advance.");
     after = connection.pageInfo.endCursor;
+    if (seenCursors.has(after))
+      throw new Error("Metaobject definitions pagination did not advance.");
+    seenCursors.add(after);
   }
   throw new Error("Metaobject definition pagination exceeded its limit.");
 }
 export async function listMetaobjectEntries(admin, type, after = null) {
-  if (typeof type !== "string" || type.length > 255 || !type)
+  if (typeof type !== "string" || type.length > 255 || !type.trim())
     throw new RangeError("Select a metaobject definition.");
+  if (after !== null && (typeof after !== "string" || !after.trim()))
+    throw new RangeError("Invalid metaobject entry cursor.");
   const data = await graph(
     admin,
     `#graphql
@@ -71,9 +92,16 @@ export async function listMetaobjectEntries(admin, type, after = null) {
     }`,
     { type, after },
   );
-  if (!Array.isArray(data.metaobjects?.nodes) || !data.metaobjects.pageInfo)
-    throw new Error("Entries unavailable.");
-  return data.metaobjects;
+  const connection = checkedMetaobjectPage(data.metaobjects, after, "Entries", 20);
+  const seen = new Set();
+  for (const item of connection.nodes) {
+    if (!isMetaobjectGid(item?.id, "Metaobject") || item.type !== type ||
+        typeof item.handle !== "string" || !item.handle.trim() ||
+        !Array.isArray(item.fields) || seen.has(item.id))
+      throw new Error("Shopify returned an invalid or duplicate metaobject entry.");
+    seen.add(item.id);
+  }
+  return connection;
 }
 export async function readMetaobjectEntry(admin, id, type) {
   if (typeof id !== "string" || !/^gid:\/\/shopify\/Metaobject\/[0-9]+$/.test(id))
@@ -210,7 +238,7 @@ export async function saveMetaobjectEntry(admin, definition, input) {
     throw new RangeError(
       "Enter a lowercase handle using letters, numbers and hyphens.",
     );
-  const status = input.status || "DRAFT";
+  const status = input.status === undefined ? "DRAFT" : input.status;
   if (!["DRAFT", "ACTIVE"].includes(status))
     throw new RangeError("Invalid publishing status.");
   if (status === "ACTIVE" && definition.capabilities?.publishable?.enabled !== true)
@@ -266,7 +294,7 @@ export async function saveMetaobjectEntry(admin, definition, input) {
   const entry = {
     handle,
     ...(fields.length ? { fields } : {}),
-    ...(definition.capabilities?.publishable?.enabled
+    ...(definition.capabilities?.publishable?.enabled === true
       ? { capabilities: { publishable: { status } } }
       : {}),
   };
@@ -288,7 +316,7 @@ export async function saveMetaobjectEntry(admin, definition, input) {
       admin,
       `#graphql
       mutation UpdateMerchantMetaobject($id: ID!, $metaobject: MetaobjectUpdateInput!) {
-        metaobjectUpdate(id:$id,metaobject:$metaobject) { metaobject { id type handle fields { key value } values } userErrors { field message code } }
+        metaobjectUpdate(id:$id,metaobject:$metaobject) { metaobject { id type handle fields { key value } values capabilities { publishable { status } } } userErrors { field message code } }
       }`,
       { id: input.id, metaobject: entry },
     );
@@ -298,7 +326,7 @@ export async function saveMetaobjectEntry(admin, definition, input) {
       admin,
       `#graphql
       mutation CreateMerchantMetaobject($metaobject: MetaobjectCreateInput!) {
-        metaobjectCreate(metaobject:$metaobject) { metaobject { id type handle fields { key value } } userErrors { field message code } }
+        metaobjectCreate(metaobject:$metaobject) { metaobject { id type handle fields { key value } capabilities { publishable { status } } } userErrors { field message code } }
       }`,
       { metaobject: { ...entry, type: definition.type } },
     );
@@ -308,7 +336,7 @@ export async function saveMetaobjectEntry(admin, definition, input) {
     throw new RangeError(payload.userErrors[0].message);
   const saved = payload?.metaobject;
   if (
-    !saved?.id ||
+    typeof saved?.id !== "string" || !/^gid:\/\/shopify\/Metaobject\/[0-9]+$/.test(saved.id) ||
     saved.type !== definition.type ||
     saved.handle !== handle ||
     (input.id && saved.id !== input.id) ||
@@ -326,6 +354,8 @@ export async function saveMetaobjectEntry(admin, definition, input) {
     )
   )
     throw new Error("Shopify did not confirm the entry and field values.");
+  if (entry.capabilities && saved.capabilities?.publishable?.status !== status)
+    throw new Error("Shopify did not confirm the requested publishing status. Reload the entry before retrying.");
   return saved;
 }
 export async function removeMetaobjectEntry(admin, definition, input) {

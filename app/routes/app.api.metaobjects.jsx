@@ -132,9 +132,12 @@ export const action = async ({ request }) => {
             "publicMetaobjects",
             "Saving published public metaobject entries",
           );
+        if (!input.values || typeof input.values !== "object" || Array.isArray(input.values))
+          throw new RangeError("Fields do not match the definition.");
         for (const field of definition.fieldDefinitions) {
           if (
-            input.values?.[field.key] !== undefined &&
+            Object.hasOwn(input.values, field.key) &&
+            input.values[field.key] !== undefined &&
             input.values[field.key] !== ""
           )
             assertListValue(plan, field.type.name, input.values[field.key]);

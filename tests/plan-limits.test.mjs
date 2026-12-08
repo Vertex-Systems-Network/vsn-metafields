@@ -877,3 +877,29 @@ test("META-011 bounded JSON rejects malformed UTF-8 and oversized input even whe
     method: "POST", body: '{"value":"café"}',
   })), { value: "café" });
 });
+
+test("META-007 route checks only own supplied list fields and rejects non-object patches", async () => {
+  const SHOP = "staging-oath3rth.myshopify.com";
+  const definition = {
+    id: "gid://shopify/MetaobjectDefinition/1", type: "vsn_qa", editable: true,
+    access: { storefront: "NONE" }, capabilities: { publishable: { enabled: true } },
+    fieldDefinitions: [{ key: "constructor", type: { name: "list.single_line_text_field" } }],
+  };
+  let writes = 0;
+  const route = serverRoute("app.api.metaobjects.jsx", {
+    "../shopify.server": { authenticate: { admin: async () => ({ admin: adminFor([{ name: "starter-plan", status: "ACTIVE" }]), session: { shop: SHOP } }) } },
+    "../active-plan.server": {}, "../plan-limits.server": limits, "../definitions.server": {},
+    "../metaobjects.server": {
+      listMetaobjectDefinitions: async () => [definition],
+      saveMetaobjectEntry: async () => { writes++; return { id: "gid://shopify/Metaobject/1" }; },
+    },
+    "../feature-request.server": helpers,
+  });
+  const base = { action: "saveEntry", definitionId: definition.id, type: definition.type };
+  assert.equal((await route.action({ request: jsonRequest({ ...base, values: {} }) })).status, 200);
+  for (const values of [null, [], "invalid", { constructor: "invalid" }])
+    assert.equal((await route.action({ request: jsonRequest({ ...base, values }) })).status, 400);
+  assert.equal(writes, 1);
+  assert.equal((await route.action({ request: jsonRequest({ ...base, values: { constructor: '["explicit"]' } }) })).status, 200);
+  assert.equal(writes, 2);
+});
