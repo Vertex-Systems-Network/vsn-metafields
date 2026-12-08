@@ -533,7 +533,7 @@ test("META-011 import list and detail use isolated embedded-context URLs", () =>
 test("META-011 saved import removal sends the reviewed revision and clears selection only after success", () => {
   const source = readFileSync("app/routes/app.import.jsx", "utf8");
   const api = readFileSync("app/routes/app.api.bulk.jsx", "utf8");
-  assert.match(source, /if \(mutation\.data\?\.ok\) \{[\s\S]*?if \(mutation\.data\.removedId\) \{\s*setSelected\(\(current\) => current === mutation\.data\.removedId \? "" : current\)/);
+  assert.match(source, /if \(mutation\.data\?\.ok\) \{[\s\S]*?if \(mutation\.data\.removedId\) \{\s*setMutationSnapshot\(null\);\s*setSelected\(\(current\) => current === mutation\.data\.removedId \? "" : current\)/);
   const handler = source.slice(source.indexOf('tone="critical"\n              disabled={actionBlocked'));
   assert.match(handler, /action: "remove",\s*id: job\.id,\s*revision: job\.revision,\s*confirm:/);
   assert.doesNotMatch(handler, /setSelected\(""\)/);
