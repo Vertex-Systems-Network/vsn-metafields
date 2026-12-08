@@ -555,10 +555,20 @@ test("META-010 diagnostics hide stale readiness and copy controls during refresh
   } };
   const refreshing = await renderRoute("app.guide.jsx", [{ data: stale, state: "loading" }]);
   assert.match(refreshing, /Checking your connection and permissions/);
-  assert.doesNotMatch(refreshing, /Copy support diagnostics|class="vsn-badge ready"/);
+  const panel = (html) => {
+    const start = html.indexOf('<section id="connection"');
+    assert.ok(start >= 0, "Connection panel must be rendered");
+    const end = html.indexOf("</section>", start);
+    assert.ok(end > start);
+    return html.slice(start, end);
+  };
+  assert.doesNotMatch(panel(refreshing), /Copy support diagnostics|class="vsn-badge ready"/);
   const failed = await renderRoute("app.guide.jsx", [{ data: { ...stale, ok: false, error: "Readback failed" } }]);
   assert.match(failed, /Readback failed/);
-  assert.doesNotMatch(failed, /Copy support diagnostics|class="vsn-badge ready"/);
+  assert.doesNotMatch(panel(failed), /Copy support diagnostics|class="vsn-badge ready"/);
+  const verified = await renderRoute("app.guide.jsx", [{ data: stale }]);
+  assert.match(panel(verified), /Copy support diagnostics/);
+  assert.match(panel(verified), /class="vsn-badge ready"/);
   const guide = readFileSync("app/routes/app.guide.jsx", "utf8");
   assert.match(guide, /if \(permissionInFlight\.current \|\| diagnostics\.state !== "idle" \|\| !info\) return;/);
   assert.match(guide, /permissionInFlight\.current = true/);

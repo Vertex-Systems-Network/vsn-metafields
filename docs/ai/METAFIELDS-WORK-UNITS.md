@@ -163,3 +163,7 @@ Expand offline Liquid contract coverage: every range/color setting at both bound
 ### META-010 connection recovery batch — December 8 PKT
 
 PR #543 merged to development 98e86dfe after exact integrated head 898a610f App Validation 47906292951 and Quality Gates 47906292998 passed; #544 is also merged. Independent review unrecorded. Improve onboarding recovery without initiating merchant consent or billing: validate diagnostic scope syntax, deduplicate scope handles, reject non-callable Bridge APIs, reserve permission requests synchronously, hide stale readiness and clipboard export during refresh/failure, keep permission announcements visible even when current diagnostics unavailable, and offer dashboard status retry plus connection link. Added mock/provider and rendered UI contracts; actual installed denial/recovery and assistive technology acceptance still pending. Acceptance ledger unchanged; exact-head CI required. No staging/live operation.
+
+### META-010 contract test correction — December 8 PKT
+
+App Validation 48040359798: 424 contract tests passed and one failed because the new negative assertion searched the entire Help center, including instructional documentation mentioning Copy support diagnostics. Limit assertion to the actual rendered connection panel and add positive verified-readback control to ensure the copy action and readiness still render when current. Quality Gates 48040359756 passed. Development postmerge App Validation 48040067639 and Quality Gates 48040067851 passed. New exact-head CI required. Acceptance count unchanged.
