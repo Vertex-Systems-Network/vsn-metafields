@@ -273,3 +273,56 @@ test("production SDK coordination is independent of release endpoint activation 
   }
   assert.equal(calls.length, 4);
 });
+
+test("Shopify API OAuth debug logging excludes credential bodies while retaining rotated session values", async () => {
+  // A real installed SDK call with synthetic credentials and a strictly
+  // intercepted transport. Never call the actual Shopify token endpoint.
+  const { shopifyApi, LogSeverity, RequestedTokenType } = await import("@shopify/shopify-api");
+  const { abstractFetch, setAbstractFetchFunc } = await import("@shopify/shopify-api/runtime");
+  const original = abstractFetch;
+  const logs = [], requests = [];
+  const inputRefresh = "synthetic-redaction-refresh-input";
+  const outputAccess = "synthetic-redaction-access-output";
+  const outputRefresh = "synthetic-redaction-refresh-output";
+  const api = shopifyApi({
+    apiKey: env.SHOPIFY_API_KEY, apiSecretKey: env.SHOPIFY_API_SECRET,
+    apiVersion: ApiVersion.July26, hostName: new URL(env.SHOPIFY_APP_URL).hostname,
+    hostScheme: "https", scopes: ["read_products"], isEmbeddedApp: true,
+    logger: { level: LogSeverity.Debug, httpRequests: true, timestamps: false,
+      log: (...args) => logs.push(args) },
+  });
+  setAbstractFetchFunc(async (url, options) => {
+    assert.equal(String(url), "https://" + shop + "/admin/oauth/access_token");
+    assert.equal(options.method, "POST");
+    const body = JSON.parse(options.body);
+    assert.equal(body.client_secret, env.SHOPIFY_API_SECRET);
+    requests.push(body);
+    return new Response(JSON.stringify({
+      access_token: outputAccess, scope: "read_products", expires_in: 3600,
+      refresh_token: outputRefresh, refresh_token_expires_in: 86400,
+    }), { status: 200, headers: { "Content-Type": "application/json" } });
+  });
+  try {
+    const refreshed = await api.auth.refreshToken({ shop, refreshToken: inputRefresh });
+    const jwt = signedJwt();
+    const exchanged = await api.auth.tokenExchange({ shop, sessionToken: jwt,
+      requestedTokenType: RequestedTokenType.OfflineAccessToken, expiring: true });
+    assert.equal(requests.length, 2);
+    assert.equal(requests[0].refresh_token, inputRefresh);
+    assert.equal(requests[1].subject_token, jwt);
+    for (const result of [refreshed, exchanged]) {
+      assert.equal(result.session.shop, shop);
+      assert.equal(result.session.isOnline, false);
+      assert.equal(result.session.accessToken, outputAccess);
+      assert.equal(result.session.refreshToken, outputRefresh);
+      assert.ok(result.session.expires instanceof Date);
+    }
+    const captured = JSON.stringify(logs);
+    assert.match(captured, /Making HTTP request/);
+    assert.match(captured, /HTTP request completed/);
+    for (const secret of [env.SHOPIFY_API_SECRET, inputRefresh, outputAccess, outputRefresh, jwt])
+      assert.equal(captured.includes(secret), false, "credential reached debug logs");
+  } finally {
+    setAbstractFetchFunc(original);
+  }
+});

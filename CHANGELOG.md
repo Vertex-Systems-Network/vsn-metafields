@@ -1,6 +1,7 @@
 # @shopify/shopify-app-template-react-router
 
 ## Unreleased
+- Upgrade Shopify API 15.1.3, session storage core 7.0.5 and lossless-json 4.3.4 for OAuth request-body log redaction, retaining the pinned router and testing actual SDK refresh/exchange with a synthetic intercepted transport.
 - Upgrade Shopify App Bridge 4.3.1, bridge types 0.7.5, Polaris types 2.0.0 and Prisma session-storage 11.0.5 while retaining the exact reviewed router, Shopify API and Prisma 6 pins; verify session adapter and offline coordination contracts.
 - Coordinate React and React DOM 19.3.1, React types 19.3.0 and GraphQL 17.0.2 in one runtime migration candidate, with exact lockfile and rendering/schema-tooling regression coverage.
 - Declare standard globalThis consistently in the lint configuration and remove redundant inline declarations without changing Worker runtime code.
