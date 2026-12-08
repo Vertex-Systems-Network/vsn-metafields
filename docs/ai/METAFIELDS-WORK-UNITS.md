@@ -207,3 +207,5 @@ PR #551 merged at 497f81b8; exact-head App Validation 48064907069 (435/435 contr
 ### META-007 workspace accessibility lint correction
 
 PR #552 initial App Validation 48066654331 failed lint only: jsx-a11y flags the intentionally keyboard-focusable scrolling entries region. Apply the same narrowly scoped documented exception already used by Plans; preserve labelled region and keyboard access, update assertion to check the explicit attribute despite multiline comment. Quality Gates 48066654329 passed. Fresh complete CI required.
+
+Register workspace helper regressions through the existing metaobjects contract entrypoint, since test:contracts enumerates test files explicitly. No manifest/dependency changes; exact-head CI must include these three cases.
