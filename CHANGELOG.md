@@ -1,6 +1,7 @@
 # @shopify/shopify-app-template-react-router
 
 ## Unreleased
+- Coordinate React and React DOM 19.3.1, React types 19.3.0 and GraphQL 17.0.2 in one runtime migration candidate, with exact lockfile and rendering/schema-tooling regression coverage.
 - Declare standard globalThis consistently in the lint configuration and remove redundant inline declarations without changing Worker runtime code.
 - Adopt ESLint flat configuration using the current locked parser and plugin versions, with effective-rule parity checks, existing source scope and legacy fallback; prepare for major lint-toolchain upgrades without weakening quality gates.
 - Centralize all five storefront block owner and field resolution into shared isolated Liquid snippets, including Specifications row identities; preserve existing saved schema settings and suppress variant tracking when product identity is absent.
