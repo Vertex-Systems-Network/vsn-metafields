@@ -1,6 +1,7 @@
 # @shopify/shopify-app-template-react-router
 
 ## Unreleased
+- Replace independent per-block storefront variant fetches with an in-flight section request coordinator, sharing transport and DOM parsing by page/product/section/variant while retaining per-block cancellation, identity validation and recovery. Add shared-response regressions and deterministic request-count coverage.
 - Reject malformed metaobject collection pages, repeated definition cursors, duplicate identities and wrong-type entries; fix the new route test's missing shop fixture.
 - Verify Shopify's returned metaobject publishing state on create/update, reject malformed status and mutation IDs, and validate only explicitly supplied list fields at the route boundary.
 - Record real local Chromium DOM variant-refresh regression results on the exact shipped asset with controlled mock transport, including timeout and recovery; preserve installed-theme acceptance boundary.

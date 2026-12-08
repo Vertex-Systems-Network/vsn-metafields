@@ -46,7 +46,10 @@ function harness(configs = [{}], rejectOnAbort = false) {
     fetch: (url, options) => new Promise((resolve, reject) => {
       const request = {
         url, options,
-        respond(next, ok = true) { resolve({ ok, text: async () => ({ getElementById: id => next?.id === id ? next : null }) }); },
+        respond(next, ok = true) {
+          const nodes = Array.isArray(next) ? next : [next];
+          resolve({ ok, text: async () => ({ getElementById: id => nodes.find(node => node?.id === id) || null }) });
+        },
         fail: reject,
       };
       if (rejectOnAbort) options.signal.addEventListener("abort", () => reject(Object.assign(Error("Aborted"), { name: "AbortError" })), { once: true });
@@ -127,19 +130,22 @@ test("mismatched products and product overrides are isolated; invalid selection 
   h.requests[0].respond(h.makeBlock({ id: "main", variant: "2" })); await settle();
 });
 
-test("all eligible blocks start together so a slow response cannot restart an obsolete selection", async () => {
+test("same-section blocks share transport and parse one response per selection", async () => {
   const h = harness([{ id: "one" }, { id: "two" }, { id: "three" }]);
   h.emit("2"); await h.fire(80);
-  assert.equal(h.requests.length, 3);
+  assert.equal(h.requests.length, 1);
+  assert.ok(h.blocks.every(block => block.getAttribute("aria-busy") === "true"));
   h.emit("3"); await h.fire(80);
-  assert.equal(h.requests.length, 6);
-  for (let i = 0; i < 3; i++) {
-    assert.equal(h.requests[i].options.signal.aborted, true);
-    h.requests[i].respond(h.makeBlock({ id: h.blocks[i].id, variant: "2" }));
-    h.requests[i + 3].respond(h.makeBlock({ id: h.blocks[i].id, variant: "3" }));
-  }
+  assert.equal(h.requests.length, 2);
+  assert.equal(h.requests[0].options.signal.aborted, true);
+  h.requests[0].respond(h.blocks.map(block => h.makeBlock({ id: block.id, variant: "2" })));
   await settle();
-  assert.ok(h.blocks.every(block => block.dataset.vsnVariant === "3"));
+  assert.ok(h.blocks.every(block => block.getAttribute("aria-busy") === "true"));
+  h.requests[1].respond(h.blocks.map(block => h.makeBlock({ id: block.id, variant: "3" })));
+  await settle();
+  assert.ok(h.blocks.every(block => block.dataset.vsnVariant === "3" && !block.hidden));
+  assert.ok(h.blocks.every(block => block.getAttribute("aria-busy") === undefined));
+  assert.equal(h.timers.size, 0);
 });
 
 test("network failures and wrong/missing section identities hide stale data and allow recovery", async () => {
@@ -280,7 +286,7 @@ test("META-009 Shopify variant:null hides stale data and aborts in-flight refres
   assert.equal(h.requests[0].options.signal.aborted, true);
   assert.equal(h.blocks[0].hidden, true);
   assert.equal(h.blocks[0].getAttribute("aria-busy"), undefined);
-  assert.equal(h.timers.size, 1); // Only the canceled request's timeout remains.
+  assert.equal(h.timers.size, 0); // Canceling the final consumer retires its shared timeout.
   h.requests[0].respond(h.makeBlock({ variant: "2" }));
   await settle();
   assert.equal(h.blocks[0].dataset.vsnVariant, "1");
@@ -425,4 +431,86 @@ test("META-009 invalid form selections hide stale values; unsafe or coerced IDs 
   const h = harness();
   h.emit(2, 10); await h.fire(80);
   assert.equal(h.requests[0].url.searchParams.get("variant"), "2");
+});
+
+test("META-009 deduplicates five same-section blocks while keeping distinct sections separate", async () => {
+  const configs = Array.from({ length: 5 }, (_, i) => ({ id: "block-" + i }));
+  configs.push({ id: "secondary", section: "secondary-section" });
+  const h = harness(configs);
+  h.emit("2"); h.emit("2", "10", "product:variant-change"); await h.fire(80);
+  assert.equal(h.requests.length, 2);
+  h.emitForm("2"); await h.fire(80);
+  assert.equal(h.requests.length, 2, "Duplicate theme/form events must not restart active requests");
+  for (const request of h.requests) {
+    assert.equal(request.options.signal.aborted, false);
+    const section = request.url.searchParams.get("section_id");
+    request.respond(h.blocks.filter(block => block.dataset.vsnSection === section).map(block =>
+      h.makeBlock({ id: block.id, section, variant: "2" })));
+  }
+  await settle();
+  assert.ok(h.blocks.every(block => block.dataset.vsnVariant === "2" && !block.hidden));
+  assert.equal(h.timers.size, 0);
+});
+
+test("META-009 one malformed or missing block in a shared response cannot hide successful siblings", async () => {
+  const h = harness([{ id: "valid" }, { id: "missing" }, { id: "wrong" }]);
+  h.emit("2"); await h.fire(80);
+  assert.equal(h.requests.length, 1);
+  h.requests[0].respond([
+    h.makeBlock({ id: "valid", variant: "2" }),
+    h.makeBlock({ id: "wrong", variant: "2", product: "99" }),
+  ]);
+  await settle();
+  assert.equal(h.blocks[0].dataset.vsnVariant, "2");
+  assert.equal(h.blocks[0].hidden, false);
+  assert.ok(h.blocks.slice(1).every(block => block.hidden && block.dataset.vsnVariant === "1"));
+  h.emit("2"); await h.fire(80);
+  assert.equal(h.requests.length, 2, "Only hidden consumers need another refresh");
+  assert.equal(h.blocks[0].getAttribute("aria-busy"), undefined);
+  h.requests[1].respond(["missing", "wrong"].map(id => h.makeBlock({ id, variant: "2" })));
+  await settle();
+  assert.ok(h.blocks.every(block => !block.hidden && block.dataset.vsnVariant === "2"));
+});
+
+test("META-009 a detached consumer does not cancel a shared response needed by another block", async () => {
+  const h = harness([{ id: "old" }, { id: "keep" }]);
+  h.emit("2"); await h.fire(80);
+  const old = h.blocks[0];
+  old.isConnected = false;
+  h.emit("2"); await h.fire(80);
+  assert.equal(h.requests.length, 1);
+  assert.equal(h.requests[0].options.signal.aborted, false);
+  assert.equal(old.getAttribute("aria-busy"), undefined);
+  h.requests[0].respond([h.makeBlock({ id: "old", variant: "2" }), h.makeBlock({ id: "keep", variant: "2" })]);
+  await settle();
+  assert.equal(h.blocks[0], old);
+  assert.equal(h.blocks[1].dataset.vsnVariant, "2");
+  assert.equal(h.timers.size, 0);
+});
+
+test("META-009 shared timeout retires every consumer and late responses cannot revive it", async () => {
+  const h = harness([{ id: "one" }, { id: "two" }]);
+  h.emit("2"); await h.fire(80); await h.fire(8000);
+  assert.equal(h.requests.length, 1);
+  assert.equal(h.requests[0].options.signal.aborted, true);
+  assert.ok(h.blocks.every(block => block.hidden && block.getAttribute("aria-busy") === undefined));
+  h.emit("2"); await h.fire(80);
+  assert.equal(h.requests.length, 2);
+  h.requests[0].respond(h.blocks.map(block => h.makeBlock({ id: block.id, variant: "2" })));
+  await settle();
+  assert.ok(h.blocks.every(block => block.hidden && block.getAttribute("aria-busy") === "true"));
+  h.requests[1].respond(h.blocks.map(block => h.makeBlock({ id: block.id, variant: "2" })));
+  await settle();
+  assert.ok(h.blocks.every(block => !block.hidden && block.dataset.vsnVariant === "2"));
+  assert.equal(h.timers.size, 0);
+});
+
+test("META-009 same section and variant ID on different products cannot share transport", async () => {
+  const h = harness([{ id: "first", product: "10" }, { id: "second", product: "20" }]);
+  h.emit("2", "10"); h.emit("2", "20"); await h.fire(80);
+  assert.equal(h.requests.length, 2);
+  h.requests[0].respond(h.makeBlock({ id: "first", variant: "2", product: "10" }));
+  h.requests[1].respond(h.makeBlock({ id: "second", variant: "2", product: "20" }));
+  await settle();
+  assert.ok(h.blocks.every(block => !block.hidden && block.dataset.vsnVariant === "2"));
 });
