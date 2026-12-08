@@ -1,6 +1,7 @@
 # @shopify/shopify-app-template-react-router
 
 ## Unreleased
+- Update development-only LiquidJS to 10.30.1 and the coordinated TypeScript ESLint family to 8.72.1 using context-verified Dependabot lockfile changes; retain existing runtime dependency versions.
 - Scope the connection refresh regression to the actual diagnostics panel, with positive verified-readback controls, rather than matching unrelated instructional help text.
 - Improve onboarding connection recovery: reject malformed/duplicate scope readback, guard overlapping permission prompts, hide stale readiness while checking or after failure, preserve accessible notices and add dashboard retry/diagnostics navigation.
 - Expand Specifications tests across every range/color boundary, all resource sources and two independently serialized 45-setting fixtures; reflow three-column cards to two columns in mid-width containers.

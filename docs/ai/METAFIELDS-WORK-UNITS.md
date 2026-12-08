@@ -167,3 +167,11 @@ PR #543 merged to development 98e86dfe after exact integrated head 898a610f App 
 ### META-010 contract test correction — December 8 PKT
 
 App Validation 48040359798: 424 contract tests passed and one failed because the new negative assertion searched the entire Help center, including instructional documentation mentioning Copy support diagnostics. Limit assertion to the actual rendered connection panel and add positive verified-readback control to ensure the copy action and readiness still render when current. Quality Gates 48040359756 passed. Development postmerge App Validation 48040067639 and Quality Gates 48040067851 passed. New exact-head CI required. Acceptance count unchanged.
+
+### Dependency release preparation — December 8 PKT
+
+Review all ten open Dependabot PRs targeting main; do not merge them directly. Reapply the compatible dev-only LiquidJS 10.30.1 (#484) and coordinated TypeScript ESLint 8.72.1 family (#485/#486) to development using the exact npm-generated Dependabot hunks matched uniquely against the current development package/lock files. #486 already resolves parser and the supporting family to 8.72.1; align both direct constraints. Validate JSON root declarations, unchanged package inventory and no changed runtime dependency declarations. No fresh local npm resolution available (registry DNS unavailable); exact-head npm install, lint/typecheck, full contracts/build and dependency audit evidence required before closing superseded bot PRs. Keep #487 Shopify SDK major, #482 GraphQL 17, #481/#479 React/DOM majors, #480 ESLint 10, #478 Prisma 7, and #538 protected workflow change pending compatible migration/review. No production, staging or billing changes; acceptance counts unchanged.
+
+### Dependency and onboarding branch integration — December 8 PKT
+
+PR #545 merged at 4de3d013 after exact head d41d2cc0 App Validation 48041918564 and Quality Gates 48041918689 passed. Prior development 98e86dfe also passed both postmerge checks. Resolve #546 documentation-only overlap preserving both changelog and work history; carry development code/test blobs exactly. Fresh integrated CI and dependency audit required; do not close bot PRs before verified merge. Installed acceptance and staging/live unchanged.
