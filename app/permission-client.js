@@ -29,7 +29,7 @@ export async function requestReferencePermission(shopify, feature) {
   if (typeof feature !== "string" || !Object.hasOwn(REFERENCE_PERMISSIONS, feature))
     throw new Error("Choose a supported reference permission.");
   const permission = REFERENCE_PERMISSIONS[feature];
-  if (!shopify?.scopes?.query || !shopify?.scopes?.request)
+  if (typeof shopify?.scopes?.query !== "function" || typeof shopify?.scopes?.request !== "function")
     throw new Error("Open this app inside Shopify Admin to enable references.");
   const detail = await shopify.scopes.query();
   if (hasReadScope(confirmedScopeList(detail?.granted), permission.scope))

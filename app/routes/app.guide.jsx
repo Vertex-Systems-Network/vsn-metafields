@@ -1,4 +1,4 @@
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { Link, useFetcher, useLocation } from "react-router";
 import { HELP_TOPICS } from "../help-content";
 import { FIRST_FIELD_STEPS, HELP_GLOSSARY } from "../help-details";
@@ -17,6 +17,7 @@ export default function Guide() {
     location = useLocation(),
     [copied, setCopied] = useState(false);
   const [requesting, setRequesting] = useState("");
+  const permissionInFlight = useRef(false);
   const [permissionMessage, setPermissionMessage] = useState(null);
   const [search, setSearch] = useState("");
   const matches = HELP_TOPICS.filter((topic) =>
@@ -26,9 +27,10 @@ export default function Guide() {
   );
   const load = diagnostics.load;
   useEffect(() => {
+    setCopied(false);
     load(`/app/api/diagnostics${location.search}`);
   }, [load, location.search]);
-  const info = diagnostics.data?.diagnostics;
+  const info = diagnostics.state === "idle" && diagnostics.data?.ok === true ? diagnostics.data.diagnostics : null;
   return (
     <s-page inline-size="large" heading="Help center">
       <PageIntro
@@ -235,11 +237,17 @@ export default function Guide() {
         info={info}
         checking={diagnostics.state !== "idle"}
         error={diagnostics.data?.error}
-        onRefresh={() => load(`/app/api/diagnostics${location.search}`)}
+        onRefresh={() => {
+          setCopied(false);
+          setPermissionMessage(null);
+          load(`/app/api/diagnostics${location.search}`);
+        }}
         requesting={requesting}
         permissionMessage={permissionMessage}
         onRequest={async (feature) => {
-          if (requesting) return;
+          if (permissionInFlight.current || diagnostics.state !== "idle" || !info) return;
+          permissionInFlight.current = true;
+          setCopied(false);
           setRequesting(feature);
           setPermissionMessage(null);
           try {
@@ -261,12 +269,17 @@ export default function Guide() {
           } finally {
             // A declined or timed-out modal can still change installed scopes.
             // Always reload the server-verified permission status.
-            load(`/app/api/diagnostics${location.search}`);
-            setRequesting("");
+            try {
+              await load(`/app/api/diagnostics${location.search}`);
+            } finally {
+              permissionInFlight.current = false;
+              setRequesting("");
+            }
           }
         }}
         copied={copied}
         onCopy={async () => {
+          if (!info || permissionInFlight.current || diagnostics.state !== "idle") return;
           try {
             await navigator.clipboard.writeText(JSON.stringify(info, null, 2));
             setCopied(true);

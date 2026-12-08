@@ -302,6 +302,7 @@ test("permission status is separated into cards with specific page and file acti
   const guide = await renderRoute("app.guide.jsx", [
     {
       data: {
+        ok: true,
         diagnostics: {
           apiVersion: "2026-07",
           environment: "staging",
@@ -545,4 +546,23 @@ test("META-011 automatic import dispatch deduplicates revisions and handles each
   assert.match(source, /lastChunk\.current = importChunkKey\(nextChunk, job\);\s*mutation\.submit/);
   assert.match(source, /action: "validate", id: job\.id, revision: job\.revision/);
   assert.match(source, /mutation\.state !== "idle" \|\| handledMutation\.current === mutation\.data/);
+});
+
+test("META-010 diagnostics hide stale readiness and copy controls during refresh or failed readback", async () => {
+  const stale = { ok: true, diagnostics: {
+    environment: "staging", hasActivePlan: true,
+    features: { fileReferences: { ready: true, missing: [] } },
+  } };
+  const refreshing = await renderRoute("app.guide.jsx", [{ data: stale, state: "loading" }]);
+  assert.match(refreshing, /Checking your connection and permissions/);
+  assert.doesNotMatch(refreshing, /Copy support diagnostics|class="vsn-badge ready"/);
+  const failed = await renderRoute("app.guide.jsx", [{ data: { ...stale, ok: false, error: "Readback failed" } }]);
+  assert.match(failed, /Readback failed/);
+  assert.doesNotMatch(failed, /Copy support diagnostics|class="vsn-badge ready"/);
+  const guide = readFileSync("app/routes/app.guide.jsx", "utf8");
+  assert.match(guide, /if \(permissionInFlight\.current \|\| diagnostics\.state !== "idle" \|\| !info\) return;/);
+  assert.match(guide, /permissionInFlight\.current = true/);
+  const dashboard = readFileSync("app/routes/app._index.jsx", "utf8");
+  assert.match(dashboard, /Retry connection check/);
+  assert.match(dashboard, /hash: "#connection"/);
 });
