@@ -27,13 +27,18 @@ import {
 
 export const loader = async ({ request }) => {
   const { admin } = await authenticate.admin(request);
+  const params = new URL(request.url).searchParams;
+  const pageIdentity = params.has("pageRequest") && !params.has("entryId")
+    ? { type: params.get("type"), after: params.get("after"), pageRequest: params.get("pageRequest") }
+    : null;
   try {
+    if (pageIdentity && (!pageIdentity.type || !/^\d{1,16}$/.test(pageIdentity.pageRequest)))
+      throw new RangeError("Invalid entries page request.");
     if (!(await hasActivePlan(admin)))
       return featureJson(
-        { ok: false, error: "An active plan is required." },
+        { ok: false, error: "An active plan is required.", ...pageIdentity },
         403,
       );
-    const params = new URL(request.url).searchParams;
     if (params.get("entryId")) {
       const type = params.get("type");
       const refresh = params.get("refresh");
@@ -50,6 +55,7 @@ export const loader = async ({ request }) => {
       return featureJson({
         ok: true,
         type: params.get("type"),
+        ...pageIdentity,
         ...(await listMetaobjectEntries(
           admin,
           params.get("type"),
@@ -70,7 +76,9 @@ export const loader = async ({ request }) => {
       plan,
     });
   } catch (error) {
-    return featureError(error);
+    const response = featureError(error);
+    if (!pageIdentity) return response;
+    return featureJson({ ...(await response.json()), ...pageIdentity }, response.status);
   }
 };
 export const action = async ({ request }) => {
