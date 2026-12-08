@@ -68,3 +68,7 @@ Staging sign-in and secure handoff were later explicitly authorized and complete
 Attach screenshots and actual task results to requirement traceability and the relevant work units. If a task fails, fix it first on a development-derived branch, run applicable checks, merge normally to development and redeploy the exact development source to isolated staging. Recheck affected scenarios on both themes. Keep a clear distinction between fixture, service, browser and release evidence.
 
 Only after applicable merchant/theme/accessibility/security/performance acceptance passes may META-011 complete and a reviewed development-to-main release candidate be prepared. Preserve the production rollback gate and retained previous Worker version. A main merge is not a live deployment.
+
+### Shared section transport follow-up — December 8 PKT
+
+The prior per-block fetch duplication finding is addressed in development by the shared section coordinator. In deterministic fixtures, five blocks in one section plus one in a second section require two requests instead of six per distinct selection. Transport is shared only for identical full section URL and product, while replacement and stale/timeout/identity guards remain per consumer. Actual two-theme latency/network and accessibility evidence remain mandatory; this offline contract does not close META-009 or META-011 acceptance.
