@@ -32,6 +32,17 @@ function checkedJobSnapshots(job) {
   return { rows, results };
 }
 
+// Expose only the lease observation, never the internal lease token.
+// A running job can survive a lost response or Worker interruption.
+export function importLeaseSnapshot(job, now = new Date()) {
+  const until = job.lockUntil == null ? null : new Date(job.lockUntil);
+  if (until && !Number.isFinite(until.getTime()))
+    throw new RangeError("Saved import lease is unreadable. Reload the job.");
+  return {
+    active: Boolean(until && until > now),
+    expiresAt: until ? until.toISOString() : null,
+  };
+}
 export function publicJob(job) {
   const { rows, results } = checkedJobSnapshots(job);
   return {
@@ -42,6 +53,7 @@ export function publicJob(job) {
     cursor: job.cursor,
     createdAt: job.createdAt,
     expiresAt: job.expiresAt,
+    lease: importLeaseSnapshot(job),
     rows,
     results,
   };
@@ -219,7 +231,7 @@ export async function runImportChunk(admin, db, shop, input, plan) {
       id: job.id,
       shop,
       revision: job.revision,
-      OR: [{ lockUntil: null }, { lockUntil: { lt: now } }],
+      OR: [{ lockUntil: null }, { lockUntil: { lte: now } }],
     },
     data: {
       status: "running",
@@ -342,7 +354,26 @@ export async function runImportChunk(admin, db, shop, input, plan) {
     });
     throw error;
   }
-  return publicJob(await readJob(db, shop, job.id));
+  const latest = publicJob(await readJob(db, shop, job.id));
+  // Only opt-in clients can receive a patch. A concurrent readback revision,
+  // changed preview, or unexpected cursor falls back to the full snapshot.
+  if (input.transfer === "result-patch-v1" &&
+      latest.revision === revision && latest.inputHash === job.inputHash &&
+      latest.cursor === cursor && cursor > job.cursor && cursor - job.cursor <= 10 &&
+      ["paused", "complete"].includes(latest.status) && !latest.lease.active) {
+    const { rows: snapshotRows, results: snapshotResults, ...metadata } = latest;
+    return {
+      ...metadata,
+      resultPatch: {
+        baseRevision: job.revision,
+        from: job.cursor,
+        totalRows: snapshotRows.length,
+        totalResults: snapshotResults.length,
+        items: snapshotResults.slice(job.cursor, cursor),
+      },
+    };
+  }
+  return latest;
 }
 export async function retryImport(db, shop, input) {
   const job = await readJob(db, shop, input.id);
@@ -358,9 +389,15 @@ export async function retryImport(db, shop, input) {
     throw new RangeError(
       "No failed rows to retry. Conflicts require a fresh preview.",
     );
+  const now = new Date();
+  if (importLeaseSnapshot(job, now).active)
+    throw new RangeError("Wait until the active chunk finishes.");
   // Preserve previous successful/invalid/conflict outcomes when walking from the first failure.
   const changed = await db.metafieldJob.updateMany({
-    where: { id: job.id, shop, revision: job.revision, status: "complete" },
+    where: {
+      id: job.id, shop, revision: job.revision, status: "complete",
+      OR: [{ lockUntil: null }, { lockUntil: { lte: now } }],
+    },
     data: {
       status: "paused",
       cursor: first,

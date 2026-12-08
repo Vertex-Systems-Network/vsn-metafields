@@ -209,3 +209,19 @@ PR #551 merged at 497f81b8; exact-head App Validation 48064907069 (435/435 contr
 PR #552 initial App Validation 48066654331 failed lint only: jsx-a11y flags the intentionally keyboard-focusable scrolling entries region. Apply the same narrowly scoped documented exception already used by Plans; preserve labelled region and keyboard access, update assertion to check the explicit attribute despite multiline comment. Quality Gates 48066654329 passed. Fresh complete CI required.
 
 Register workspace helper regressions through the existing metaobjects contract entrypoint, since test:contracts enumerates test files explicitly. No manifest/dependency changes; exact-head CI must include these three cases.
+
+### META-011 bulk review and interrupted-job recovery — December 8 PKT
+
+Development 497f81b8 passed postmerge App Validation 48065234216 and Quality Gates 48065234052. Independently branch while #552 workspace CI is corrected. Replace the fixed first-200-row display with full snapshot review by status, resource/field/CSV line search, bounded page sizes, previous/next, per-result totals and phase-aware progress. Memoize CSV projections. Expose observed active/expiry lease fields without token; disable stale/active mutation controls, require re-confirmation for resumed running jobs, support stopping automatic apply after the current chunk (not rollback/cancellation of an in-flight Shopify operation), retain digest conflict protection and CAS. Retry preparation also respects current leases and claim boundary aligns with removal. Add 525-row projection tests, isolated SQLite/mock provider expired-running recovery and workspace contracts. No schema/entitlement changes or actual merchant operations; full snapshot transfer still exists, installed CSV/browser performance acceptance pending. Fresh CI required; no formal progress increase.
+
+### Workspace integration
+
+PR #552 merged at 86c87bf3 after exact-head 440/440 contracts and App Validation 48067208614 / Quality Gates 48067208566 passed. Integrate its unchanged code/test blobs and both branches' independent workspace assertions, changelog, and checkpoints before rerunning CI on the combined #553 candidate.
+
+### META-011 incremental apply transport — December 8 PKT
+
+#553 integrated candidate 89ff66da initially failed App Validation 48067829227 for a single unescaped JSX apostrophe; Quality Gates 48067829207 passed. Correct wording. Extend the major import workspace with opt-in result-patch-v1 on apply: exact persisted revision/hash/cursor and inactive lease required; at most ten result entries rather than entire preview/result arrays, legacy/default full responses unchanged. Client reconciles only an exact reviewed base and aligned result identities, preserves retry outcomes, avoids explicit redundant full-detail/list reloads for intermediate chunks, and stops auto apply on malformed/ambiguous responses until fresh readback. Actual router revalidation may still transfer full detail; validation responses, initial load, database snapshot persistence and server-side definition drift checks remain unchanged. Add real SQLite/mock-provider patch reconstruction, payload size comparison, stale/malformed rejection, retry preservation and workspace contracts. No installed provider activity, schema, billing or acceptance count changes. Exact-head CI required.
+
+Author review removed the unused destructuring binding in the compact response merger to keep eslint recommended no-unused-vars intact. No behavior change.
+
+App Validation 48072521806 passed lint/typecheck, 444/446 contract tests (including new SQLite compact-result and review fixtures). Two older source assertions needed relocation to the extracted ImportReview component and the explicit cache-clear step before removal selection. Update those assertions without removing primary header, removal consent or selection guarantees. Fresh integrated CI required.

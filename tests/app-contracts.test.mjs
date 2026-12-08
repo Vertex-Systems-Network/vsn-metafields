@@ -103,7 +103,8 @@ test("Shopify admin sets only the hidden home route; page navigation lives in th
 });
 
 test("import and metaobject tables declare a primary Polaris header", () => {
-  for (const route of ["app/routes/app.import.jsx", "app/routes/app.metaobjects.jsx"]) {
+  assert.match(read("app/routes/app.import.jsx"), /<ImportReview key=\{job\.id\} job=\{job\}/);
+  for (const route of ["app/components/ImportReview.jsx", "app/routes/app.metaobjects.jsx"]) {
     const source = read(route);
     assert.match(
       source,

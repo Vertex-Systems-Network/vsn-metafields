@@ -1,12 +1,12 @@
 import ActionButton from "../components/ActionButton";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { Link, useFetcher, useLocation } from "react-router";
-import { CSV_MAX_BYTES, csvByteLimit, exportValueCsv, importApplyInput, importApiUrl, importChunkKey, canAutoSubmitImportChunk } from "../bulk-csv";
+import { CSV_MAX_BYTES, csvByteLimit, exportValueCsv, importApplyInput, importApiUrl, importChunkKey, canAutoSubmitImportChunk, reconcileImportResult, latestImportSnapshot } from "../bulk-csv";
 import { createCsvFileSelection } from "../csv-file-selection";
 import { tryDownloadCsv } from "../download-csv";
 import { PageIntro, HelpLink } from "../components/Workspace";
 import { LoadingState } from "../components/LoadingState";
-const ROW_PREVIEW_LIMIT = 200;
+import ImportReview from "../components/ImportReview";
 
 export default function Import() {
   const list = useFetcher(),
@@ -16,6 +16,9 @@ export default function Import() {
   const fileSelection = useRef(null);
   const lastChunk = useRef(null);
   const handledMutation = useRef(null);
+  const submittedSnapshot = useRef(null);
+  const [mutationSnapshot, setMutationSnapshot] = useState(null);
+  const [recoveryRequired, setRecoveryRequired] = useState(false);
   if (!fileSelection.current)
     fileSelection.current = createCsvFileSelection(CSV_MAX_BYTES);
   const [csv, setCsv] = useState(""),
@@ -57,18 +60,44 @@ export default function Import() {
     if (mutation.state !== "idle" || handledMutation.current === mutation.data) return;
     handledMutation.current = mutation.data;
     if (mutation.data?.ok) {
-      load(url());
       if (mutation.data.removedId) {
+        setMutationSnapshot(null);
         setSelected((current) => current === mutation.data.removedId ? "" : current);
+        load(url());
       } else if (mutation.data.job) {
-        setSelected(mutation.data.job.id);
-        loadDetail(url({ id: mutation.data.job.id }));
+        const updated = reconcileImportResult(submittedSnapshot.current, mutation.data.job);
+        if (!updated) {
+          // Do not replay a mutation just because its response cannot be merged.
+          setAutoApply(null);
+          setMutationSnapshot(null);
+          setRecoveryRequired(true);
+          loadDetail(url({ id: mutation.data.job.id }));
+          load(url());
+        } else {
+          setMutationSnapshot(updated);
+          setSelected(updated.id);
+          setRecoveryRequired(false);
+          // The response is authoritative for the processed revision. Avoid
+          // explicit full-detail and list reloads for every intermediate chunk.
+          if (!["validating", "paused"].includes(updated.status) ||
+              !submittedSnapshot.current) load(url());
+        }
       }
       setConfirmed(null);
+    } else if (mutation.data?.error) {
+      setAutoApply(null);
+      setConfirmed(null);
+      setRecoveryRequired(true);
     }
+    submittedSnapshot.current = null;
   }, [mutation.state, mutation.data, load, url, loadDetail]);
-  const job = detail.data?.job?.id === selected ? detail.data.job : null,
+  const job = latestImportSnapshot(selected, detail.data, mutationSnapshot),
     busy = mutation.state !== "idle";
+  const jobCurrent = Boolean(job && detail.state === "idle" &&
+    !recoveryRequired && handledMutation.current === mutation.data &&
+    !(mutation.data?.job?.id === job.id && mutation.data.job.revision > job.revision));
+  const leaseActive = job?.lease?.active === true;
+  const actionBlocked = busy || !jobCurrent || leaseActive;
   const confirmedInput = importApplyInput(job, confirmed);
   const autoInput = importApplyInput(job, autoApply);
   const maxBytes = csvByteLimit(list.data?.plan?.limits?.importRows ?? 100);
@@ -80,7 +109,7 @@ export default function Import() {
   const idle =
     mutation.state === "idle" && detail.state === "idle" && !mutation.data?.error;
   const nextChunk =
-    job && idle
+    job && jobCurrent && idle && !leaseActive
       ? job.status === "validating"
         ? "validate"
         : autoInput && job.status === "paused"
@@ -94,7 +123,8 @@ export default function Import() {
       : importApplyInput(job, autoApply);
     if (!input) return;
     lastChunk.current = importChunkKey(nextChunk, job);
-    mutation.submit(input,
+    submittedSnapshot.current = job;
+    mutation.submit(nextChunk === "apply" ? { ...input, transfer: "result-patch-v1" } : input,
       { method: "post", encType: "application/json", action: url() },
     );
     // The ref blocks repeated dispatch of the same reviewed revision.
@@ -104,12 +134,12 @@ export default function Import() {
     if (!autoInput || mutation.data?.error)
       setAutoApply(null);
   }, [autoInput, mutation.data]);
-  const beforeCsv = job ? exportValueCsv(
+  const beforeCsv = useMemo(() => job ? exportValueCsv(
     job.rows
       .filter((row) => row.valid && row.before !== null)
       .map((row) => ({ ...row, value: row.before })),
-  ) : "";
-  const proposedCsv = job ? exportValueCsv(job.rows.filter((row) => row.valid)) : "";
+  ) : "", [job]);
+  const proposedCsv = useMemo(() => job ? exportValueCsv(job.rows.filter((row) => row.valid)) : "", [job]);
   const requestDownload = (kind, filename, source) => {
     const dispatched = tryDownloadCsv(filename, source);
     setDownloadError(dispatched ? null : kind);
@@ -121,7 +151,8 @@ export default function Import() {
   const submit = (input) => {
     const key = importChunkKey(input.action, input);
     if (key) lastChunk.current = key;
-    mutation.submit(input, {
+    submittedSnapshot.current = input.id === job?.id ? job : null;
+    mutation.submit(input.action === "apply" ? { ...input, transfer: "result-patch-v1" } : input, {
       method: "post",
       encType: "application/json",
       action: url(),
@@ -242,6 +273,8 @@ export default function Import() {
           onInput={(e) => {
             if (busy || autoApply) return;
             setConfirmed(null);
+            setMutationSnapshot(null);
+            setRecoveryRequired(false);
             setSelected(e.target.value);
           }}
         >
@@ -255,7 +288,13 @@ export default function Import() {
         <ActionButton
           loading={detail.state !== "idle"}
           disabled={!selected || busy || Boolean(autoApply) || detail.state !== "idle"}
-          onClick={() => loadDetail(url({ id: selected }))}
+          onClick={() => {
+            setConfirmed(null);
+            setMutationSnapshot(null);
+            setRecoveryRequired(false);
+            lastChunk.current = null;
+            loadDetail(url({ id: selected }));
+          }}
         >
           Refresh selected job
         </ActionButton>
@@ -276,56 +315,37 @@ export default function Import() {
             )}
             {job.status === "validating" && mutation.data?.error && (
               <ActionButton
-                disabled={busy || detail.state !== "idle"}
+                disabled={actionBlocked}
                 onClick={() => {
-                  if (busy || detail.state !== "idle") return;
+                  if (actionBlocked) return;
                   submit({ action: "validate", id: job.id, revision: job.revision });
                 }}
               >
                 Resume validation
               </ActionButton>
             )}
-            {job.rows.length > ROW_PREVIEW_LIMIT && (
-              <s-text>
-                Showing the first {ROW_PREVIEW_LIMIT} of {job.rows.length} rows.
-                Export the proposed values to review every row.
-              </s-text>
+            {jobCurrent ? <ImportReview key={job.id} job={job} /> : recoveryRequired ? (
+              <div className="vsn-notice warning" role="alert">
+                Refresh the selected job before continuing. An interrupted request may have already changed Shopify values.
+              </div>
+            ) : <LoadingState label="Refreshing reviewed job…" />}
+            {leaseActive && (
+              <div className="vsn-notice warning" role="status">
+                Another request held the processing lease for this job at the last refresh.
+                Refresh the selected job after the chunk finishes or the lease expires.
+                {job.lease.expiresAt && <s-text>Lease expires: {job.lease.expiresAt}</s-text>}
+              </div>
             )}
-            <s-table>
-              <s-table-header-row>
-                <s-table-header listSlot="primary">Row / resource</s-table-header>
-                <s-table-header>Field</s-table-header>
-                <s-table-header>Before → proposed</s-table-header>
-                <s-table-header>Result</s-table-header>
-              </s-table-header-row>
-              <s-table-body>
-                {job.rows.slice(0, ROW_PREVIEW_LIMIT).map((row, i) => (
-                  <s-table-row key={row.row}>
-                    <s-table-cell>
-                      {row.row} / {row.ownerId}
-                    </s-table-cell>
-                    <s-table-cell>
-                      {row.namespace}.{row.key} ({row.type})
-                    </s-table-cell>
-                    <s-table-cell>
-                      <s-text>
-                        {row.before === null ? "[absent]" : row.before} →{" "}
-                        {row.value}
-                      </s-text>
-                    </s-table-cell>
-                    <s-table-cell>
-                      {job.results[i]?.status ||
-                        (row.pending
-                          ? "validating"
-                          : row.valid
-                            ? "valid"
-                            : "invalid")}{" "}
-                      {job.results[i]?.error || row.error}
-                    </s-table-cell>
-                  </s-table-row>
-                ))}
-              </s-table-body>
-            </s-table>
+            {job.status === "running" && !leaseActive && jobCurrent && (
+              <div className="vsn-notice warning" role="status">
+                This job has no active processing lease. Review its saved snapshot and confirm again to resume safely.
+              </div>
+            )}
+            {autoApply && (
+              <ActionButton onClick={() => { setAutoApply(null); setConfirmed(null); }}>
+                Stop after current chunk
+              </ActionButton>
+            )}
             <s-text>
               Invalid rows are skipped. Changed values are conflicts and need a
               new preview. Before export includes previously existing values; it
@@ -384,7 +404,7 @@ export default function Import() {
                 <s-switch
                   label={`Apply only valid rows from preview ${job.inputHash.slice(0, 12)}`}
                   checked={Boolean(confirmedInput)}
-                  disabled={busy || Boolean(autoApply)}
+                  disabled={actionBlocked || Boolean(autoApply)}
                   onChange={(event) => setConfirmed(event.currentTarget.checked
                     ? { id: job.id, inputHash: job.inputHash } : null)}
                 />
@@ -392,18 +412,18 @@ export default function Import() {
                   variant="primary"
                   loading={busy}
                   disabled={
-                    busy ||
+                    actionBlocked ||
                     autoApply ||
                     !confirmedInput ||
                     !job.rows.some((r) => r.valid)
                   }
                   onClick={() => {
-                    if (busy || autoApply || !confirmedInput) return;
+                    if (actionBlocked || autoApply || !confirmedInput) return;
                     setAutoApply(confirmed);
                     submit(confirmedInput);
                   }}
                 >
-                  Apply all valid rows
+                  {job.status === "preview" ? "Apply all valid rows" : "Resume confirmed import"}
                 </ActionButton>
               </>
             )}
@@ -411,8 +431,9 @@ export default function Import() {
               job.results.some((r) => r.status === "failed") && (
                 <ActionButton
                   loading={busy}
-                  disabled={busy || Boolean(autoApply) || !list.data?.plan?.features?.retryImports}
+                  disabled={actionBlocked || Boolean(autoApply) || !list.data?.plan?.features?.retryImports}
                   onClick={() => {
+                    if (actionBlocked || autoApply) return;
                     if (
                       window.confirm(
                         "Retry failed rows against the original snapshot? Changed values stay conflicts.",
@@ -440,9 +461,9 @@ export default function Import() {
               )}
             <ActionButton
               tone="critical"
-              disabled={busy || Boolean(autoApply) || job.status === "running"}
+              disabled={actionBlocked || Boolean(autoApply)}
               onClick={() => {
-                if (busy || autoApply || job.status === "running") return;
+                if (actionBlocked || autoApply) return;
                 if (
                   window.confirm(
                     "Remove this saved job and snapshots? Shopify values stay unchanged.",

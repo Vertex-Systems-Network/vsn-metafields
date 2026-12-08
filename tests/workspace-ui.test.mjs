@@ -519,7 +519,7 @@ test("META-011 import download failure opens the matching copy fallback and anno
 test("META-011 failed automatic validation exposes explicit guarded resume for the selected job", () => {
   const source = readFileSync("app/routes/app.import.jsx", "utf8");
   assert.match(source, /job\.status === "validating" && mutation\.data\?\.error && \(/);
-  assert.match(source, /if \(busy \|\| detail\.state !== "idle"\) return;\s*submit\(\{ action: "validate", id: job\.id, revision: job\.revision \}\)/);
+  assert.match(source, /if \(actionBlocked\) return;\s*submit\(\{ action: "validate", id: job\.id, revision: job\.revision \}\)/);
   assert.match(source, /Resume validation/);
 });
 
@@ -533,8 +533,8 @@ test("META-011 import list and detail use isolated embedded-context URLs", () =>
 test("META-011 saved import removal sends the reviewed revision and clears selection only after success", () => {
   const source = readFileSync("app/routes/app.import.jsx", "utf8");
   const api = readFileSync("app/routes/app.api.bulk.jsx", "utf8");
-  assert.match(source, /if \(mutation\.data\?\.ok\) \{[\s\S]*?if \(mutation\.data\.removedId\) \{\s*setSelected\(\(current\) => current === mutation\.data\.removedId \? "" : current\)/);
-  const handler = source.slice(source.indexOf('tone="critical"\n              disabled={busy'));
+  assert.match(source, /if \(mutation\.data\?\.ok\) \{[\s\S]*?if \(mutation\.data\.removedId\) \{\s*setMutationSnapshot\(null\);\s*setSelected\(\(current\) => current === mutation\.data\.removedId \? "" : current\)/);
+  const handler = source.slice(source.indexOf('tone="critical"\n              disabled={actionBlocked'));
   assert.match(handler, /action: "remove",\s*id: job\.id,\s*revision: job\.revision,\s*confirm:/);
   assert.doesNotMatch(handler, /setSelected\(""\)/);
   assert.match(api, /const removedId = await removeImportJob\(db, session\.shop, input\);\s*return featureJson\(\{ ok: true, removedId/);
@@ -543,7 +543,7 @@ test("META-011 saved import removal sends the reviewed revision and clears selec
 test("META-011 automatic import dispatch deduplicates revisions and handles each successful mutation once", () => {
   const source = readFileSync("app/routes/app.import.jsx", "utf8");
   assert.match(source, /canAutoSubmitImportChunk\(nextChunk, job, lastChunk\.current, mutation\.data\?\.job\)/);
-  assert.match(source, /lastChunk\.current = importChunkKey\(nextChunk, job\);\s*mutation\.submit/);
+  assert.match(source, /lastChunk\.current = importChunkKey\(nextChunk, job\);\s*submittedSnapshot\.current = job;\s*mutation\.submit/);
   assert.match(source, /action: "validate", id: job\.id, revision: job\.revision/);
   assert.match(source, /mutation\.state !== "idle" \|\| handledMutation\.current === mutation\.data/);
 });
@@ -577,6 +577,21 @@ test("META-010 diagnostics hide stale readiness and copy controls during refresh
   assert.match(dashboard, /hash: "#connection"/);
 });
 
+test("META-011 import workspace uses full review pagination and lease-aware recovery controls", () => {
+  const source = readFileSync("app/routes/app.import.jsx", "utf8");
+  const review = readFileSync("app/components/ImportReview.jsx", "utf8");
+  assert.match(source, /<ImportReview key=\{job\.id\} job=\{job\}/);
+  assert.doesNotMatch(source, /ROW_PREVIEW_LIMIT/);
+  assert.match(source, /const actionBlocked = busy \|\| !jobCurrent \|\| leaseActive/);
+  assert.match(source, /Stop after current chunk/);
+  assert.match(source, /Resume confirmed import/);
+  assert.match(review, /Previous rows/);
+  assert.match(review, /Next rows/);
+  assert.match(review, /Review rows by result/);
+  assert.match(review, /<progress aria-label=/);
+  assert.match(review, /aria-label="Import preview rows"[\s\S]*?tabIndex=\{0\}/);
+});
+
 test("META-007 workspace binds rows and navigation to the current requested page, and freezes editor before async preparation", () => {
   const source = readFileSync("app/routes/app.metaobjects.jsx", "utf8");
   assert.match(source, /entries\.state === "idle" &&\s*metaobjectPageMatches\(selectedPage, entries\.data\)/);
@@ -589,4 +604,13 @@ test("META-007 workspace binds rows and navigation to the current requested page
   assert.match(source, /disabled=\{entryLocked\}/);
   assert.match(source, /disabled=\{definitionLocked\}/);
   assert.match(source, /Object\.hasOwn\(values, field\.key\)/);
+});
+
+test("META-011 import continuation reconciles compact results and does not replay an ambiguous mutation", () => {
+  const source = readFileSync("app/routes/app.import.jsx", "utf8");
+  assert.match(source, /reconcileImportResult\(submittedSnapshot\.current, mutation\.data\.job\)/);
+  assert.match(source, /transfer: "result-patch-v1"/);
+  assert.match(source, /if \(!updated\) \{[\s\S]*?setAutoApply\(null\);[\s\S]*?setRecoveryRequired\(true\);[\s\S]*?loadDetail/);
+  assert.match(source, /!recoveryRequired && handledMutation\.current === mutation\.data/);
+  assert.match(source, /latestImportSnapshot\(selected, detail\.data, mutationSnapshot\)/);
 });

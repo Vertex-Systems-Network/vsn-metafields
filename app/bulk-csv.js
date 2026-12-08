@@ -124,7 +124,8 @@ export function importApplyInput(job, consent) {
       typeof job.inputHash !== "string" || !job.inputHash ||
       job.id !== consent.id || job.inputHash !== consent.inputHash ||
       !Number.isSafeInteger(job.revision) || job.revision < 0 ||
-      !["preview", "paused", "running"].includes(job.status))
+      !["preview", "paused", "running"].includes(job.status) ||
+      job.lease?.active === true)
     return null;
   return {
     action: "apply",
@@ -156,4 +157,91 @@ export function canAutoSubmitImportChunk(action, job, lastKey, latestJob) {
   const key = importChunkKey(action, job);
   return Boolean(key && key !== lastKey &&
     !(latestJob?.id === job.id && latestJob.revision > job.revision));
+}
+
+// A bounded view of all reviewed rows, with source-index alignment preserved
+// even when the displayed order is filtered or paged. Never alter the preview.
+export const IMPORT_REVIEW_FILTERS = ["all", "validating", "valid", "invalid", "saved", "unchanged", "conflict", "failed", "unknown"];
+export function importRowStatus(row, result) {
+  if (result) return IMPORT_REVIEW_FILTERS.includes(result.status) && result.status !== "all" ? result.status : "unknown";
+  if (row.pending) return "validating";
+  return row.valid === true ? "valid" : row.valid === false ? "invalid" : "unknown";
+}
+export function importReview(job, filter = "all", search = "", page = 1, pageSize = 50) {
+  if (!IMPORT_REVIEW_FILTERS.includes(filter)) filter = "all";
+  if (!Number.isSafeInteger(pageSize) || pageSize < 1 || pageSize > 200) pageSize = 50;
+  const counts = Object.fromEntries(IMPORT_REVIEW_FILTERS.map(status => [status, 0]));
+  const matching = [];
+  const query = String(search).trim().toLowerCase();
+  for (const [index, row] of (job?.rows || []).entries()) {
+    const result = job.results?.[index];
+    const status = importRowStatus(row, result);
+    counts.all++;
+    counts[status]++;
+    if (filter !== "all" && status !== filter) continue;
+    if (query && ![row.row, row.ownerId, row.ownerType, row.namespace, row.key, row.type].some(value =>
+      String(value ?? "").toLowerCase().includes(query))) continue;
+    matching.push({ index, row, result, status });
+  }
+  const pageCount = Math.max(1, Math.ceil(matching.length / pageSize));
+  const currentPage = Math.max(1, Math.min(pageCount, Number.isSafeInteger(page) ? page : 1));
+  const offset = (currentPage - 1) * pageSize;
+  return { counts, matchingCount: matching.length, page: currentPage, pageCount,
+    rows: matching.slice(offset, offset + pageSize) };
+}
+export function importJobProgress(job) {
+  const total = job?.rows?.length ?? 0;
+  const phase = job?.status === "validating" ? "validation" :
+    job?.status === "preview" ? "review" : "application";
+  const done = phase === "review" ? total :
+    Number.isSafeInteger(job?.cursor) ? Math.max(0, Math.min(job.cursor, total)) : 0;
+  return { phase, done, total, percent: total ? Math.floor(done / total * 100) : 0 };
+}
+
+// Apply responses can omit unchanged preview rows and carry only the bounded
+// result slice. No patch is accepted without the exact reviewed base.
+export function reconcileImportResult(base, response) {
+  if (!response || typeof response.id !== "string" ||
+      typeof response.inputHash !== "string" ||
+      !Number.isSafeInteger(response.revision) || response.revision < 0 ||
+      !Number.isSafeInteger(response.cursor) || response.cursor < 0) return null;
+  if (Array.isArray(response.rows) && Array.isArray(response.results)) {
+    return response.cursor <= response.rows.length &&
+      response.results.length <= response.rows.length ? response : null;
+  }
+  const patch = response.resultPatch;
+  if (!base || !patch || base.id !== response.id ||
+      base.inputHash !== response.inputHash || base.revision !== patch.baseRevision ||
+      !Array.isArray(base.rows) || !Array.isArray(base.results) ||
+      patch.totalRows !== base.rows.length || patch.from !== base.cursor ||
+      !Array.isArray(patch.items) || patch.items.length < 1 || patch.items.length > 10 ||
+      response.cursor !== patch.from + patch.items.length ||
+      response.revision !== base.revision + patch.items.length + 2 ||
+      !Number.isSafeInteger(patch.totalResults) ||
+      patch.totalResults !== Math.max(base.results.length, response.cursor) ||
+      patch.totalResults > base.rows.length ||
+      response.lease?.active !== false ||
+      !["paused", "complete"].includes(response.status) ||
+      (response.status === "complete") !== (response.cursor === base.rows.length))
+    return null;
+  if (patch.from < 0 || patch.from > base.results.length ||
+      patch.items.some((item, i) => !item ||
+        item.row !== base.rows[patch.from + i]?.row ||
+        !["saved", "unchanged", "conflict", "failed", "invalid"].includes(item.status)))
+    return null;
+  const results = base.results.slice();
+  for (const [index, item] of patch.items.entries()) results[patch.from + index] = item;
+  const merged = { ...response, rows: base.rows, results };
+  delete merged.resultPatch;
+  return merged;
+}
+
+// Both React Router revalidation and a mutation can produce snapshots. Never
+// let an older readback replace the newer confirmed revision for this job.
+export function latestImportSnapshot(selected, detail, mutationSnapshot) {
+  if (detail?.ok === false) return null;
+  const current = detail?.ok && detail.job?.id === selected ? detail.job : null;
+  const candidate = mutationSnapshot?.id === selected ? mutationSnapshot : null;
+  return candidate && (!current || candidate.revision > current.revision)
+    ? candidate : current;
 }
