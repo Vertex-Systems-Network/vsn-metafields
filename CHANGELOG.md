@@ -1,6 +1,7 @@
 # @shopify/shopify-app-template-react-router
 
 ## Unreleased
+- Centralize all five storefront block owner and field resolution into shared isolated Liquid snippets, including Specifications row identities; preserve existing saved schema settings and suppress variant tracking when product identity is absent.
 - Add guided connection onboarding, verified prerequisite versus manual setup distinctions, dashboard entry points, and request-correlated server confirmation after optional permission consent. Preserve existing plan and scope enforcement.
 - Reduce bulk apply response size using opt-in revision-bound result patches; reconcile exact snapshots in the workspace, skip redundant explicit intermediate reloads and block continuation after ambiguous responses until refresh.
 - Refactor bulk import review into a paginated, filterable full-job workspace with result counts, phase progress, lease-aware recovery, stale-detail action guards, and a stop-after-current-chunk control. Preserve exact preview consent and compare-digest semantics.
