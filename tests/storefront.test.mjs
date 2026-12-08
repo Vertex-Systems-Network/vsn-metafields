@@ -604,8 +604,8 @@ test("META-006 reference-card columns render in an inner responsive grid", async
 
 test("META-006 theme grids reflow for the real section width rather than viewport only", () => {
   const css = readFileSync("extensions/vsn-storefront/assets/vsn-metafields.css", "utf8");
-  const refSource = readFileSync("extensions/vsn-storefront/blocks/vsn-reference-cards.liquid", "utf8");
-  const specSource = readFileSync("extensions/vsn-storefront/blocks/vsn-specifications.liquid", "utf8");
+  const refSource = readFileSync("extensions/vsn-storefront/snippets/vsn-reference-cards-content.liquid", "utf8");
+  const specSource = readFileSync("extensions/vsn-storefront/snippets/vsn-specifications-content.liquid", "utf8");
   assert.match(css, /\.vsn-metafield-block\s*\{[^}]*container-type:\s*inline-size/);
   assert.match(css, /@container \(max-width: 800px\)\s*\{[\s\S]*?data-vsn-columns="3"/);
   assert.match(css, /@container \(max-width: 560px\)\s*\{[\s\S]*?\.vsn-reference-cards\[data-vsn-columns\] \.vsn-reference-cards__grid\s*\{[^}]*grid-template-columns:\s*minmax\(0,\s*1fr\)/);
@@ -852,4 +852,44 @@ test("META-006 all explicit and auto source selections resolve only their intend
 test("META-006 three-column cards collapse to two columns inside mid-width sections", () => {
   const css = readFileSync(root + "/assets/vsn-metafields.css", "utf8");
   assert.match(css, /@container \(max-width: 800px\)\s*\{[\s\S]*?\.vsn-metafield-block--cards\[data-vsn-columns="3"\] \.vsn-metafield-block__rows\s*\{[^}]*repeat\(2, minmax\(0, 1fr\)\)/);
+});
+
+test("META-006 all five app blocks use one isolated runtime and field identity resolver with unchanged schema contracts", async () => {
+  const runtime = readFileSync(root + "/snippets/vsn-block-runtime.liquid", "utf8");
+  const resolver = readFileSync(root + "/snippets/vsn-resolve-field.liquid", "utf8");
+  assert.match(runtime, /assign product_owner = block.settings.source_product/);
+  assert.match(runtime, /product_owner.id != blank and product.id != blank/);
+  assert.match(resolver, /owner.metafields\[field_namespace\]\[field_key\]/);
+  assert.match(resolver, /render_kind == 'specification-row'/);
+  for (const name of blocks) {
+    const blockSource = readFileSync(root + "/blocks/" + name + ".liquid", "utf8");
+    const markup = blockSource.split("{% schema %}")[0];
+    assert.match(markup, /render 'vsn-block-runtime'/);
+    assert.doesNotMatch(markup, /assign product_owner|owner.metafields/);
+    const missing = await renderBlock(name, { source: "variant" }, { request: { page_type: "product", design_mode: true } });
+    assert.match(missing, /data-vsn-track="false"/, name + " must not track a missing product");
+    const emptyId = await renderBlock(name, { source: "variant" }, {
+      product: { id: "", selected_or_first_available_variant: { id: 2 } },
+      request: { page_type: "product", design_mode: true },
+    });
+    assert.match(emptyId, /data-vsn-track="false"/);
+  }
+});
+
+test("META-006 shared identity resolver isolates mixed namespaces, blank keys, and row-specific fallback", async () => {
+  const product = { id: 201, metafields: {
+    custom: { zero: { type: "number_integer", value: 0 }, flag: { type: "boolean", value: false } },
+    other: { label: { type: "single_line_text_field", value: "Other namespace" } },
+  } };
+  const html = await renderBlock("vsn-specifications", {
+    source: "product", namespace: "custom", key_1: " zero ", label_1: "Count",
+    key_2: "custom . flag", label_2: "Available", false_text: "No",
+    key_3: "other.label", label_3: "Mixed", key_4: "custom.", key_5: "missing",
+    hide_empty: false, empty_text: "Unavailable",
+  }, { product });
+  assert.match(html, /<dt>Count<\/dt><dd>0<\/dd>/);
+  assert.match(html, /<dt>Available<\/dt><dd>No<\/dd>/);
+  assert.match(html, /<dt>Mixed<\/dt><dd>Other namespace<\/dd>/);
+  assert.match(html, /<dt>missing<\/dt><dd>Unavailable<\/dd>/);
+  assert.equal((html.match(/class="vsn-metafield-block__row"/g) || []).length, 4);
 });
