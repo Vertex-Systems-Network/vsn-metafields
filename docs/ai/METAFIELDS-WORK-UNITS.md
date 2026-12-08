@@ -225,3 +225,7 @@ PR #552 merged at 86c87bf3 after exact-head 440/440 contracts and App Validation
 Author review removed the unused destructuring binding in the compact response merger to keep eslint recommended no-unused-vars intact. No behavior change.
 
 App Validation 48072521806 passed lint/typecheck, 444/446 contract tests (including new SQLite compact-result and review fixtures). Two older source assertions needed relocation to the extracted ImportReview component and the explicit cache-clear step before removal selection. Update those assertions without removing primary header, removal consent or selection guarantees. Fresh integrated CI required.
+
+### META-010 guided onboarding and permission recovery — December 8 PKT
+
+PR #553 merged at 4c307374; exact-head App Validation 48072879608 (446/446 contracts) and Quality Gates 48072879529 passed. Build actionable onboarding checklist from verified plan and core permissions, with manual content/theme verification clearly separate, direct dashboard entry points and connection panel ahead of long guides. Scope consent outcomes wait for matching server diagnostics readback; approved modal alone never claims picker readiness, failures/declines still refresh, correlation IDs echo on success/failure without affecting auth, and plan-required status remains distinct. Reuse existing UI components and no persistent checkbox claim. Pure and SSR contracts added. No actual billing/provider permission requests or deployment; installed acceptance and independent review remain pending. Exact-head CI required.

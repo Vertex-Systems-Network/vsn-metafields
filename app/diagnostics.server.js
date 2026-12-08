@@ -16,6 +16,8 @@ export async function featureDiagnostics(
   hasPlan,
   { database = "unknown", environment = "unknown" } = {},
 ) {
+  if (typeof hasPlan !== "boolean")
+    throw new Error("Could not verify the active subscription.");
   const data = await graph(
     admin,
     `#graphql

@@ -313,6 +313,7 @@ export default function Index() {
           description="Define useful fields, add structured content and bring it into your storefront."
         >
           <HelpLink>Get started in a few steps</HelpLink>
+          <Link to={{ pathname: "/app/guide", search: location.search, hash: "#connection" }}>Check connection and setup</Link>
         </PageIntro>
         <s-banner tone="warning">
           An active plan is required.{" "}
@@ -337,6 +338,7 @@ export default function Index() {
               Create a field <span aria-hidden="true">↗</span>
             </a>
             <HelpLink>Explore the guides</HelpLink>
+            <Link className="vsn-button secondary" to={{ pathname: "/app/guide", search: location.search, hash: "#connection" }}>Connection and setup</Link>
           </div>
         </div>
         <div className="vsn-hero-summary">
