@@ -1,7 +1,7 @@
 import ActionButton from "../components/ActionButton";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { Link, useFetcher, useLocation } from "react-router";
-import { CSV_MAX_BYTES, csvByteLimit, exportValueCsv, importApplyInput, importApiUrl } from "../bulk-csv";
+import { CSV_MAX_BYTES, csvByteLimit, exportValueCsv, importApplyInput, importApiUrl, importChunkKey, canAutoSubmitImportChunk } from "../bulk-csv";
 import { createCsvFileSelection } from "../csv-file-selection";
 import { tryDownloadCsv } from "../download-csv";
 import { PageIntro, HelpLink } from "../components/Workspace";
@@ -14,6 +14,8 @@ export default function Import() {
     mutation = useFetcher(),
     location = useLocation();
   const fileSelection = useRef(null);
+  const lastChunk = useRef(null);
+  const handledMutation = useRef(null);
   if (!fileSelection.current)
     fileSelection.current = createCsvFileSelection(CSV_MAX_BYTES);
   const [csv, setCsv] = useState(""),
@@ -45,12 +47,15 @@ export default function Import() {
   }, [load, url]);
   useEffect(() => {
     if (selected) loadDetail(url({ id: selected }));
+    lastChunk.current = null;
     setConfirmed(null);
     setAutoApply(null);
     setVisibleExport(null);
     setDownloadError((current) => current === "template" ? current : null);
   }, [selected, loadDetail, url]);
   useEffect(() => {
+    if (mutation.state !== "idle" || handledMutation.current === mutation.data) return;
+    handledMutation.current = mutation.data;
     if (mutation.data?.ok) {
       load(url());
       if (mutation.data.removedId) {
@@ -61,7 +66,7 @@ export default function Import() {
       }
       setConfirmed(null);
     }
-  }, [mutation.data, load, url, loadDetail]);
+  }, [mutation.state, mutation.data, load, url, loadDetail]);
   const job = detail.data?.job?.id === selected ? detail.data.job : null,
     busy = mutation.state !== "idle";
   const confirmedInput = importApplyInput(job, confirmed);
@@ -83,15 +88,16 @@ export default function Import() {
           : null
       : null;
   useEffect(() => {
-    if (!nextChunk) return;
+    if (!nextChunk || !canAutoSubmitImportChunk(nextChunk, job, lastChunk.current, mutation.data?.job)) return;
     const input = nextChunk === "validate"
-      ? { action: "validate", id: job.id }
+      ? { action: "validate", id: job.id, revision: job.revision }
       : importApplyInput(job, autoApply);
     if (!input) return;
+    lastChunk.current = importChunkKey(nextChunk, job);
     mutation.submit(input,
       { method: "post", encType: "application/json", action: url() },
     );
-    // job.revision changes after every chunk, so each revision submits once.
+    // The ref blocks repeated dispatch of the same reviewed revision.
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [nextChunk, job?.id, job?.revision]);
   useEffect(() => {
@@ -112,12 +118,15 @@ export default function Import() {
       else setVisibleExport(kind);
     }
   };
-  const submit = (input) =>
+  const submit = (input) => {
+    const key = importChunkKey(input.action, input);
+    if (key) lastChunk.current = key;
     mutation.submit(input, {
       method: "post",
       encType: "application/json",
       action: url(),
     });
+  };
   return (
     <s-page inline-size="large" heading="Previewed metafield imports">
       <PageIntro
@@ -270,7 +279,7 @@ export default function Import() {
                 disabled={busy || detail.state !== "idle"}
                 onClick={() => {
                   if (busy || detail.state !== "idle") return;
-                  submit({ action: "validate", id: job.id });
+                  submit({ action: "validate", id: job.id, revision: job.revision });
                 }}
               >
                 Resume validation

@@ -5,7 +5,7 @@ import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 import { execFileSync } from "node:child_process";
 import { createRequire } from "node:module";
-import { parseImportCsv, exportValueCsv, importApplyInput, importApiUrl } from "../app/bulk-csv.js";
+import { parseImportCsv, exportValueCsv, importApplyInput, importApiUrl, importChunkKey, canAutoSubmitImportChunk } from "../app/bulk-csv.js";
 import { PLAN_BY_ID } from "../app/billing-config.js";
 import {
   previewImport,
@@ -539,7 +539,7 @@ test("large previews validate in chunks, keep whole-file duplicates and block ap
   );
   let calls = 1;
   while (job.status === "validating") {
-    job = await validatePreviewChunk(admin, db, shop, { id: job.id }, business);
+    job = await validatePreviewChunk(admin, db, shop, { id: job.id, revision: job.revision }, business);
     calls++;
   }
   assert.equal(calls, Math.ceil((count + 1) / PREVIEW_CHUNK));
@@ -724,4 +724,65 @@ test("META-011 import removal requires the reviewed revision, shop and an inacti
   } finally {
     await db.metafieldJob.deleteMany({ where: { id: preview.id, shop: isolated } });
   }
+});
+
+test("META-011 validation chunks require exact revision and recheck current plan before Shopify reads", async () => {
+  const target = "preview-revision-test.myshopify.com";
+  const admin = api();
+  const business = PLAN_BY_ID["business-plan"];
+  const job = await previewImport(admin, db, target,
+    exportValueCsv(Array.from({ length: PREVIEW_CHUNK + 1 }, (_, i) => row(99300 + i))), business);
+  try {
+    assert.equal(job.status, "validating");
+    let reads = 0;
+    const tracking = { graphql: (...args) => { reads++; return admin.graphql(...args); } };
+    for (const revision of [undefined, String(job.revision), job.revision - 1])
+      await assert.rejects(validatePreviewChunk(tracking, db, target, { id: job.id, revision }, business), /Preview changed/);
+    await assert.rejects(validatePreviewChunk(tracking, db, target,
+      { id: job.id, revision: job.revision }, PLAN_BY_ID["growth-plan"]), /Growth allows 20/);
+    assert.equal(reads, 0);
+    assert.equal((await readJob(db, target, job.id)).revision, job.revision);
+    const done = await validatePreviewChunk(tracking, db, target, { id: job.id, revision: job.revision }, business);
+    assert.equal(done.status, "preview");
+    const count = reads;
+    await assert.rejects(validatePreviewChunk(tracking, db, target,
+      { id: job.id, revision: job.revision }, business), /Preview changed/);
+    assert.equal(reads, count);
+    assert.equal(admin.writes, 0);
+  } finally {
+    await db.metafieldJob.deleteMany({ where: { id: job.id, shop: target } });
+  }
+});
+
+test("META-011 corrupt saved result snapshots and cursor fail before import claims or Shopify writes", async () => {
+  const target = "bad-result-test.myshopify.com";
+  const admin = api();
+  const job = await previewImport(admin, db, target, exportValueCsv([row(99400)]));
+  try {
+    for (const data of [
+      { resultsJson: "{" }, { resultsJson: "[null]" }, { resultsJson: "[{},{}]" },
+      { resultsJson: "[]", cursor: -1 }, { resultsJson: "[]", cursor: 2 },
+    ]) {
+      await db.metafieldJob.update({ where: { id: job.id }, data });
+      await assert.rejects(runImportChunk(admin, db, target, apply(job)), /snapshots are unreadable/);
+      const stored = await readJob(db, target, job.id);
+      assert.equal(stored.status, "preview");
+      assert.equal(stored.lockToken, null);
+      assert.equal(stored.revision, job.revision);
+    }
+    assert.equal(admin.writes, 0);
+  } finally {
+    await db.metafieldJob.deleteMany({ where: { id: job.id, shop: target } });
+  }
+});
+
+test("META-011 automatic chunks skip duplicate and stale revisions without blocking a fresh revision", () => {
+  const job = { id: "job", revision: 3 };
+  const key = importChunkKey("validate", job);
+  assert.equal(canAutoSubmitImportChunk("validate", job, null, null), true);
+  assert.equal(canAutoSubmitImportChunk("validate", job, key, null), false);
+  assert.equal(canAutoSubmitImportChunk("validate", job, null, { ...job, revision: 4 }), false);
+  assert.equal(canAutoSubmitImportChunk("validate", { ...job, revision: 4 }, key, null), true);
+  assert.equal(canAutoSubmitImportChunk("apply", job, null, { id: "other", revision: 8 }), true);
+  assert.equal(importChunkKey("preview", job), null);
 });

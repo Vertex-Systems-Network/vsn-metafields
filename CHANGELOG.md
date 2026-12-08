@@ -1,6 +1,11 @@
 # @shopify/shopify-app-template-react-router
 
 ## Unreleased
+- Expand Specifications tests across every range/color boundary, all resource sources and two independently serialized 45-setting fixtures; reflow three-column cards to two columns in mid-width containers.
+- Align the post-downgrade apply regression fixture with the validated persisted job shape, retaining the plan-limit rejection assertion.
+- Require exact revisions and current plan limits for resumed CSV validation, deduplicate automatic chunk dispatch and mutation handling, reject unreadable saved snapshot structures before claiming jobs, and harden bounded JSON UTF-8 and cancellation handling; add focused regressions.
+- Run privacy fulfillment request/snapshot verification and conditional completion in one serializable transaction; require fresh review on transaction conflicts and verify rollback on failure.
+- Bind privacy fulfillment review versions to the exact request scope and retained same-shop preview/result snapshot bytes; reject stale review after import changes and malformed fulfillment IDs, with regression coverage.
 - Harden storefront variant timeout and response identity checks, reject invalid/coerced selection IDs and malformed field identities across all five blocks, and prevent malformed metaobject inputs or inherited properties from becoming unintended field edits; add regression coverage.
 - Bind saved import removal to the reviewed revision and an atomic inactive-lease check; preserve selected job on failed removal and clear only the confirmed removed job, with concurrency regressions.
 - Isolate import list/detail URLs from privacy deep-link selection and stale export parameters; reject malformed import job IDs before database reads and require exact numeric apply/retry revisions, with regression coverage.

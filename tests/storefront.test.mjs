@@ -36,7 +36,7 @@ const schema = (name) =>
       /{% schema %}([\s\S]*?){% endschema %}/,
     )[1],
   );
-async function renderBlock(name, overrides = {}, context = {}, omittedSettings = []) {
+async function renderBlock(name, overrides = {}, context = {}, omittedSettings = [], blockId = "test-1") {
   const defaults = Object.fromEntries(
     schema(name)
       .settings.filter((s) => s.id)
@@ -48,7 +48,7 @@ async function renderBlock(name, overrides = {}, context = {}, omittedSettings =
   );
   return engine.parseAndRender(source, {
     block: {
-      id: "test-1",
+      id: blockId,
       settings: Object.fromEntries(
         Object.entries({ ...defaults, ...overrides }).filter(
           ([id]) => !omittedSettings.includes(id),
@@ -746,4 +746,110 @@ test("META-006 malformed trailing-dot identities do not resolve single-field val
     assert.doesNotMatch(output, /Not a valid selection/);
     assert.match(output, /Unavailable/);
   }
+});
+
+test("META-006 every range and color setting is wired to its own CSS variable at both boundaries", async () => {
+  const cssVariables = {
+    width: "width", padding: "padding", mobile_padding: "mobile-padding",
+    margin_top: "top", margin_bottom: "bottom", gap: "gap",
+    font_size: "size", mobile_size: "mobile-size", label_size: "label-size",
+    border_width: "border-width", radius: "radius", image_width: "image-width",
+    background: "background", text_color: "color", label_color: "label-color", border_color: "border",
+  };
+  const fields = schema("vsn-specifications").settings.filter((field) =>
+    ["range", "color"].includes(field.type));
+  assert.deepEqual(new Set(fields.map((field) => field.id)), new Set(Object.keys(cssVariables)));
+  const product = { id: 1, metafields: { custom: { title: { type: "single_line_text_field", value: "Title" } } } };
+  for (const boundary of ["min", "max"]) {
+    const overrides = Object.fromEntries(fields.map((field, index) => [
+      field.id, field.type === "range" ? field[boundary] : "#" + (boundary === "min" ? "12" : "ab") + String(index).padStart(4, "0"),
+    ]));
+    const html = await renderBlock("vsn-specifications", {
+      source: "product", namespace: "custom", key_1: "title", ...overrides,
+    }, { product });
+    for (const field of fields) {
+      const expected = overrides[field.id] + (field.type === "range" ? "px" : "");
+      assert.ok(html.includes("--vsn-" + cssVariables[field.id] + ": " + expected + ";"), field.id);
+    }
+  }
+});
+
+test("META-006 two independent specifications instances retain all 45 configured settings through serialized fixture roundtrip", async () => {
+  const scalar = (type, value) => ({ type, value });
+  const first = { id: 91, metafields: { custom: {
+    title: scalar("single_line_text_field", "Cotton"),
+    flag: scalar("boolean", true),
+    date: scalar("date", "2026-12-08"),
+    url: scalar("url", "/pages/care"),
+    items: scalar("list.single_line_text_field", ["A", "B"]),
+  } } };
+  const second = { id: 92, metafields: { custom: {
+    title: scalar("single_line_text_field", "Wool"),
+    flag: scalar("boolean", false),
+    date: scalar("date", "2026-12-08"),
+    url: scalar("url", "/pages/wool"),
+    items: scalar("list.single_line_text_field", ["C", "D"]),
+  } } };
+  const configured = (owner, source, overrides) => ({
+    ...Object.fromEntries(schema("vsn-specifications").settings.filter((s) => s.id).map((s) => [
+      s.id, s.type === "product" || s.type === "collection" ? owner : s.default ?? "",
+    ])),
+    source, namespace: "custom", heading: "Details",
+    key_1: "title", label_1: "Material", key_2: "flag", label_2: "Available",
+    key_3: "date", label_3: "Date", key_4: "url", label_4: "Guide",
+    key_5: "items", label_5: "Items", true_text: "In stock", false_text: "Sold out",
+    fallback: "Missing", empty_text: "Empty", link_text: "Read care",
+    ...overrides,
+  });
+  const instances = [
+    configured(first, "product", { layout: "cards", columns: "3", alignment: "center", label_weight: "400", date_format: "%d/%m/%Y", list_style: "inline", new_tab: true, visibility: "desktop" }),
+    configured(second, "collection", { layout: "table", columns: "2", alignment: "right", label_weight: "700", date_format: "%Y-%m-%d", list_style: "plain", new_tab: false, visibility: "mobile" }),
+  ];
+  const expectedKeys = new Set(schema("vsn-specifications").settings.filter((s) => s.id).map((s) => s.id));
+  for (const [index, config] of instances.entries()) {
+    assert.deepEqual(new Set(Object.keys(config)), expectedKeys);
+    const context = { product: second, collection: first };
+    const id = "instance-" + index;
+    const html = await renderBlock("vsn-specifications", config, context, [], id);
+    const roundtrip = JSON.parse(JSON.stringify(config));
+    assert.equal(await renderBlock("vsn-specifications", roundtrip, context, [], id), html);
+    assert.match(html, new RegExp('id="vsn-' + id + '"'));
+    assert.match(html, new RegExp("vsn-metafield-block--" + config.layout));
+    assert.match(html, new RegExp("vsn-visibility--" + config.visibility));
+    assert.ok(html.includes("--vsn-align: " + config.alignment + ";"));
+    assert.ok(html.includes("--vsn-label-weight: " + config.label_weight + ";"));
+    assert.deepEqual([...html.matchAll(/<dt>([^<]+)<\/dt>/g)].map((m) => m[1]), ["Material", "Available", "Date", "Guide", "Items"]);
+    assert.match(html, index === 0 ? /<dd>Cotton<\/dd>/ : /<dd>Wool<\/dd>/);
+    assert.match(html, index === 0 ? /In stock/ : /Sold out/);
+    assert.match(html, index === 0 ? /08\/12\/2026/ : /2026-12-08/);
+    assert.match(html, index === 0 ? /vsn-value-list--inline/ : /vsn-value-list--plain/);
+    assert.equal(html.includes('target="_blank"'), config.new_tab);
+    assert.doesNotMatch(html, index === 0 ? /Wool|Sold out/ : /Cotton|In stock/);
+  }
+  const empty = await renderBlock("vsn-specifications", { ...instances[0], key_5: "missing", hide_empty: false }, { product: first });
+  assert.match(empty, /<dt>Items<\/dt><dd>Empty<\/dd>/);
+  const hidden = await renderBlock("vsn-specifications", { ...instances[0], key_5: "missing", hide_empty: true }, { product: first });
+  assert.doesNotMatch(hidden, /<dt>Items<\/dt>/);
+});
+
+test("META-006 all explicit and auto source selections resolve only their intended resource", async () => {
+  const resource = (name) => ({ id: name, metafields: { custom: { title: { type: "single_line_text_field", value: name } } } });
+  const product = { ...resource("Product"), selected_or_first_available_variant: resource("Variant") };
+  const context = { product, collection: resource("Collection"), shop: resource("Shop"), page: resource("Page"), article: resource("Article"), blog: resource("Blog") };
+  for (const [source, label] of Object.entries({ product: "Product", variant: "Variant", collection: "Collection", shop: "Shop", page: "Page", article: "Article", blog: "Blog" })) {
+    const overrides = { source, namespace: "custom", key_1: "title" };
+    const output = await renderBlock("vsn-specifications", overrides, context);
+    assert.ok(output.includes("<dd>" + label + "</dd>"), source);
+    if (source !== "variant") {
+      const auto = await renderBlock("vsn-specifications", { ...overrides, source: "auto" }, {
+        ...context, request: { page_type: source === "shop" ? "index" : source, design_mode: false },
+      });
+      assert.ok(auto.includes("<dd>" + label + "</dd>"), "auto " + source);
+    }
+  }
+});
+
+test("META-006 three-column cards collapse to two columns inside mid-width sections", () => {
+  const css = readFileSync(root + "/assets/vsn-metafields.css", "utf8");
+  assert.match(css, /@container \(max-width: 800px\)\s*\{[\s\S]*?\.vsn-metafield-block--cards\[data-vsn-columns="3"\] \.vsn-metafield-block__rows\s*\{[^}]*repeat\(2, minmax\(0, 1fr\)\)/);
 });
