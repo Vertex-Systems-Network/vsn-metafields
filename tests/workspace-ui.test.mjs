@@ -583,7 +583,7 @@ test("META-007 workspace binds rows and navigation to the current requested page
   assert.match(source, /const selectedEntries = pageReady \? entries\.data\.nodes : \[\]/);
   assert.match(source, /Previous entries/);
   assert.match(source, /Retry page/);
-  assert.match(source, /aria-label="Metaobject entries" tabIndex=\{0\}/);
+  assert.match(source, /aria-label="Metaobject entries"[\s\S]*?tabIndex=\{0\}/);
   assert.match(source, /const busy = preparing \|\| mutation\.state !== "idle"/);
   assert.match(source, /await submissionGate\.current\.run\([\s\S]*?await metaobjectEntryFingerprint\(snapshot\)/);
   assert.match(source, /disabled=\{entryLocked\}/);

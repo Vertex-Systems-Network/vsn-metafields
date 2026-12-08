@@ -1,6 +1,7 @@
 # @shopify/shopify-app-template-react-router
 
 ## Unreleased
+- Keep the Metaobjects scrollable entries region keyboard-focusable using the established narrowly scoped accessibility lint exception.
 - Refactor Metaobjects workspace pagination and mutation lifecycle: opaque cursor history, request-bound page responses, previous/next/retry, stale-row suppression, synchronous async-fingerprint reservation, locked read-only/busy controls and recovery notices. Add unit, route and workspace regression tests.
 - Replace independent per-block storefront variant fetches with an in-flight section request coordinator, sharing transport and DOM parsing by page/product/section/variant while retaining per-block cancellation, identity validation and recovery. Add shared-response regressions and deterministic request-count coverage.
 - Reject malformed metaobject collection pages, repeated definition cursors, duplicate identities and wrong-type entries; fix the new route test's missing shop fixture.

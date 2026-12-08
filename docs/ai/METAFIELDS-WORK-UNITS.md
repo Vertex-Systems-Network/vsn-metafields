@@ -203,3 +203,7 @@ PR #550 merged at a2c871f3 after corrected App Validation 48063692362 and Qualit
 ### META-007 workspace lifecycle architecture — December 8 PKT
 
 PR #551 merged at 497f81b8; exact-head App Validation 48064907069 (435/435 contracts) and Quality Gates 48064907193 passed, as did postmerge 48065234216 and 48065234052. Replace one-direction entry paging with explicit opaque cursor history, request identity echo, first/previous/next/retry and stale/error row suppression. Strip inherited API selectors from embedded URL while preserving shop/host context. Reserve a shared submission gate before fingerprinting; lock editable controls during preparation/provider mutation and read-only states, show preparation failures, preserve server-side optimistic checks and plan enforcement. Add pure page/gate tests, real loader response-contract tests and workspace assertions. No provider operations, new entitlement behavior, staging deployment or installed acceptance claim. Exact-head CI and independent review required; acceptance counts unchanged.
+
+### META-007 workspace accessibility lint correction
+
+PR #552 initial App Validation 48066654331 failed lint only: jsx-a11y flags the intentionally keyboard-focusable scrolling entries region. Apply the same narrowly scoped documented exception already used by Plans; preserve labelled region and keyboard access, update assertion to check the explicit attribute despite multiline comment. Quality Gates 48066654329 passed. Fresh complete CI required.

@@ -657,7 +657,15 @@ export default function Metaobjects() {
                 </p>
               </div>
             )}
-          <div className="vsn-table-wrap" role="region" aria-label="Metaobject entries" tabIndex={0} aria-busy={pageLoading}>
+          <div
+            className="vsn-table-wrap"
+            role="region"
+            aria-label="Metaobject entries"
+            // Scrollable tables must remain keyboard reachable, as in Plans.
+            // eslint-disable-next-line jsx-a11y/no-noninteractive-tabindex
+            tabIndex={0}
+            aria-busy={pageLoading}
+          >
           <s-table>
             <s-table-header-row>
               <s-table-header listSlot="primary">Entry</s-table-header>
