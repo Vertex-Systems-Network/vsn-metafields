@@ -25,7 +25,7 @@ PR #546 merged to development b7d61d8e, with App Validation 48042509956, Quality
 
 | Proposal | Reason held | Required migration |
 | --- | --- | --- |
-| #487 Shopify SDK | Offline token coordination patch pins router 3.0.2 and integrity; major Polaris types change | Review and re-certify SDK patch, auth/session/Worker tests, embedded UI |
+| #487 Shopify SDK | Offline token coordination patch pins router 3.0.2 and integrity | Compatible App Bridge, Polaris types and session-storage subset proposed; review and re-certify router 4/API upgrade and installed embedded UI separately |
 | #482 GraphQL 17 | Major change to existing GraphQL 16/provider integration | Verify schema, provider contracts and dependency peer compatibility |
 | #481/#479 React 19 | React/DOM and types must move together | Coordinated rendering/hydration, embedded UI, build and browser acceptance |
 | #480 ESLint 10 | Existing React Hooks plugin supports 8 only; React, JSX a11y and import plugins declare through 9 | Flat config bridge proposed on current pins; coordinated plugin and major ESLint compatibility remains required |
