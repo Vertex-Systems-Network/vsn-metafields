@@ -543,7 +543,7 @@ test("META-011 saved import removal sends the reviewed revision and clears selec
 test("META-011 automatic import dispatch deduplicates revisions and handles each successful mutation once", () => {
   const source = readFileSync("app/routes/app.import.jsx", "utf8");
   assert.match(source, /canAutoSubmitImportChunk\(nextChunk, job, lastChunk\.current, mutation\.data\?\.job\)/);
-  assert.match(source, /lastChunk\.current = importChunkKey\(nextChunk, job\);\s*mutation\.submit/);
+  assert.match(source, /lastChunk\.current = importChunkKey\(nextChunk, job\);\s*submittedSnapshot\.current = job;\s*mutation\.submit/);
   assert.match(source, /action: "validate", id: job\.id, revision: job\.revision/);
   assert.match(source, /mutation\.state !== "idle" \|\| handledMutation\.current === mutation\.data/);
 });
@@ -604,4 +604,13 @@ test("META-007 workspace binds rows and navigation to the current requested page
   assert.match(source, /disabled=\{entryLocked\}/);
   assert.match(source, /disabled=\{definitionLocked\}/);
   assert.match(source, /Object\.hasOwn\(values, field\.key\)/);
+});
+
+test("META-011 import continuation reconciles compact results and does not replay an ambiguous mutation", () => {
+  const source = readFileSync("app/routes/app.import.jsx", "utf8");
+  assert.match(source, /reconcileImportResult\(submittedSnapshot\.current, mutation\.data\.job\)/);
+  assert.match(source, /transfer: "result-patch-v1"/);
+  assert.match(source, /if \(!updated\) \{[\s\S]*?setAutoApply\(null\);[\s\S]*?setRecoveryRequired\(true\);[\s\S]*?loadDetail/);
+  assert.match(source, /!recoveryRequired && handledMutation\.current === mutation\.data/);
+  assert.match(source, /latestImportSnapshot\(selected, detail\.data, mutationSnapshot\)/);
 });

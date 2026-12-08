@@ -354,7 +354,26 @@ export async function runImportChunk(admin, db, shop, input, plan) {
     });
     throw error;
   }
-  return publicJob(await readJob(db, shop, job.id));
+  const latest = publicJob(await readJob(db, shop, job.id));
+  // Only opt-in clients can receive a patch. A concurrent readback revision,
+  // changed preview, or unexpected cursor falls back to the full snapshot.
+  if (input.transfer === "result-patch-v1" &&
+      latest.revision === revision && latest.inputHash === job.inputHash &&
+      latest.cursor === cursor && cursor > job.cursor && cursor - job.cursor <= 10 &&
+      ["paused", "complete"].includes(latest.status) && !latest.lease.active) {
+    const { rows: snapshotRows, results: snapshotResults, ...metadata } = latest;
+    return {
+      ...metadata,
+      resultPatch: {
+        baseRevision: job.revision,
+        from: job.cursor,
+        totalRows: snapshotRows.length,
+        totalResults: snapshotResults.length,
+        items: snapshotResults.slice(job.cursor, cursor),
+      },
+    };
+  }
+  return latest;
 }
 export async function retryImport(db, shop, input) {
   const job = await readJob(db, shop, input.id);

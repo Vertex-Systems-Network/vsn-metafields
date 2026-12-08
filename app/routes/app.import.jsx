@@ -1,7 +1,7 @@
 import ActionButton from "../components/ActionButton";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { Link, useFetcher, useLocation } from "react-router";
-import { CSV_MAX_BYTES, csvByteLimit, exportValueCsv, importApplyInput, importApiUrl, importChunkKey, canAutoSubmitImportChunk } from "../bulk-csv";
+import { CSV_MAX_BYTES, csvByteLimit, exportValueCsv, importApplyInput, importApiUrl, importChunkKey, canAutoSubmitImportChunk, reconcileImportResult, latestImportSnapshot } from "../bulk-csv";
 import { createCsvFileSelection } from "../csv-file-selection";
 import { tryDownloadCsv } from "../download-csv";
 import { PageIntro, HelpLink } from "../components/Workspace";
@@ -16,6 +16,9 @@ export default function Import() {
   const fileSelection = useRef(null);
   const lastChunk = useRef(null);
   const handledMutation = useRef(null);
+  const submittedSnapshot = useRef(null);
+  const [mutationSnapshot, setMutationSnapshot] = useState(null);
+  const [recoveryRequired, setRecoveryRequired] = useState(false);
   if (!fileSelection.current)
     fileSelection.current = createCsvFileSelection(CSV_MAX_BYTES);
   const [csv, setCsv] = useState(""),
@@ -57,19 +60,41 @@ export default function Import() {
     if (mutation.state !== "idle" || handledMutation.current === mutation.data) return;
     handledMutation.current = mutation.data;
     if (mutation.data?.ok) {
-      load(url());
       if (mutation.data.removedId) {
+        setMutationSnapshot(null);
         setSelected((current) => current === mutation.data.removedId ? "" : current);
+        load(url());
       } else if (mutation.data.job) {
-        setSelected(mutation.data.job.id);
-        loadDetail(url({ id: mutation.data.job.id }));
+        const updated = reconcileImportResult(submittedSnapshot.current, mutation.data.job);
+        if (!updated) {
+          // Do not replay a mutation just because its response cannot be merged.
+          setAutoApply(null);
+          setMutationSnapshot(null);
+          setRecoveryRequired(true);
+          loadDetail(url({ id: mutation.data.job.id }));
+          load(url());
+        } else {
+          setMutationSnapshot(updated);
+          setSelected(updated.id);
+          setRecoveryRequired(false);
+          // The response is authoritative for the processed revision. Avoid
+          // explicit full-detail and list reloads for every intermediate chunk.
+          if (!["validating", "paused"].includes(updated.status) ||
+              !submittedSnapshot.current) load(url());
+        }
       }
       setConfirmed(null);
+    } else if (mutation.data?.error) {
+      setAutoApply(null);
+      setConfirmed(null);
+      setRecoveryRequired(true);
     }
+    submittedSnapshot.current = null;
   }, [mutation.state, mutation.data, load, url, loadDetail]);
-  const job = detail.data?.ok && detail.data?.job?.id === selected ? detail.data.job : null,
+  const job = latestImportSnapshot(selected, detail.data, mutationSnapshot),
     busy = mutation.state !== "idle";
   const jobCurrent = Boolean(job && detail.state === "idle" &&
+    !recoveryRequired && handledMutation.current === mutation.data &&
     !(mutation.data?.job?.id === job.id && mutation.data.job.revision > job.revision));
   const leaseActive = job?.lease?.active === true;
   const actionBlocked = busy || !jobCurrent || leaseActive;
@@ -98,7 +123,8 @@ export default function Import() {
       : importApplyInput(job, autoApply);
     if (!input) return;
     lastChunk.current = importChunkKey(nextChunk, job);
-    mutation.submit(input,
+    submittedSnapshot.current = job;
+    mutation.submit(nextChunk === "apply" ? { ...input, transfer: "result-patch-v1" } : input,
       { method: "post", encType: "application/json", action: url() },
     );
     // The ref blocks repeated dispatch of the same reviewed revision.
@@ -125,7 +151,8 @@ export default function Import() {
   const submit = (input) => {
     const key = importChunkKey(input.action, input);
     if (key) lastChunk.current = key;
-    mutation.submit(input, {
+    submittedSnapshot.current = input.id === job?.id ? job : null;
+    mutation.submit(input.action === "apply" ? { ...input, transfer: "result-patch-v1" } : input, {
       method: "post",
       encType: "application/json",
       action: url(),
@@ -246,6 +273,8 @@ export default function Import() {
           onInput={(e) => {
             if (busy || autoApply) return;
             setConfirmed(null);
+            setMutationSnapshot(null);
+            setRecoveryRequired(false);
             setSelected(e.target.value);
           }}
         >
@@ -259,7 +288,13 @@ export default function Import() {
         <ActionButton
           loading={detail.state !== "idle"}
           disabled={!selected || busy || Boolean(autoApply) || detail.state !== "idle"}
-          onClick={() => { setConfirmed(null); lastChunk.current = null; loadDetail(url({ id: selected })); }}
+          onClick={() => {
+            setConfirmed(null);
+            setMutationSnapshot(null);
+            setRecoveryRequired(false);
+            lastChunk.current = null;
+            loadDetail(url({ id: selected }));
+          }}
         >
           Refresh selected job
         </ActionButton>
@@ -289,10 +324,14 @@ export default function Import() {
                 Resume validation
               </ActionButton>
             )}
-            {jobCurrent ? <ImportReview key={job.id} job={job} /> : <LoadingState label="Refreshing reviewed job…" />}
+            {jobCurrent ? <ImportReview key={job.id} job={job} /> : recoveryRequired ? (
+              <div className="vsn-notice warning" role="alert">
+                Refresh the selected job before continuing. An interrupted request may have already changed Shopify values.
+              </div>
+            ) : <LoadingState label="Refreshing reviewed job…" />}
             {leaseActive && (
               <div className="vsn-notice warning" role="status">
-                Another request held this job's processing lease at the last refresh.
+                Another request held the processing lease for this job at the last refresh.
                 Refresh the selected job after the chunk finishes or the lease expires.
                 {job.lease.expiresAt && <s-text>Lease expires: {job.lease.expiresAt}</s-text>}
               </div>

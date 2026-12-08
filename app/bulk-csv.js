@@ -197,3 +197,50 @@ export function importJobProgress(job) {
     Number.isSafeInteger(job?.cursor) ? Math.max(0, Math.min(job.cursor, total)) : 0;
   return { phase, done, total, percent: total ? Math.floor(done / total * 100) : 0 };
 }
+
+// Apply responses can omit unchanged preview rows and carry only the bounded
+// result slice. No patch is accepted without the exact reviewed base.
+export function reconcileImportResult(base, response) {
+  if (!response || typeof response.id !== "string" ||
+      typeof response.inputHash !== "string" ||
+      !Number.isSafeInteger(response.revision) || response.revision < 0 ||
+      !Number.isSafeInteger(response.cursor) || response.cursor < 0) return null;
+  if (Array.isArray(response.rows) && Array.isArray(response.results)) {
+    return response.cursor <= response.rows.length &&
+      response.results.length <= response.rows.length ? response : null;
+  }
+  const patch = response.resultPatch;
+  if (!base || !patch || base.id !== response.id ||
+      base.inputHash !== response.inputHash || base.revision !== patch.baseRevision ||
+      !Array.isArray(base.rows) || !Array.isArray(base.results) ||
+      patch.totalRows !== base.rows.length || patch.from !== base.cursor ||
+      !Array.isArray(patch.items) || patch.items.length < 1 || patch.items.length > 10 ||
+      response.cursor !== patch.from + patch.items.length ||
+      response.revision !== base.revision + patch.items.length + 2 ||
+      !Number.isSafeInteger(patch.totalResults) ||
+      patch.totalResults !== Math.max(base.results.length, response.cursor) ||
+      patch.totalResults > base.rows.length ||
+      response.lease?.active !== false ||
+      !["paused", "complete"].includes(response.status) ||
+      (response.status === "complete") !== (response.cursor === base.rows.length))
+    return null;
+  if (patch.from < 0 || patch.from > base.results.length ||
+      patch.items.some((item, i) => !item ||
+        item.row !== base.rows[patch.from + i]?.row ||
+        !["saved", "unchanged", "conflict", "failed", "invalid"].includes(item.status)))
+    return null;
+  const results = base.results.slice();
+  for (const [index, item] of patch.items.entries()) results[patch.from + index] = item;
+  const { resultPatch: omitted, ...metadata } = response;
+  return { ...metadata, rows: base.rows, results };
+}
+
+// Both React Router revalidation and a mutation can produce snapshots. Never
+// let an older readback replace the newer confirmed revision for this job.
+export function latestImportSnapshot(selected, detail, mutationSnapshot) {
+  if (detail?.ok === false) return null;
+  const current = detail?.ok && detail.job?.id === selected ? detail.job : null;
+  const candidate = mutationSnapshot?.id === selected ? mutationSnapshot : null;
+  return candidate && (!current || candidate.revision > current.revision)
+    ? candidate : current;
+}

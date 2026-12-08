@@ -5,7 +5,7 @@ import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 import { execFileSync } from "node:child_process";
 import { createRequire } from "node:module";
-import { parseImportCsv, exportValueCsv, importApplyInput, importApiUrl, importChunkKey, canAutoSubmitImportChunk, importReview, importJobProgress } from "../app/bulk-csv.js";
+import { parseImportCsv, exportValueCsv, importApplyInput, importApiUrl, importChunkKey, canAutoSubmitImportChunk, importReview, importJobProgress, reconcileImportResult, latestImportSnapshot } from "../app/bulk-csv.js";
 import { PLAN_BY_ID } from "../app/billing-config.js";
 import {
   previewImport,
@@ -838,4 +838,55 @@ test("META-011 lease observations expose no token and require a fresh review bef
   assert.equal(admin.writes, 1);
   assert.deepEqual(importLeaseSnapshot({ lockUntil: expired }, expired), { active: false, expiresAt: expired.toISOString() });
   assert.throws(() => importLeaseSnapshot({ lockUntil: "bad" }), /unreadable/);
+});
+
+test("META-011 opt-in apply result patches reconstruct the exact persisted job without resending preview rows", async () => {
+  const admin = api(), target = "compact-import-test.myshopify.com";
+  const preview = await previewImport(admin, db, target,
+    exportValueCsv(Array.from({ length: 11 }, (_, i) => row(98000 + i, "review-" + "x".repeat(500)))));
+  const patch = await runImportChunk(admin, db, target, { ...apply(preview), transfer: "result-patch-v1" });
+  assert.equal(patch.status, "paused");
+  assert.equal(patch.resultPatch.items.length, 10);
+  assert.equal(Object.hasOwn(patch, "rows"), false);
+  assert.equal(Object.hasOwn(patch, "results"), false);
+  const reconstructed = reconcileImportResult(preview, patch);
+  assert.deepEqual(reconstructed, publicJob(await readJob(db, target, preview.id)));
+  assert.ok(JSON.stringify(patch).length < JSON.stringify(reconstructed).length / 2);
+  for (const bad of [
+    { ...patch, id: "other" },
+    { ...patch, inputHash: "changed" },
+    { ...patch, revision: patch.revision + 1 },
+    { ...patch, cursor: 9 },
+    { ...patch, resultPatch: { ...patch.resultPatch, from: 1 } },
+    { ...patch, resultPatch: { ...patch.resultPatch, totalResults: 11 } },
+    { ...patch, resultPatch: { ...patch.resultPatch, items: [{ row: 999, status: "saved" }, ...patch.resultPatch.items.slice(1)] } },
+  ]) assert.equal(reconcileImportResult(preview, bad), null);
+  assert.equal(reconcileImportResult(null, patch), null);
+  assert.equal(reconcileImportResult(reconstructed, patch), null);
+  const final = await runImportChunk(admin, db, target, { ...apply(reconstructed), transfer: "result-patch-v1" });
+  assert.equal(final.resultPatch.items.length, 1);
+  assert.equal(final.status, "complete");
+  const done = reconcileImportResult(reconstructed, final);
+  assert.deepEqual(done, publicJob(await readJob(db, target, preview.id)));
+  assert.equal(admin.writes, 11);
+  assert.equal(latestImportSnapshot(preview.id, { ok: true, job: preview }, done), done);
+  assert.equal(latestImportSnapshot(preview.id, { ok: false }, done), null);
+  assert.equal(latestImportSnapshot("other", { ok: true, job: preview }, done), null);
+  assert.equal(latestImportSnapshot(preview.id, { ok: true, job: done }, reconstructed), done);
+  await db.metafieldJob.deleteMany({ where: { id: preview.id, shop: target } });
+});
+
+test("META-011 compact retry preserves already recorded successful outcomes beyond the current cursor", async () => {
+  const admin = api(), target = "compact-retry-test.myshopify.com";
+  const preview = await previewImport(admin, db, target, exportValueCsv([row(98100), row(98101)]));
+  admin.fail = true;
+  const failed = await runImportChunk(admin, db, target, apply(preview));
+  assert.deepEqual(failed.results.map(r => r.status), ["failed", "saved"]);
+  const retry = await retryImport(db, target, { id: failed.id, revision: failed.revision, confirm: "RETRY:" + failed.id + ":" + failed.inputHash });
+  const result = await runImportChunk(admin, db, target, { ...apply(retry), transfer: "result-patch-v1" });
+  const done = reconcileImportResult(retry, result);
+  assert.deepEqual(done.results.map(r => r.status), ["saved", "saved"]);
+  assert.deepEqual(done.results[1], failed.results[1]);
+  assert.equal(admin.writes, 2);
+  await db.metafieldJob.deleteMany({ where: { id: preview.id, shop: target } });
 });
