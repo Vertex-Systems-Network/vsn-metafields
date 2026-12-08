@@ -200,12 +200,17 @@ export function importJobProgress(job) {
 
 // Apply responses can omit unchanged preview rows and carry only the bounded
 // result slice. No patch is accepted without the exact reviewed base.
-export function reconcileImportResult(base, response) {
+export function reconcileImportResult(base, response, action = "apply") {
   if (!response || typeof response.id !== "string" ||
       typeof response.inputHash !== "string" ||
       !Number.isSafeInteger(response.revision) || response.revision < 0 ||
       !Number.isSafeInteger(response.cursor) || response.cursor < 0) return null;
   if (Array.isArray(response.rows) && Array.isArray(response.results)) {
+    if (base && (response.id !== base.id || response.revision < base.revision ||
+        response.rows.length !== base.rows?.length ||
+        (action !== "validate" && response.inputHash !== base.inputHash))) return null;
+    if (response.results.some((item, i) => !item || item.row !== response.rows[i]?.row))
+      return null;
     return response.cursor <= response.rows.length &&
       response.results.length <= response.rows.length ? response : null;
   }
@@ -244,4 +249,27 @@ export function latestImportSnapshot(selected, detail, mutationSnapshot) {
   const candidate = mutationSnapshot?.id === selected ? mutationSnapshot : null;
   return candidate && (!current || candidate.revision > current.revision)
     ? candidate : current;
+}
+
+// Reserve synchronously before React commits a fetcher state change. This
+// includes preview creation (which has no saved job revision yet).
+export function createImportSubmissionGate() {
+  let pending = null;
+  return {
+    get pending() { return pending; },
+    reserve(input, snapshot) {
+      if (pending || !input || typeof input.action !== "string") return null;
+      pending = { action: input.action, id: input.id ?? null, snapshot };
+      return pending;
+    },
+    release(ticket) {
+      if (!ticket || pending !== ticket) return false;
+      pending = null;
+      return true;
+    },
+  };
+}
+
+export function importFailureForJob(failure, job) {
+  return Boolean(failure && job && failure.id === job.id);
 }

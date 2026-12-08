@@ -1,7 +1,7 @@
 import ActionButton from "../components/ActionButton";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { Link, useFetcher, useLocation } from "react-router";
-import { CSV_MAX_BYTES, csvByteLimit, exportValueCsv, importApplyInput, importApiUrl, importChunkKey, canAutoSubmitImportChunk, reconcileImportResult, latestImportSnapshot } from "../bulk-csv";
+import { CSV_MAX_BYTES, csvByteLimit, exportValueCsv, importApplyInput, importApiUrl, importChunkKey, canAutoSubmitImportChunk, reconcileImportResult, latestImportSnapshot, createImportSubmissionGate, importFailureForJob } from "../bulk-csv";
 import { createCsvFileSelection } from "../csv-file-selection";
 import { tryDownloadCsv } from "../download-csv";
 import { PageIntro, HelpLink } from "../components/Workspace";
@@ -16,7 +16,10 @@ export default function Import() {
   const fileSelection = useRef(null);
   const lastChunk = useRef(null);
   const handledMutation = useRef(null);
-  const submittedSnapshot = useRef(null);
+  const gate = useRef(null);
+  if (!gate.current) gate.current = createImportSubmissionGate();
+  const [submitting, setSubmitting] = useState(false);
+  const [failure, setFailure] = useState(null);
   const [mutationSnapshot, setMutationSnapshot] = useState(null);
   const [recoveryRequired, setRecoveryRequired] = useState(false);
   if (!fileSelection.current)
@@ -59,19 +62,32 @@ export default function Import() {
   useEffect(() => {
     if (mutation.state !== "idle" || handledMutation.current === mutation.data) return;
     handledMutation.current = mutation.data;
+    const ticket = gate.current.pending;
+    if (!ticket) return;
+    gate.current.release(ticket);
+    setSubmitting(false);
     if (mutation.data?.ok) {
       if (mutation.data.removedId) {
+        if (ticket.action !== "remove" || mutation.data.removedId !== ticket.id) {
+          setFailure({ id: ticket.id, action: ticket.action, message: "Could not confirm the removed job. Refresh before continuing." });
+          setRecoveryRequired(Boolean(ticket.id));
+          load(url());
+          return;
+        }
         setMutationSnapshot(null);
         setSelected((current) => current === mutation.data.removedId ? "" : current);
         load(url());
       } else if (mutation.data.job) {
-        const updated = reconcileImportResult(submittedSnapshot.current, mutation.data.job);
+        const updated = (!ticket.id || ticket.id === mutation.data.job.id)
+          ? reconcileImportResult(ticket.snapshot, mutation.data.job, ticket.action)
+          : null;
         if (!updated) {
           // Do not replay a mutation just because its response cannot be merged.
           setAutoApply(null);
           setMutationSnapshot(null);
-          setRecoveryRequired(true);
-          loadDetail(url({ id: mutation.data.job.id }));
+          setFailure({ id: ticket.id, action: ticket.action, message: "Could not confirm the import response. Refresh before continuing." });
+          setRecoveryRequired(Boolean(ticket.id));
+          if (ticket.id) loadDetail(url({ id: ticket.id }));
           load(url());
         } else {
           setMutationSnapshot(updated);
@@ -80,22 +96,24 @@ export default function Import() {
           // The response is authoritative for the processed revision. Avoid
           // explicit full-detail and list reloads for every intermediate chunk.
           if (!["validating", "paused"].includes(updated.status) ||
-              !submittedSnapshot.current) load(url());
+              !ticket.snapshot) load(url());
         }
       }
       setConfirmed(null);
-    } else if (mutation.data?.error) {
+    } else {
       setAutoApply(null);
       setConfirmed(null);
-      setRecoveryRequired(true);
+      setFailure({ id: ticket.id, action: ticket.action,
+        message: mutation.data?.error || "Import response could not be confirmed." });
+      setRecoveryRequired(Boolean(ticket.id));
+      if (!ticket.id) load(url());
     }
-    submittedSnapshot.current = null;
   }, [mutation.state, mutation.data, load, url, loadDetail]);
   const job = latestImportSnapshot(selected, detail.data, mutationSnapshot),
-    busy = mutation.state !== "idle";
+    busy = submitting || mutation.state !== "idle";
   const jobCurrent = Boolean(job && detail.state === "idle" &&
-    !recoveryRequired && handledMutation.current === mutation.data &&
-    !(mutation.data?.job?.id === job.id && mutation.data.job.revision > job.revision));
+    !recoveryRequired && handledMutation.current === mutation.data);
+  const currentFailure = importFailureForJob(failure, job);
   const leaseActive = job?.lease?.active === true;
   const actionBlocked = busy || !jobCurrent || leaseActive;
   const confirmedInput = importApplyInput(job, confirmed);
@@ -107,7 +125,7 @@ export default function Import() {
   // Large jobs validate and apply in bounded server chunks; keep requesting
   // the next chunk until the job settles or a request fails.
   const idle =
-    mutation.state === "idle" && detail.state === "idle" && !mutation.data?.error;
+    !busy && detail.state === "idle" && !currentFailure;
   const nextChunk =
     job && jobCurrent && idle && !leaseActive
       ? job.status === "validating"
@@ -117,23 +135,19 @@ export default function Import() {
           : null
       : null;
   useEffect(() => {
-    if (!nextChunk || !canAutoSubmitImportChunk(nextChunk, job, lastChunk.current, mutation.data?.job)) return;
+    if (!nextChunk || !canAutoSubmitImportChunk(nextChunk, job, lastChunk.current, mutationSnapshot)) return;
     const input = nextChunk === "validate"
       ? { action: "validate", id: job.id, revision: job.revision }
       : importApplyInput(job, autoApply);
     if (!input) return;
-    lastChunk.current = importChunkKey(nextChunk, job);
-    submittedSnapshot.current = job;
-    mutation.submit(nextChunk === "apply" ? { ...input, transfer: "result-patch-v1" } : input,
-      { method: "post", encType: "application/json", action: url() },
-    );
+    submit(input);
     // The ref blocks repeated dispatch of the same reviewed revision.
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [nextChunk, job?.id, job?.revision]);
   useEffect(() => {
-    if (!autoInput || mutation.data?.error)
+    if (!autoInput || currentFailure)
       setAutoApply(null);
-  }, [autoInput, mutation.data]);
+  }, [autoInput, currentFailure]);
   const beforeCsv = useMemo(() => job ? exportValueCsv(
     job.rows
       .filter((row) => row.valid && row.before !== null)
@@ -148,16 +162,36 @@ export default function Import() {
       else setVisibleExport(kind);
     }
   };
-  const submit = (input) => {
+  function submit(input) {
+    if (busy || (input.action !== "preview" && (actionBlocked || input.id !== job?.id))) return false;
+    const ticket = gate.current.reserve(input, input.id === job?.id ? job : null);
+    if (!ticket) return false;
     const key = importChunkKey(input.action, input);
     if (key) lastChunk.current = key;
-    submittedSnapshot.current = input.id === job?.id ? job : null;
-    mutation.submit(input.action === "apply" ? { ...input, transfer: "result-patch-v1" } : input, {
-      method: "post",
-      encType: "application/json",
-      action: url(),
-    });
-  };
+    setSubmitting(true);
+    setFailure(null);
+    const fail = () => {
+      if (!gate.current.release(ticket)) return;
+      setSubmitting(false);
+      setAutoApply(null);
+      setConfirmed(null);
+      setFailure({ id: ticket.id, action: ticket.action,
+        message: "Import request could not be confirmed. Refresh before continuing." });
+      setRecoveryRequired(Boolean(ticket.id));
+      if (!ticket.id) load(url());
+    };
+    try {
+      Promise.resolve(mutation.submit(input.action === "apply" ? { ...input, transfer: "result-patch-v1" } : input, {
+        method: "post",
+        encType: "application/json",
+        action: url(),
+      })).catch(fail);
+      return true;
+    } catch {
+      fail();
+      return false;
+    }
+  }
   return (
     <s-page inline-size="large" heading="Previewed metafield imports">
       <PageIntro
@@ -271,8 +305,9 @@ export default function Import() {
           value={selected}
           disabled={busy || Boolean(autoApply)}
           onInput={(e) => {
-            if (busy || autoApply) return;
+            if (busy || autoApply || gate.current.pending) return;
             setConfirmed(null);
+            setFailure(null);
             setMutationSnapshot(null);
             setRecoveryRequired(false);
             setSelected(e.target.value);
@@ -289,6 +324,7 @@ export default function Import() {
           loading={detail.state !== "idle"}
           disabled={!selected || busy || Boolean(autoApply) || detail.state !== "idle"}
           onClick={() => {
+            if (busy || autoApply || gate.current.pending || detail.state !== "idle") return;
             setConfirmed(null);
             setMutationSnapshot(null);
             setRecoveryRequired(false);
@@ -313,7 +349,7 @@ export default function Import() {
                 }
               />
             )}
-            {job.status === "validating" && mutation.data?.error && (
+            {job.status === "validating" && currentFailure && (
               <ActionButton
                 disabled={actionBlocked}
                 onClick={() => {
@@ -324,11 +360,12 @@ export default function Import() {
                 Resume validation
               </ActionButton>
             )}
-            {jobCurrent ? <ImportReview key={job.id} job={job} /> : recoveryRequired ? (
+            <ImportReview key={job.id} job={job} updating={busy || !jobCurrent} />
+            {recoveryRequired ? (
               <div className="vsn-notice warning" role="alert">
                 Refresh the selected job before continuing. An interrupted request may have already changed Shopify values.
               </div>
-            ) : <LoadingState label="Refreshing reviewed job…" />}
+            ) : !jobCurrent && <LoadingState label="Refreshing reviewed job…" />}
             {leaseActive && (
               <div className="vsn-notice warning" role="status">
                 Another request held the processing lease for this job at the last refresh.
@@ -419,8 +456,7 @@ export default function Import() {
                   }
                   onClick={() => {
                     if (actionBlocked || autoApply || !confirmedInput) return;
-                    setAutoApply(confirmed);
-                    submit(confirmedInput);
+                    if (submit(confirmedInput)) setAutoApply(confirmed);
                   }}
                 >
                   {job.status === "preview" ? "Apply all valid rows" : "Resume confirmed import"}
@@ -487,7 +523,8 @@ export default function Import() {
         <LoadingState label="Loading your saved preview…" skeleton={!job} />
       )}
       {busy && <LoadingState label="Processing the confirmed import action…" />}
-      {[list, detail, mutation].map((f, i) =>
+      {failure && (!failure.id || failure.id === selected) && <s-banner tone="critical">{failure.message}</s-banner>}
+      {[list, detail].map((f, i) =>
         f.data?.error ? (
           <s-banner tone="critical" key={i}>
             {f.data.error}

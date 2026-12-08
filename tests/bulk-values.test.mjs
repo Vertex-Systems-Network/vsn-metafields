@@ -5,7 +5,7 @@ import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 import { execFileSync } from "node:child_process";
 import { createRequire } from "node:module";
-import { parseImportCsv, exportValueCsv, importApplyInput, importApiUrl, importChunkKey, canAutoSubmitImportChunk, importReview, importJobProgress, reconcileImportResult, latestImportSnapshot } from "../app/bulk-csv.js";
+import { parseImportCsv, exportValueCsv, importApplyInput, importApiUrl, importChunkKey, canAutoSubmitImportChunk, importReview, importJobProgress, reconcileImportResult, latestImportSnapshot, createImportSubmissionGate, importFailureForJob } from "../app/bulk-csv.js";
 import { PLAN_BY_ID } from "../app/billing-config.js";
 import {
   previewImport,
@@ -889,4 +889,40 @@ test("META-011 compact retry preserves already recorded successful outcomes beyo
   assert.deepEqual(done.results[1], failed.results[1]);
   assert.equal(admin.writes, 2);
   await db.metafieldJob.deleteMany({ where: { id: preview.id, shop: target } });
+});
+
+test("META-011 submission gate prevents duplicate preview and cross-action dispatch before busy render", () => {
+  const gate = createImportSubmissionGate();
+  const first = gate.reserve({ action: "preview", csv: "synthetic" }, null);
+  assert.ok(first);
+  assert.equal(gate.reserve({ action: "preview" }, null), null);
+  assert.equal(gate.reserve({ action: "remove", id: "other" }, null), null);
+  assert.equal(gate.release({ ...first }), false);
+  assert.equal(gate.release(first), true);
+  const base = { id: "job", revision: 3 };
+  const second = gate.reserve({ action: "validate", id: base.id }, base);
+  assert.equal(second.snapshot, base);
+  assert.equal(gate.release(first), false);
+  assert.equal(gate.pending, second);
+  assert.equal(gate.release(second), true);
+  assert.equal(gate.pending, null);
+});
+
+test("META-011 recovery scopes mutation failures and full snapshots to the requested job", () => {
+  const base = { id: "job", inputHash: "reviewed", revision: 3, cursor: 0,
+    rows: [{ row: 2 }], results: [] };
+  const failure = { id: "job", action: "validate", message: "reload" };
+  assert.equal(importFailureForJob(failure, base), true);
+  assert.equal(importFailureForJob(failure, { id: "other" }), false);
+  assert.equal(importFailureForJob({ id: null, action: "preview" }, base), false);
+  assert.equal(importFailureForJob(null, base), false);
+  const response = { ...base, revision: 4, cursor: 1, results: [{ row: 2, status: "saved" }] };
+  assert.equal(reconcileImportResult(base, response), response);
+  assert.equal(reconcileImportResult(base, { ...response, id: "other" }), null);
+  assert.equal(reconcileImportResult(base, { ...response, revision: 2 }), null);
+  assert.equal(reconcileImportResult(base, { ...response, inputHash: "different" }), null);
+  assert.equal(reconcileImportResult(base, { ...response, rows: [] }), null);
+  assert.equal(reconcileImportResult(base, { ...response, results: [{ row: 3, status: "saved" }] }), null);
+  const validated = { ...base, revision: 4, inputHash: "validated" };
+  assert.equal(reconcileImportResult(base, validated, "validate"), validated);
 });
