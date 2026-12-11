@@ -8,14 +8,15 @@ const labels = {
   invalid: "Invalid", saved: "Saved", unchanged: "Unchanged", conflict: "Conflict",
   failed: "Failed", unknown: "Unknown",
 };
-export default function ImportReview({ job }) {
+export default function ImportReview({ job, updating = false }) {
   const [filter, setFilter] = useState("all"), [search, setSearch] = useState(""),
     [page, setPage] = useState(1), [pageSize, setPageSize] = useState(50);
   const review = useMemo(() => importReview(job, filter, search, page, pageSize),
     [job, filter, search, page, pageSize]);
   const progress = importJobProgress(job);
   return (
-    <div>
+    <div aria-busy={updating}>
+      {updating && <p role="status">Showing the last loaded snapshot while processing or refreshing.</p>}
       <div role="status">
         <s-text>{progress.phase === "validation" ? "Validated" : progress.phase === "review" ? "Preview ready" : "Processed"}: {progress.done}/{progress.total} rows ({progress.percent}%)</s-text>
         <progress aria-label={progress.phase + " progress"} max={Math.max(1, progress.total)} value={progress.done} style={{ width: "100%" }} />
@@ -66,4 +67,4 @@ export default function ImportReview({ job }) {
     </div>
   );
 }
-ImportReview.propTypes = { job: PropTypes.object.isRequired };
+ImportReview.propTypes = { job: PropTypes.object.isRequired, updating: PropTypes.bool };
