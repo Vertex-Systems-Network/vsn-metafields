@@ -24,6 +24,8 @@ jobs:
     env:
       CI: "true"
       SHOPIFY_APP_AUTOMATION_TOKEN: ${{ secrets.SHOPIFY_APP_AUTOMATION_TOKEN }}
+      SHOPIFY_API_SECRET: ${{ secrets.SHOPIFY_API_SECRET }}
+      SHOPIFY_CLI_APP_CLIENT_SECRET: ${{ secrets.SHOPIFY_API_SECRET }}
       SHOPIFY_API_KEY: ${{ secrets.SHOPIFY_API_KEY }}
 
     steps:
@@ -88,7 +90,7 @@ jobs:
         shell: bash
         run: |
           set -euo pipefail
-          npx --yes @shopify/cli@5.0.1 app deploy \
+          npx --yes @shopify/cli@5.2.4 app deploy \
             --config cloudflare-staging \
             --no-release \
             --version "staging-webhooks-${GITHUB_RUN_NUMBER}" \
