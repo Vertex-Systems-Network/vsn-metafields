@@ -5,7 +5,7 @@
   "scope": "META-007-META-011-acceptance",
   "production_allowed": false,
   "release_request": "shopify-cli-service-token-variable",
-  "rationale": "Run isolated staging acceptance for the current development head after the Shopify CLI service-account token variable migration (PR #568). Verify the CLI 5.2.4 path with SHOPIFY_SERVICE_ACCOUNT_TOKEN and preserve the existing GitHub secret fallback. Production remains held.",
+  "rationale": "Run isolated staging acceptance for the Shopify CLI service-account token variable migration merged as PR #570. Confirm CLI 5.2.4 deploy/release behavior with SHOPIFY_SERVICE_ACCOUNT_TOKEN and the secret supplied through SHOPIFY_CLI_APP_CLIENT_SECRET. Production remains held until exact-tree staging acceptance passes.",
   "workflow": "cloudflare-staging-deploy.yml",
   "note": "This file is a staging-only, path-filtered trigger. Editing application code or docs without changing this marker does not trigger another automatic staging deployment."
 }
