@@ -25,6 +25,8 @@ jobs:
       CI: "true"
       SHOPIFY_APP_AUTOMATION_TOKEN: ${{ secrets.SHOPIFY_APP_AUTOMATION_TOKEN }}
       SHOPIFY_API_KEY: ${{ secrets.SHOPIFY_API_KEY }}
+      SHOPIFY_API_SECRET: ${{ secrets.SHOPIFY_API_SECRET }}
+      SHOPIFY_CLI_APP_CLIENT_SECRET: ${{ secrets.SHOPIFY_API_SECRET }}
 
     steps:
       - name: Checkout development source
@@ -42,7 +44,7 @@ jobs:
         shell: bash
         run: |
           set -euo pipefail
-          for name in SHOPIFY_APP_AUTOMATION_TOKEN SHOPIFY_API_KEY
+          for name in SHOPIFY_APP_AUTOMATION_TOKEN SHOPIFY_API_KEY SHOPIFY_API_SECRET
           do
             if [ -z "${!name:-}" ]; then
               echo "Missing required cloudflare-staging environment secret: $name" >&2

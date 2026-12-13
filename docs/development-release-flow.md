@@ -20,6 +20,8 @@ npm run check:release
 
 Local secrets stay in ignored files. Use a development Shopify app/store and non-production database; verify actual env bindings before running writes. Never point local migrations, session operations or webhooks at production. Local execution is not staging acceptance.
 
+For local Shopify CLI work, use CLI 5.2.4. If a service-account token is set in the current shell, unset `SHOPIFY_SERVICE_ACCOUNT_TOKEN`, `SHOPIFY_APP_AUTOMATION_TOKEN`, or `SHOPIFY_CLI_PARTNERS_TOKEN`, then run `npx --yes @shopify/cli@5.2.4 auth login` with a developer account that can access the Dev app. PowerShell users can clear the current-shell variables with `Remove-Item Env:SHOPIFY_SERVICE_ACCOUNT_TOKEN, Env:SHOPIFY_APP_AUTOMATION_TOKEN, Env:SHOPIFY_CLI_PARTNERS_TOKEN -ErrorAction SilentlyContinue`.
+
 ## 2. Staging
 
 After local checks, merge/review feature work into `development` according to repository protection. The existing `Cloudflare Staging Deploy` workflow is **manual dispatch**, and it checks out the `development` ref; a push to `development` runs relevant CI but does **not** automatically deploy staging. Dispatch the staging workflow from its approved workflow ref with confirmation `DEPLOY_DEVELOPMENT_TO_STAGING`, then verify the deployed source SHA matches the tested development commit.

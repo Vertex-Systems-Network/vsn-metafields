@@ -473,6 +473,8 @@ jobs:
 
       - name: Release production Shopify app config and theme extension
         id: shopify-release
+        env:
+          SHOPIFY_CLI_APP_CLIENT_SECRET: ${{ secrets.SHOPIFY_API_SECRET }}
         shell: bash
         run: |
           set -euo pipefail
