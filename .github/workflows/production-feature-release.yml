@@ -64,6 +64,7 @@ jobs:
       DATABASE_URL: ${{ secrets.DATABASE_URL }}
       DIRECT_URL: ${{ secrets.DIRECT_URL }}
       SHOPIFY_API_SECRET: ${{ secrets.SHOPIFY_API_SECRET }}
+      SHOPIFY_CLI_APP_CLIENT_SECRET: ${{ secrets.SHOPIFY_API_SECRET }}
 
     steps:
       - name: Checkout protected main
@@ -477,12 +478,12 @@ jobs:
         run: |
           set -euo pipefail
           VERSION="production-release-${EXPECTED_SOURCE_SHA:0:12}-${GITHUB_RUN_NUMBER}"
-          npx --yes @shopify/cli@5.0.1 app deploy \
+          npx --yes @shopify/cli@5.2.4 app deploy \
             --config cloudflare-production \
             --no-release \
             --version "$VERSION" \
             --message "Production feature release $EXPECTED_SOURCE_SHA"
-          npx --yes @shopify/cli@5.0.1 app release \
+          npx --yes @shopify/cli@5.2.4 app release \
             --config cloudflare-production \
             --version "$VERSION" \
             --allow-updates
@@ -495,6 +496,7 @@ jobs:
           EXPECTED_SUBSCRIPTION_SHOP_COUNT: ${{ needs.release-worker.outputs.subscription_shop_count }}
           EXPECTED_ACTIVE_SUBSCRIPTION_COUNT: ${{ needs.release-worker.outputs.subscription_active_count }}
           SHOPIFY_API_SECRET: ${{ secrets.SHOPIFY_API_SECRET }}
+      SHOPIFY_CLI_APP_CLIENT_SECRET: ${{ secrets.SHOPIFY_API_SECRET }}
         shell: bash
         run: |
           set -euo pipefail
@@ -623,6 +625,7 @@ jobs:
         env:
           DATABASE_URL: ${{ secrets.DATABASE_URL }}
           SHOPIFY_API_SECRET: ${{ secrets.SHOPIFY_API_SECRET }}
+      SHOPIFY_CLI_APP_CLIENT_SECRET: ${{ secrets.SHOPIFY_API_SECRET }}
           VSN_COORDINATED_OFFLINE_AUTH: "1"
           VSN_PRODUCTION_WORKER_AUDIT: "1"
           VSN_PRODUCTION_WORKER_REFRESH: "1"
@@ -633,6 +636,7 @@ jobs:
         env:
           DATABASE_URL: ${{ secrets.DATABASE_URL }}
           SHOPIFY_API_SECRET: ${{ secrets.SHOPIFY_API_SECRET }}
+      SHOPIFY_CLI_APP_CLIENT_SECRET: ${{ secrets.SHOPIFY_API_SECRET }}
         run: node scripts/cloudflare/inspect-production-refresh-recovery.mjs --inspect-legacy
 
       - name: Verify approved runner Admin API access without OAuth
@@ -640,6 +644,7 @@ jobs:
         env:
           DATABASE_URL: ${{ secrets.DATABASE_URL }}
           SHOPIFY_API_SECRET: ${{ secrets.SHOPIFY_API_SECRET }}
+      SHOPIFY_CLI_APP_CLIENT_SECRET: ${{ secrets.SHOPIFY_API_SECRET }}
         run: node scripts/database/refresh-production-offline-tokens.mjs --preflight
 
       - name: Recover and verify one legacy production session without deployment
@@ -647,5 +652,6 @@ jobs:
         env:
           DATABASE_URL: ${{ secrets.DATABASE_URL }}
           SHOPIFY_API_SECRET: ${{ secrets.SHOPIFY_API_SECRET }}
+      SHOPIFY_CLI_APP_CLIENT_SECRET: ${{ secrets.SHOPIFY_API_SECRET }}
           PRODUCTION_RECOVERY_OPERATION: ${{ inputs.confirm }}
         run: node scripts/database/recover-production-offline-canary.mjs
