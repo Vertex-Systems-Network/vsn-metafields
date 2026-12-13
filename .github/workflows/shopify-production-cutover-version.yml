@@ -24,6 +24,8 @@ jobs:
     env:
       CI: "true"
       SHOPIFY_APP_AUTOMATION_TOKEN: ${{ secrets.SHOPIFY_APP_AUTOMATION_TOKEN }}
+      SHOPIFY_API_SECRET: ${{ secrets.SHOPIFY_API_SECRET }}
+      SHOPIFY_CLI_APP_CLIENT_SECRET: ${{ secrets.SHOPIFY_API_SECRET }}
       DATABASE_URL: ${{ secrets.DATABASE_URL }}
 
     steps:
@@ -126,7 +128,7 @@ jobs:
             echo "- Active subscriptions: `$SNAPSHOT_ACTIVE_COUNT`"
             echo "- Released: **no**"
           } >> "$GITHUB_STEP_SUMMARY"
-          npx --yes @shopify/cli@5.0.1 app deploy \
+          npx --yes @shopify/cli@5.2.4 app deploy \
             --config cloudflare-production \
             --no-release \
             --version "$VERSION" \
