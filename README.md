@@ -66,6 +66,24 @@ npm run dev:shopify         # run inside a dev store (uses shopify.app.local.tom
 
 Copy `shopify.app.local.example.toml` to `shopify.app.local.toml` and fill in your own development app. Secrets go in the environment, never in source control. See [docs/local-database.md](docs/local-database.md) for details.
 
+If this shell has a Shopify service-account token, clear it and sign in with a developer account that can access the Dev app before running `npm run dev:shopify`.
+
+PowerShell:
+
+```powershell
+Remove-Item Env:SHOPIFY_SERVICE_ACCOUNT_TOKEN, Env:SHOPIFY_APP_AUTOMATION_TOKEN, Env:SHOPIFY_CLI_PARTNERS_TOKEN -ErrorAction SilentlyContinue
+npx --yes @shopify/cli@5.2.4 auth login
+npm run dev:shopify
+```
+
+Bash:
+
+```bash
+unset SHOPIFY_SERVICE_ACCOUNT_TOKEN SHOPIFY_APP_AUTOMATION_TOKEN SHOPIFY_CLI_PARTNERS_TOKEN
+npx --yes @shopify/cli@5.2.4 auth login
+npm run dev:shopify
+```
+
 ## Scripts
 
 | Command | Purpose |

@@ -24,6 +24,7 @@ jobs:
     env:
       CI: "true"
       SHOPIFY_APP_AUTOMATION_TOKEN: ${{ secrets.SHOPIFY_APP_AUTOMATION_TOKEN }}
+      SHOPIFY_API_SECRET: ${{ secrets.SHOPIFY_API_SECRET }}
 
     steps:
       - name: Checkout protected main
@@ -44,7 +45,7 @@ jobs:
         shell: bash
         run: |
           set -euo pipefail
-          for name in SHOPIFY_APP_AUTOMATION_TOKEN
+          for name in SHOPIFY_APP_AUTOMATION_TOKEN SHOPIFY_API_SECRET
           do
             if [ -z "${!name:-}" ]; then
               echo "Missing required cloudflare-production environment secret: $name" >&2
@@ -67,6 +68,8 @@ jobs:
           PY
 
       - name: Create unreleased Railway rollback version
+        env:
+          SHOPIFY_CLI_APP_CLIENT_SECRET: ${{ secrets.SHOPIFY_API_SECRET }}
         shell: bash
         run: |
           set -euo pipefail
@@ -78,6 +81,8 @@ jobs:
             --message "Emergency rollback to preserved Railway production URLs"
 
       - name: Release Railway rollback version
+        env:
+          SHOPIFY_CLI_APP_CLIENT_SECRET: ${{ secrets.SHOPIFY_API_SECRET }}
         shell: bash
         run: |
           set -euo pipefail
