@@ -131,7 +131,7 @@ jobs:
         run: node --check scripts/metafields/staging-metaobject-race.mjs
 
       - name: Build Shopify theme extension
-        run: npx --yes @shopify/cli@5.0.1 app build --config cloudflare-staging
+        run: npx --yes @shopify/cli@5.2.4 app build --config cloudflare-staging
 
       - name: Build
         run: npm run build
