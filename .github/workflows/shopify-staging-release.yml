@@ -20,7 +20,7 @@ jobs:
     environment: cloudflare-staging
     env:
       CI: "true"
-      SHOPIFY_SERVICE_ACCOUNT_TOKEN: ${{ secrets.SHOPIFY_SERVICE_ACCOUNT_TOKEN || secrets.SHOPIFY_SERVICE_ACCOUNT_TOKEN }}
+      SHOPIFY_SERVICE_ACCOUNT_TOKEN: ${{ secrets.SHOPIFY_SERVICE_ACCOUNT_TOKEN || secrets.SHOPIFY_APP_AUTOMATION_TOKEN }}
       SHOPIFY_API_SECRET: ${{ secrets.SHOPIFY_API_SECRET }}
       SHOPIFY_CLI_APP_CLIENT_SECRET: ${{ secrets.SHOPIFY_API_SECRET }}
       SHOPIFY_API_KEY: ${{ secrets.SHOPIFY_API_KEY }}
