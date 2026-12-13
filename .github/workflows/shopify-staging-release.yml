@@ -20,7 +20,7 @@ jobs:
     environment: cloudflare-staging
     env:
       CI: "true"
-      SHOPIFY_APP_AUTOMATION_TOKEN: ${{ secrets.SHOPIFY_APP_AUTOMATION_TOKEN }}
+      SHOPIFY_SERVICE_ACCOUNT_TOKEN: ${{ secrets.SHOPIFY_SERVICE_ACCOUNT_TOKEN || secrets.SHOPIFY_APP_AUTOMATION_TOKEN }}
       SHOPIFY_API_SECRET: ${{ secrets.SHOPIFY_API_SECRET }}
       SHOPIFY_CLI_APP_CLIENT_SECRET: ${{ secrets.SHOPIFY_API_SECRET }}
       SHOPIFY_API_KEY: ${{ secrets.SHOPIFY_API_KEY }}
@@ -59,7 +59,7 @@ jobs:
           python - <<'PY'
           import os, tomllib
           from pathlib import Path
-          for name in ('SHOPIFY_APP_AUTOMATION_TOKEN', 'SHOPIFY_API_KEY', 'SHOPIFY_API_SECRET', 'SHOPIFY_APP_URL'):
+          for name in ('SHOPIFY_SERVICE_ACCOUNT_TOKEN', 'SHOPIFY_API_KEY', 'SHOPIFY_API_SECRET', 'SHOPIFY_APP_URL'):
               if not os.environ.get(name): raise SystemExit(f'Missing staging credential: {name}')
           production = tomllib.loads(Path('shopify.app.toml').read_text())['client_id']
           if os.environ['SHOPIFY_API_KEY'] == production: raise SystemExit('Refusing to release staging version with the production Shopify client ID.')

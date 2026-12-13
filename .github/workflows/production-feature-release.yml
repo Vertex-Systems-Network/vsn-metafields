@@ -432,7 +432,7 @@ jobs:
       CI: "true"
       EXPECTED_SOURCE_SHA: ${{ github.event.inputs.source_sha }}
       RELEASE_MODE: ${{ inputs.release_mode }}
-      SHOPIFY_APP_AUTOMATION_TOKEN: ${{ secrets.SHOPIFY_APP_AUTOMATION_TOKEN }}
+      SHOPIFY_SERVICE_ACCOUNT_TOKEN: ${{ secrets.SHOPIFY_SERVICE_ACCOUNT_TOKEN || secrets.SHOPIFY_APP_AUTOMATION_TOKEN }}
       DATABASE_URL: ${{ secrets.DATABASE_URL }}
 
     steps:
@@ -467,7 +467,7 @@ jobs:
         shell: bash
         run: |
           set -euo pipefail
-          test -n "${SHOPIFY_APP_AUTOMATION_TOKEN:-}" || { echo "Missing SHOPIFY_APP_AUTOMATION_TOKEN." >&2; exit 1; }
+          test -n "${SHOPIFY_SERVICE_ACCOUNT_TOKEN:-}" || { echo "Missing SHOPIFY_SERVICE_ACCOUNT_TOKEN." >&2; exit 1; }
           SHA="$(curl -fsS --retry 5 --retry-all-errors "$SHOPIFY_APP_URL/healthz" | python -c 'import json,sys;print(json.load(sys.stdin)["commitSha"])')"
           test "$SHA" = "$EXPECTED_SOURCE_SHA" || { echo "Production Worker is not on $EXPECTED_SOURCE_SHA." >&2; exit 1; }
 
