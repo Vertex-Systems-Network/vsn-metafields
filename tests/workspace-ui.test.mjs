@@ -302,6 +302,7 @@ test("permission status is separated into cards with specific page and file acti
   const guide = await renderRoute("app.guide.jsx", [
     {
       data: {
+        ok: true,
         diagnostics: {
           apiVersion: "2026-07",
           environment: "staging",
@@ -415,7 +416,7 @@ test("Metafields uses Stock Down Sort content width and top-level Shopify approv
   assert.equal(appDisplayVersion("production"), "1.1.0");
   const imports = readFileSync("app/routes/app.import.jsx", "utf8");
   assert.match(imports, /<s-switch\s+label=\{\x60Apply only valid rows/);
-  assert.match(imports, /onChange=\{\(event\) => setConfirmed\(event\.currentTarget\.checked\)\}/);
+  assert.match(imports, /onChange=\{\(event\) => setConfirmed\(event\.currentTarget\.checked\s*\?\s*\{ id: job\.id, inputHash: job\.inputHash \} : null\)\}/);
   assert.doesNotMatch(imports, /<s-checkbox[^>]*Apply only valid rows/);
   assert.match(imports, /importRows \?\? "checking"/);
   assert.doesNotMatch(imports, /importRows \|\| "up to 100"/);
@@ -440,24 +441,27 @@ test("Metafields uses Stock Down Sort content width and top-level Shopify approv
 
 test("META-010 successful metaobject mutation returns editor to Draft, never inherits Active", () => {
   const source = readFileSync("app/routes/app.metaobjects.jsx", "utf8");
-  const effect = source.match(/if \(mutation\.data\?\.success\) \{([\s\S]*?)\n    \}/)?.[1];
-  assert.ok(effect, "Metaobject success effect must remain explicit");
+  const effect = source.match(/useEffect\(\(\) => \{\n    if \(mutation\.state !== "idle" \|\| !mutation\.data\?\.success \|\|[\s\S]*?\n  \}, \[mutation\.state, mutation\.data, mutationAction, selectedType, load, requestPage, url\]\);/)?.[0];
+  assert.ok(effect, "Metaobject success effect must remain explicit and guarded");
+  const guard = effect.indexOf("handledMutation.current === mutation.data) return;");
+  const handled = effect.indexOf("handledMutation.current = mutation.data;");
+  assert.ok(guard >= 0 && handled > guard, "Ignore incomplete, failed or already handled mutations");
   for (const reset of [
     'setEditing(null)', 'setValues({})', 'setHandle("")',
     'setStatus("DRAFT")', 'setPublicConfirm(false)',
-  ]) assert.ok(effect.includes(reset), reset);
+  ]) assert.ok(effect.indexOf(reset) > handled, reset);
   assert.match(source, /const \[editing, setEditing\] = useState\(null\),/);
   assert.match(source, /\[status, setStatus\] = useState\("DRAFT"\)/);
-  const guard = source.match(/if \(mutation\.data\?\.success\) \{([\s\S]*?)\n    \}/)?.[0] || "";
-  assert.doesNotMatch(guard, /setStatus\("ACTIVE"\)/);
+  assert.doesNotMatch(effect, /setStatus\("ACTIVE"\)/);
 });
 
 test("META-010 failed Shopify permission modal refreshes server diagnostics and announces errors", () => {
   const guide = readFileSync(resolve("app/routes/app.guide.jsx"), "utf8");
   const panel = readFileSync(resolve("app/components/ConnectionPanel.jsx"), "utf8");
   const onRequest = guide.slice(guide.indexOf("onRequest={async (feature) => {"), guide.indexOf("onCopy={async"));
-  assert.match(onRequest, /result === "already-granted"/);
-  assert.match(onRequest, /finally \{[\s\S]*?load\(`\/app\/api\/diagnostics\$\{location\.search\}`\)/);
+  assert.match(onRequest, /result = await requestReferencePermission/);
+  assert.match(onRequest, /finally \{[\s\S]*?load\(diagnosticUrl\(location\.search, request\)\)/);
+  assert.match(guide, /permissionReadbackNotice\(pending, readback\)/);
   assert.match(panel, /role=\{permissionMessage\.tone === "error" \? "alert" : "status"\}/);
 });
 
@@ -468,4 +472,171 @@ test("plan comparison scroll region is keyboard reachable and contains its hidde
   assert.match(html, /class="vsn-table-wrap" role="region" aria-label="[^"]+" tabindex="0"/);
   assert.match(html, /vsn-visually-hidden"> \(current plan\)/);
   assert.match(readFileSync("app/styles/workspace.css", "utf8"), /\.vsn-table-wrap \{ position: relative; \}/);
+});
+
+
+test("Metaobjects route displays the persisted field label and refreshes after confirmed saves", () => {
+  const source = readFileSync(resolve("app/routes/app.metaobjects.jsx"), "utf8");
+  assert.ok(source.includes("metaobjectEntryLabel(definition, entry)"));
+  assert.ok(source.includes('setDefinitionId(saved.id)'));
+  assert.ok(source.includes('saved.type === mutation.data.type'));
+  assert.ok(source.includes('requestPage(selectedType)'));
+  assert.ok(source.includes('mutationAction === "saveEntry" && mutationNotice'));
+});
+
+test("META-011 import UI binds manual and automatic apply to consent and prevents job switches during apply", () => {
+  const source = readFileSync("app/routes/app.import.jsx", "utf8");
+  assert.match(source, /const confirmedInput = importApplyInput\(job, confirmed\)/);
+  assert.match(source, /const autoInput = importApplyInput\(job, autoApply\)/);
+  assert.match(source, /autoInput && job\.status === "paused"/);
+  assert.match(source, /: importApplyInput\(job, autoApply\);\s*if \(!input\) return;/);
+  assert.match(source, /if \(submit\(confirmedInput\)\) setAutoApply\(confirmed\)/);
+  assert.match(source, /value=\{selected\}\s*disabled=\{busy \|\| Boolean\(autoApply\)\}/);
+  assert.match(source, /checked=\{Boolean\(confirmedInput\)\}/);
+  assert.match(source, /setConfirmed\(null\);\s*setAutoApply\(null\);\s*setVisibleExport\(null\)/);
+  assert.doesNotMatch(source, /setAutoApply\(true\)/);
+});
+
+
+test("META-011 import preview enforces plan bytes for files and pasted CSV", () => {
+  const source = readFileSync("app/routes/app.import.jsx", "utf8");
+  assert.match(source, /fileSelection\.current\.read\(file, maxBytes\)/);
+  assert.match(source, /new TextEncoder\(\)\.encode\(csv\)\.byteLength/);
+  assert.match(source, /const oversized = csvBytes > maxBytes/);
+  assert.match(source, /disabled=\{!csv \|\| oversized \|\| busy \|\| Boolean\(autoApply\)\}/);
+  assert.match(source, /if \(!csv \|\| oversized \|\| busy \|\| autoApply\) return;/);
+  assert.match(source, /role="alert">\s*\{oversized \|\| fileError === "oversized"/);
+});
+
+test("META-011 import download failure opens the matching copy fallback and announces recovery", () => {
+  const source = readFileSync("app/routes/app.import.jsx", "utf8");
+  assert.match(source, /const dispatched = tryDownloadCsv\(filename, source\)/);
+  assert.match(source, /if \(!dispatched\) \{\s*if \(kind === "template"\) setShowTemplate\(true\);\s*else setVisibleExport\(kind\)/);
+  for (const kind of ["template", "before", "proposed"])
+    assert.ok(source.includes('requestDownload("' + kind + '"'));
+  assert.match(source, /role="alert">\s*The browser could not start the download/);
+});
+
+test("META-011 failed automatic validation exposes explicit guarded resume for the selected job", () => {
+  const source = readFileSync("app/routes/app.import.jsx", "utf8");
+  assert.match(source, /job\.status === "validating" && currentFailure && \(/);
+  assert.match(source, /if \(actionBlocked\) return;\s*submit\(\{ action: "validate", id: job\.id, revision: job\.revision \}\)/);
+  assert.match(source, /Resume validation/);
+});
+
+test("META-011 import list and detail use isolated embedded-context URLs", () => {
+  const source = readFileSync("app/routes/app.import.jsx", "utf8");
+  assert.match(source, /\(params = \{\}\) => importApiUrl\(location\.search, params\)/);
+  assert.match(source, /load\(url\(\)\)/);
+  assert.match(source, /if \(selected\) loadDetail\(url\(\{ id: selected \}\)\)/);
+});
+
+test("META-011 saved import removal sends the reviewed revision and clears selection only after success", () => {
+  const source = readFileSync("app/routes/app.import.jsx", "utf8");
+  const api = readFileSync("app/routes/app.api.bulk.jsx", "utf8");
+  assert.match(source, /if \(mutation\.data\?\.ok\) \{[\s\S]*?if \(mutation\.data\.removedId\) \{[\s\S]*?mutation\.data\.removedId !== ticket\.id[\s\S]*?setMutationSnapshot\(null\);\s*setSelected\(\(current\) => current === mutation\.data\.removedId \? "" : current\)/);
+  const handler = source.slice(source.indexOf('tone="critical"\n              disabled={actionBlocked'));
+  assert.match(handler, /action: "remove",\s*id: job\.id,\s*revision: job\.revision,\s*confirm:/);
+  assert.doesNotMatch(handler, /setSelected\(""\)/);
+  assert.match(api, /const removedId = await removeImportJob\(db, session\.shop, input\);\s*return featureJson\(\{ ok: true, removedId/);
+});
+
+test("META-011 automatic import dispatch deduplicates revisions and handles each successful mutation once", () => {
+  const source = readFileSync("app/routes/app.import.jsx", "utf8");
+  assert.match(source, /canAutoSubmitImportChunk\(nextChunk, job, lastChunk\.current, mutationSnapshot\)/);
+  assert.match(source, /gate\.current\.reserve\(input, input\.id === job\?\.id \? job : null\)[\s\S]*?if \(!ticket\) return false;[\s\S]*?lastChunk\.current = key;[\s\S]*?mutation\.submit/);
+  assert.match(source, /action: "validate", id: job\.id, revision: job\.revision/);
+  assert.match(source, /mutation\.state !== "idle" \|\| handledMutation\.current === mutation\.data/);
+});
+
+test("META-010 diagnostics hide stale readiness and copy controls during refresh or failed readback", async () => {
+  const stale = { ok: true, diagnostics: {
+    environment: "staging", hasActivePlan: true,
+    features: { fileReferences: { ready: true, missing: [] } },
+  } };
+  const refreshing = await renderRoute("app.guide.jsx", [{ data: stale, state: "loading" }]);
+  assert.match(refreshing, /Checking your connection and permissions/);
+  const panel = (html) => {
+    const start = html.indexOf('<section id="connection"');
+    assert.ok(start >= 0, "Connection panel must be rendered");
+    const end = html.indexOf("</section>", start);
+    assert.ok(end > start);
+    return html.slice(start, end);
+  };
+  assert.doesNotMatch(panel(refreshing), /Copy support diagnostics|class="vsn-badge ready"/);
+  const failed = await renderRoute("app.guide.jsx", [{ data: { ...stale, ok: false, error: "Readback failed" } }]);
+  assert.match(failed, /Readback failed/);
+  assert.doesNotMatch(panel(failed), /Copy support diagnostics|class="vsn-badge ready"/);
+  const verified = await renderRoute("app.guide.jsx", [{ data: stale }]);
+  assert.match(panel(verified), /Copy support diagnostics/);
+  assert.match(panel(verified), /class="vsn-badge ready"/);
+  const guide = readFileSync("app/routes/app.guide.jsx", "utf8");
+  assert.match(guide, /if \(permissionInFlight\.current \|\| checking \|\| !info \|\|[\s\S]*?Object\.hasOwn\(REFERENCE_PERMISSIONS, feature\)\) return;/);
+  assert.match(guide, /permissionInFlight\.current = true/);
+  const dashboard = readFileSync("app/routes/app._index.jsx", "utf8");
+  assert.match(dashboard, /Retry connection check/);
+  assert.match(dashboard, /hash: "#connection"/);
+});
+
+test("META-011 import workspace uses full review pagination and lease-aware recovery controls", () => {
+  const source = readFileSync("app/routes/app.import.jsx", "utf8");
+  const review = readFileSync("app/components/ImportReview.jsx", "utf8");
+  assert.match(source, /<ImportReview key=\{job\.id\} job=\{job\}/);
+  assert.doesNotMatch(source, /ROW_PREVIEW_LIMIT/);
+  assert.match(source, /const actionBlocked = busy \|\| !jobCurrent \|\| leaseActive/);
+  assert.match(source, /Stop after current chunk/);
+  assert.match(source, /Resume confirmed import/);
+  assert.match(review, /Previous rows/);
+  assert.match(review, /Next rows/);
+  assert.match(review, /Review rows by result/);
+  assert.match(review, /<progress aria-label=/);
+  assert.match(review, /aria-label="Import preview rows"[\s\S]*?tabIndex=\{0\}/);
+});
+
+test("META-007 workspace binds rows and navigation to the current requested page, and freezes editor before async preparation", () => {
+  const source = readFileSync("app/routes/app.metaobjects.jsx", "utf8");
+  assert.match(source, /entries\.state === "idle" &&\s*metaobjectPageMatches\(selectedPage, entries\.data\)/);
+  assert.match(source, /const selectedEntries = pageReady \? entries\.data\.nodes : \[\]/);
+  assert.match(source, /Previous entries/);
+  assert.match(source, /Retry page/);
+  assert.match(source, /aria-label="Metaobject entries"[\s\S]*?tabIndex=\{0\}/);
+  assert.match(source, /const busy = preparing \|\| mutation\.state !== "idle"/);
+  assert.match(source, /await submissionGate\.current\.run\([\s\S]*?await metaobjectEntryFingerprint\(snapshot\)/);
+  assert.match(source, /disabled=\{entryLocked\}/);
+  assert.match(source, /disabled=\{definitionLocked\}/);
+  assert.match(source, /Object\.hasOwn\(values, field\.key\)/);
+});
+
+test("META-011 import continuation reconciles compact results and does not replay an ambiguous mutation", () => {
+  const source = readFileSync("app/routes/app.import.jsx", "utf8");
+  assert.match(source, /reconcileImportResult\(ticket\.snapshot, mutation\.data\.job, ticket\.action\)/);
+  assert.match(source, /transfer: "result-patch-v1"/);
+  assert.match(source, /if \(!updated\) \{[\s\S]*?setAutoApply\(null\);[\s\S]*?setRecoveryRequired\(Boolean\(ticket\.id\)\);[\s\S]*?loadDetail\(url\(\{ id: ticket\.id \}\)\)/);
+  assert.match(source, /!recoveryRequired && handledMutation\.current === mutation\.data/);
+  assert.match(source, /latestImportSnapshot\(selected, detail\.data, mutationSnapshot\)/);
+});
+
+test("META-010 verified connection exposes guided setup without claiming manual work is complete", async () => {
+  const html = await renderRoute("app.guide.jsx", [{ data: { ok: true, diagnostics: {
+    environment: "staging", database: "reachable", hasActivePlan: true,
+    features: { values: { ready: true, missing: [] }, metaobjects: { ready: true, missing: [] } },
+  } } }]);
+  assert.match(html, /2 of 2 connection prerequisites verified/);
+  assert.match(html, /Verify manually/);
+  assert.match(html, /href="\/app\?shop=example.myshopify.com&amp;host=embedded#definition-editor"/);
+  assert.match(html, /Theme setup guide/);
+  const api = readFileSync("app/routes/app.api.diagnostics.jsx", "utf8");
+  assert.match(api, /const identity = check === null \? \{\} : \{ check \}/);
+  assert.match(api, /\.\.\.identity,\s*diagnostics:/);
+  assert.match(api, /\.\.\.\(await response\.json\(\)\), \.\.\.identity/);
+});
+
+test("META-011 import workspace keeps review mounted while busy and scopes errors to the selected job", () => {
+  const source = readFileSync("app/routes/app.import.jsx", "utf8");
+  assert.match(source, /const currentFailure = importFailureForJob\(failure, job\)/);
+  assert.match(source, /!busy && detail\.state === "idle" && !currentFailure/);
+  assert.match(source, /<ImportReview key=\{job\.id\} job=\{job\} updating=\{busy \|\| !jobCurrent\}/);
+  assert.match(source, /if \(busy \|\| autoApply \|\| gate\.current\.pending\) return;/);
+  assert.match(source, /gate\.current\.release\(ticket\)/);
+  assert.doesNotMatch(source, /\[list, detail, mutation\]\.map/);
 });

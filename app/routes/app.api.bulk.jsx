@@ -11,6 +11,7 @@ import {
   validatePreviewChunk,
   runImportChunk,
   retryImport,
+  removeImportJob,
   readJob,
   publicJob,
 } from "../bulk-values.server";
@@ -111,19 +112,8 @@ export const action = async ({ request }) => {
         assertListValue(plan, row.type, row.value);
       job = await retryImport(db, session.shop, input);
     } else if (input.action === "remove") {
-      const existing = await readJob(db, session.shop, input.id);
-      if (existing.status === "running" && existing.lockUntil > new Date())
-        throw new RangeError("Wait until the active chunk finishes.");
-      if (input.confirm !== `REMOVE_JOB:${existing.id}`)
-        throw new RangeError("Confirm removal of the saved import log.");
-      const deleted = await db.metafieldJob.deleteMany({
-        where: {
-          id: existing.id,
-          shop: session.shop,
-          revision: existing.revision,
-        },
-      });
-      if (deleted.count !== 1) throw new RangeError("Job changed; reload.");
+      const removedId = await removeImportJob(db, session.shop, input);
+      return featureJson({ ok: true, removedId, message: "Import log removed." });
     } else throw new RangeError("Unsupported import action.");
     return featureJson({ ok: true, job, message: "Import action confirmed." });
   } catch (error) {

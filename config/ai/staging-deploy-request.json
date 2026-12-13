@@ -4,8 +4,8 @@
   "confirmation": "DEPLOY_DEVELOPMENT_TO_STAGING",
   "scope": "META-007-META-011-acceptance",
   "production_allowed": false,
-  "release_request": "retry-5",
-  "rationale": "Run isolated staging acceptance for current development after the accepted Specifications mobile evidence update. Production remains held.",
+  "release_request": "retry-6",
+  "rationale": "Run isolated staging acceptance for development commit 017b9db2532b0c2b12317946099c6f886a15c77f after the GraphQL 17 Shopify introspection compatibility fix. Production remains held.",
   "workflow": "cloudflare-staging-deploy.yml",
   "note": "This file is a staging-only, path-filtered trigger. Editing application code or docs without changing this marker does not trigger another automatic staging deployment."
 }

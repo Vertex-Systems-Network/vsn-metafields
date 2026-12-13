@@ -34,8 +34,46 @@ function graphqlDocuments(files) {
   return { documents, dynamicDocumentsSkipped };
 }
 
+function normalizeShopifyInterfaceDeprecations(introspection) {
+  const normalized = structuredClone(introspection);
+  const schemaIntrospection = normalized.data || normalized;
+  const types = schemaIntrospection.__schema?.types;
+  if (!Array.isArray(types))
+    throw new Error("Incomplete Shopify schema introspection result.");
+
+  const typesByName = new Map(types.map((type) => [type.name, type]));
+  for (const implementation of types) {
+    if (implementation.kind !== "OBJECT" && implementation.kind !== "INTERFACE")
+      continue;
+    for (const interfaceRef of implementation.interfaces || []) {
+      const interfaceType = typesByName.get(interfaceRef.name);
+      for (const interfaceField of interfaceType?.fields || []) {
+        if (
+          interfaceField.deprecationReason != null ||
+          interfaceField.isDeprecated === true
+        )
+          continue;
+        const implementationField = implementation.fields?.find(
+          (field) => field.name === interfaceField.name,
+        );
+        if (implementationField?.deprecationReason != null) {
+          // Deprecation does not affect whether an operation is valid. Shopify's
+          // introspection currently marks some interface implementations as
+          // deprecated when their interface field is not; GraphQL 17 rejects
+          // that schema before it can validate our operation documents.
+          implementationField.deprecationReason = null;
+          implementationField.isDeprecated = false;
+        }
+      }
+    }
+  }
+  return normalized;
+}
+
 export async function verifyShopifySchema(introspection) {
-  const schema = buildClientSchema(introspection.data || introspection);
+  const schema = buildClientSchema(
+    normalizeShopifyInterfaceDeprecations(introspection.data || introspection),
+  );
   const owners = schema
     .getType("MetafieldOwnerType")
     .getValues()

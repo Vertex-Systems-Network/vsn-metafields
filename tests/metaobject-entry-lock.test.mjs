@@ -92,6 +92,7 @@ test("META-007 shared Neon advisory lock prevents same-version concurrent app up
       return Response.json({ data: {
         metaobjectUpdate: { metaobject: {
           id: ENTRY, type: definition.type, handle: "qa",
+          capabilities: variables.metaobject.capabilities,
           fields: [
             { key: "question", value: currentValue },
             { key: "answer", value: "Keep me" },
@@ -180,6 +181,7 @@ test("META-007 concurrent edit and delete serialize: stale delete cannot remove 
         updatedAt = "v2";
         return Response.json({ data: { metaobjectUpdate: { userErrors: [], metaobject: {
           id: ENTRY, type: definition.type, handle: "qa",
+          capabilities: variables.metaobject.capabilities,
           fields: [{ key: "question", value: question }, { key: "answer", value: "Keep" }],
         } } } });
       }

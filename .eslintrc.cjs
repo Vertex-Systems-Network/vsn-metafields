@@ -93,6 +93,7 @@ module.exports = {
     },
   ],
   globals: {
+    globalThis: "readonly",
     shopify: "readonly"
   },
 };

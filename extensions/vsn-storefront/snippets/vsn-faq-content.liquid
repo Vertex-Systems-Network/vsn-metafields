@@ -1,0 +1,19 @@
+{%- capture content -%}
+{%- if field.type == 'list.metaobject_reference' or field.type == 'list.mixed_reference' -%}
+  {%- assign first_visible_answer = true -%}
+  {%- for entry in field.value limit: 20 -%}
+    {%- assign question = entry[block.settings.question_key] -%}
+    {%- assign answer = entry[block.settings.answer_key] -%}
+    {%- capture answer_output -%}{%- render 'vsn-field-value', field: answer, settings: block.settings -%}{%- endcapture -%}
+    {%- if question.type == 'single_line_text_field' and question.value != blank and answer_output != blank -%}
+      <details class="vsn-faq-item" {% if first_visible_answer and block.settings.open_first %}open{% endif %}><summary>{{ question.value | escape }}</summary><div>{{ answer_output }}</div></details>
+      {%- assign first_visible_answer = false -%}
+    {%- endif -%}
+  {%- endfor -%}
+{%- endif -%}
+{%- endcapture -%}
+{%- if content != blank or request.design_mode or source == 'variant' -%}
+<div id="vsn-{{ block.id }}" class="vsn-metafield-block vsn-faq vsn-visibility--{{ block.settings.visibility }}" data-vsn-block data-vsn-track="{{ track_variant }}" data-vsn-source="{{ source }}" data-vsn-section="{{ section.id }}" data-vsn-product="{{ product_owner.id }}" data-vsn-variant="{{ product_owner.selected_or_first_available_variant.id }}" style="{% render 'vsn-block-style', settings: block.settings %} --vsn-columns: {{ block.settings.columns | default: 1 }};" {{ block.shopify_attributes }} {% if content == blank and request.design_mode == false %}hidden{% endif %}>
+  {%- if content != blank -%}{{ content }}{%- elsif request.design_mode -%}{{ 'vsn.empty_specialized' | t }}{%- endif -%}
+</div>
+{%- endif -%}

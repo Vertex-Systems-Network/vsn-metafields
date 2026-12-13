@@ -1,0 +1,46 @@
+{%- liquid
+  assign raw_identity = raw_key | default: '' | strip
+  assign field_parts = raw_identity | split: '.'
+  assign identity_first = raw_identity | slice: 0, 1
+  assign identity_last = raw_identity | slice: -1, 1
+  assign field_namespace = block.settings.namespace | default: '' | strip
+  assign field_key = field_parts | first | strip
+  assign valid_field_identity = true
+  if field_parts.size == 2
+    assign field_namespace = field_parts | first | strip
+    assign field_key = field_parts | last | strip
+  elsif field_parts.size > 2
+    assign valid_field_identity = false
+  endif
+  if field_namespace == blank or field_key == blank or identity_first == '.' or identity_last == '.'
+    assign valid_field_identity = false
+  endif
+  assign field = nil
+  if valid_field_identity
+    assign field = owner.metafields[field_namespace][field_key]
+  endif
+-%}
+{%- if render_kind == 'specification-row' -%}
+  {%- if valid_field_identity -%}
+    {%- capture value_output -%}{%- render 'vsn-field-value', field: field, settings: block.settings -%}{%- endcapture -%}
+    {%- liquid
+      assign has_rendered_value = false
+      if field != nil and value_output != blank
+        if field.value != blank or field.type == 'boolean'
+          assign has_rendered_value = true
+        endif
+      endif
+    -%}
+    {%- if has_rendered_value or block.settings.hide_empty == false -%}
+      <div class="vsn-metafield-block__row"><dt>{{ row_label | default: field_key | escape }}</dt><dd>{% if has_rendered_value %}{{ value_output }}{% else %}{{ block.settings.empty_text | default: '—' | escape }}{% endif %}</dd></div>
+    {%- endif -%}
+  {%- endif -%}
+{%- elsif render_kind == 'vsn-single-field' -%}
+  {%- render 'vsn-single-field-content', field: field, block: block, section: section, request: request, source: source, product_owner: product_owner, track_variant: track_variant -%}
+{%- elsif render_kind == 'vsn-reference-cards' -%}
+  {%- render 'vsn-reference-cards-content', field: field, block: block, section: section, request: request, source: source, product_owner: product_owner, track_variant: track_variant -%}
+{%- elsif render_kind == 'vsn-faq' -%}
+  {%- render 'vsn-faq-content', field: field, block: block, section: section, request: request, source: source, product_owner: product_owner, track_variant: track_variant -%}
+{%- elsif render_kind == 'vsn-media' -%}
+  {%- render 'vsn-media-content', field: field, block: block, section: section, request: request, source: source, product_owner: product_owner, track_variant: track_variant -%}
+{%- endif -%}

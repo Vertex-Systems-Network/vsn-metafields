@@ -6,8 +6,13 @@ import { featureJson, featureError } from "../feature-request.server";
 import { createPrismaClient } from "../db.server";
 export const loader = async ({ request }) => {
   const { admin, session } = await authenticate.admin(request);
+  const check = new URL(request.url).searchParams.get("check");
+  const identity = check === null ? {} : { check };
   let db;
   try {
+    if (check !== null && !/^\d{1,16}$/.test(check))
+      throw new RangeError("Invalid connection check.");
+
     const hasPlan = await hasActivePlan(admin);
     db = createPrismaClient();
     // Only reachability and job count are exposed; credentials/session content never leave the server.
@@ -22,10 +27,12 @@ export const loader = async ({ request }) => {
     });
     return featureJson({
       ok: true,
+      ...identity,
       diagnostics: { ...diagnostics, importJobCount: count },
     });
   } catch (error) {
-    return featureError(error);
+    const response = featureError(error);
+    return featureJson({ ...(await response.json()), ...identity }, response.status);
   } finally {
     if (db) await db.$disconnect();
   }

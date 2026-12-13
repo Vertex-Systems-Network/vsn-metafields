@@ -69,3 +69,33 @@ test("META-011 manual editing wins over a delayed oversized file read", async ()
   resolveRead("A very large stale CSV payload");
   assert.deepEqual(await pending, { status: "stale" });
 });
+
+
+test("META-011 selection enforces the current plan byte cap on metadata and decoded UTF-8", async () => {
+  const selection = createCsvFileSelection(20);
+  let reads = 0;
+  assert.deepEqual(await selection.read({
+    size: 6, text: async () => { reads++; return "abcdef"; },
+  }, 5), { status: "oversized" });
+  assert.equal(reads, 0);
+  assert.deepEqual(await selection.read({
+    size: 4, text: async () => "ééé",
+  }, 5), { status: "oversized" });
+  assert.deepEqual(await selection.read({
+    size: 5, text: async () => "ééa",
+  }, 5), { status: "ready", csv: "ééa" });
+  assert.deepEqual(await selection.read({
+    size: 21, text: async () => "a",
+  }, 100), { status: "oversized" });
+});
+
+test("META-011 a newer plan-capped selection invalidates an older pending read", async () => {
+  const selection = createCsvFileSelection(20);
+  let resolveRead;
+  const pending = selection.read({
+    size: 6, text: () => new Promise((resolve) => { resolveRead = resolve; }),
+  }, 20);
+  assert.deepEqual(await selection.read({ size: 6 }, 5), { status: "oversized" });
+  resolveRead("abcdef");
+  assert.deepEqual(await pending, { status: "stale" });
+});

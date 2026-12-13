@@ -1,0 +1,48 @@
+{%- liquid
+  assign product_owner = block.settings.source_product | default: product
+  assign collection_owner = block.settings.source_collection | default: collection
+  assign source = block.settings.source
+  assign owner = nil
+  assign track_variant = false
+  if source == 'variant' and request.page_type == 'product' and product_owner.id != blank and product.id != blank and product_owner.id == product.id
+    assign track_variant = true
+  endif
+  if source == 'auto'
+    case request.page_type
+      when 'product'
+        assign owner = product_owner
+      when 'collection'
+        assign owner = collection_owner
+      when 'article'
+        assign owner = article
+      when 'blog'
+        assign owner = blog
+      when 'page'
+        assign owner = page
+      else
+        assign owner = shop
+    endcase
+  else
+    case source
+      when 'product'
+        assign owner = product_owner
+      when 'variant'
+        assign owner = product_owner.selected_or_first_available_variant
+      when 'collection'
+        assign owner = collection_owner
+      when 'shop'
+        assign owner = shop
+      when 'article'
+        assign owner = article
+      when 'blog'
+        assign owner = blog
+      when 'page'
+        assign owner = page
+    endcase
+  endif
+-%}
+{%- if render_kind == 'vsn-specifications' -%}
+  {%- render 'vsn-specifications-content', owner: owner, block: block, section: section, request: request, source: source, product_owner: product_owner, track_variant: track_variant -%}
+{%- else -%}
+  {%- render 'vsn-resolve-field', owner: owner, block: block, raw_key: block.settings.field_key, render_kind: render_kind, section: section, request: request, source: source, product_owner: product_owner, track_variant: track_variant -%}
+{%- endif -%}

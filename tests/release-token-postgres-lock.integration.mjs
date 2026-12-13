@@ -317,6 +317,7 @@ test("real Postgres: authenticated lifecycle writes share CLI lock and remain sh
     }));
     await assert.rejects(updateAuthenticatedOfflineScope(other.shop, session, "read_orders"), /identity mismatch/);
     await assert.rejects(updateAuthenticatedOfflineScope(row.shop, { ...session, isOnline: true }, "read_orders"), /identity mismatch/);
+    await assert.rejects(updateAuthenticatedOfflineScope(row.shop, session, "read_orders,,write_products"), /Invalid Shopify webhook scope list/);
     assert.equal((await updateAuthenticatedOfflineScope(row.shop, session, "read_orders")).count, 1);
     assert.equal((await stored(pool, row)).refreshToken, rotated.refreshToken);
     const scoped = await pool.query('SELECT "scope" FROM "Session" WHERE "id"=$1', [row.id]);

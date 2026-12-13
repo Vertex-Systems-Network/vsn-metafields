@@ -295,7 +295,13 @@ export default function Index() {
   if (!statusFetcher.data.ok)
     return (
       <s-page inline-size="large" heading={appName}>
-        <s-banner tone="critical">{statusFetcher.data.error}</s-banner>
+        <s-banner tone="critical">{statusFetcher.data.error || "Could not verify the app connection."}</s-banner>
+        <ActionButton loading={statusFetcher.state !== "idle"} disabled={statusFetcher.state !== "idle"} onClick={() => loadStatus(apiUrl("/app/api/status"))}>
+          Retry connection check
+        </ActionButton>
+        <Link to={{ pathname: "/app/guide", search: location.search, hash: "#connection" }}>
+          Connection and permissions
+        </Link>
       </s-page>
     );
   if (!statusFetcher.data.hasActivePlan)
@@ -307,6 +313,7 @@ export default function Index() {
           description="Define useful fields, add structured content and bring it into your storefront."
         >
           <HelpLink>Get started in a few steps</HelpLink>
+          <Link to={{ pathname: "/app/guide", search: location.search, hash: "#connection" }}>Check connection and setup</Link>
         </PageIntro>
         <s-banner tone="warning">
           An active plan is required.{" "}
@@ -331,6 +338,7 @@ export default function Index() {
               Create a field <span aria-hidden="true">↗</span>
             </a>
             <HelpLink>Explore the guides</HelpLink>
+            <Link className="vsn-button secondary" to={{ pathname: "/app/guide", search: location.search, hash: "#connection" }}>Connection and setup</Link>
           </div>
         </div>
         <div className="vsn-hero-summary">

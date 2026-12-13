@@ -36,7 +36,7 @@ const schema = (name) =>
       /{% schema %}([\s\S]*?){% endschema %}/,
     )[1],
   );
-async function renderBlock(name, overrides = {}, context = {}, omittedSettings = []) {
+async function renderBlock(name, overrides = {}, context = {}, omittedSettings = [], blockId = "test-1") {
   const defaults = Object.fromEntries(
     schema(name)
       .settings.filter((s) => s.id)
@@ -48,7 +48,7 @@ async function renderBlock(name, overrides = {}, context = {}, omittedSettings =
   );
   return engine.parseAndRender(source, {
     block: {
-      id: "test-1",
+      id: blockId,
       settings: Object.fromEntries(
         Object.entries({ ...defaults, ...overrides }).filter(
           ([id]) => !omittedSettings.includes(id),
@@ -294,9 +294,13 @@ test("specifications reject malformed namespace.key identities", async () => {
     label_2: "Empty namespace",
     key_3: "custom.material",
     label_3: "Valid",
+    key_4: "material.",
+    label_4: "Trailing dot",
+    key_5: "custom.material.",
+    label_5: "Trailing qualified dot",
     hide_empty: false,
   }, { product });
-  assert.doesNotMatch(output, /Malformed|Empty namespace/);
+  assert.doesNotMatch(output, /Malformed|Empty namespace|Trailing dot|Trailing qualified dot/);
   assert.match(output, /<dt>Valid<\/dt><dd>Public value<\/dd>/);
 });
 
@@ -600,8 +604,8 @@ test("META-006 reference-card columns render in an inner responsive grid", async
 
 test("META-006 theme grids reflow for the real section width rather than viewport only", () => {
   const css = readFileSync("extensions/vsn-storefront/assets/vsn-metafields.css", "utf8");
-  const refSource = readFileSync("extensions/vsn-storefront/blocks/vsn-reference-cards.liquid", "utf8");
-  const specSource = readFileSync("extensions/vsn-storefront/blocks/vsn-specifications.liquid", "utf8");
+  const refSource = readFileSync("extensions/vsn-storefront/snippets/vsn-reference-cards-content.liquid", "utf8");
+  const specSource = readFileSync("extensions/vsn-storefront/snippets/vsn-specifications-content.liquid", "utf8");
   assert.match(css, /\.vsn-metafield-block\s*\{[^}]*container-type:\s*inline-size/);
   assert.match(css, /@container \(max-width: 800px\)\s*\{[\s\S]*?data-vsn-columns="3"/);
   assert.match(css, /@container \(max-width: 560px\)\s*\{[\s\S]*?\.vsn-reference-cards\[data-vsn-columns\] \.vsn-reference-cards__grid\s*\{[^}]*grid-template-columns:\s*minmax\(0,\s*1fr\)/);
@@ -634,4 +638,258 @@ test("storefront network access declares no external request origins", () => {
   assert.match(media, /image_url/);
   assert.match(media, /video_tag/);
   assert.doesNotMatch(media, /<iframe|external_video_tag|https?:\/\//i);
+});
+
+
+test("META-009 specialized text settings reach the actual FAQ and reference-card content", async () => {
+  const product = {
+    id: 72,
+    metafields: { custom: {
+      faq: { type: "list.metaobject_reference", value: [{
+        question: { type: "single_line_text_field", value: "Question" },
+        answer: { type: "multi_line_text_field", value: "Answer" },
+      }] },
+      cards: { type: "list.metaobject_reference", value: [{
+        title: { type: "single_line_text_field", value: "Card title" },
+        description: { type: "multi_line_text_field", value: "Card body" },
+      }] },
+    } },
+  };
+  for (const [name, key, content] of [
+    ["vsn-faq", "faq", /<summary>Question<\/summary>[\s\S]*Answer/],
+    ["vsn-reference-cards", "cards", /<h3>Card title<\/h3>[\s\S]*Card body/],
+  ]) {
+    for (const [desktop, mobile] of [[12, 28], [32, 12], [19, 17]]) {
+      const html = await renderBlock(name, {
+        source: "product", namespace: "custom", field_key: key,
+        font_size: desktop, mobile_size: mobile,
+      }, { product });
+      assert.match(html, content);
+      assert.ok(html.includes("--vsn-size: " + desktop + "px;"));
+      assert.ok(html.includes("--vsn-mobile-size: " + mobile + "px;"));
+    }
+  }
+  const css = readFileSync(root + "/assets/vsn-metafields.css", "utf8");
+  const selector = /\.vsn-reference-card,\s*\.vsn-faq-item summary,\s*\.vsn-faq-item > div/;
+  const desktop = new RegExp(selector.source + "\\s*\\{[^}]*font-size:\\s*var\\(--vsn-size,\\s*16px\\)");
+  const mobile = new RegExp("@media \\(max-width: 600px\\)\\s*\\{\\s*" + selector.source + "\\s*\\{[^}]*font-size:\\s*var\\(--vsn-mobile-size,\\s*16px\\)");
+  assert.match(css, desktop);
+  assert.match(css, mobile);
+  assert.match(css, /\.vsn-reference-card h3\{[^}]*font:inherit/);
+});
+
+
+test("META-006 Specifications fallback uses the configured value typography without exposing hidden fields", async () => {
+  const product = { id: 81, metafields: { custom: {
+    private_data: { type: "json", value: { secret: "hidden content" } },
+  } } };
+  const settings = { source: "product", namespace: "custom", key_1: "private_data",
+    fallback: "<Not available>", font_size: 28, mobile_size: 13 };
+  const html = await renderBlock("vsn-specifications", settings, { product });
+  assert.match(html, /<div class="vsn-metafield-block__value">&lt;Not available&gt;<\/div>/);
+  assert.doesNotMatch(html, /hidden content|<Not available>|<dl\b/);
+  assert.match(html, /--vsn-size: 28px;[^"]*--vsn-mobile-size: 13px;/);
+  const editor = await renderBlock("vsn-specifications", { ...settings, fallback: "" }, {
+    product, request: { page_type: "product", design_mode: true },
+  });
+  assert.match(editor, /<div class="vsn-metafield-block__value">Add field keys/);
+  const empty = await renderBlock("vsn-specifications", { ...settings, fallback: "" }, { product });
+  assert.equal(empty.trim(), "");
+});
+
+test("META-006 five ordered specifications render typed formats from the selected resource override", async () => {
+  const product = { id: 81, metafields: { custom: {
+    title: { type: "single_line_text_field", value: "Wrong product" },
+  } } };
+  const resource = { id: 82, metafields: {
+    custom: {
+      title: { type: "single_line_text_field", value: "Selected resource" },
+      available: { type: "boolean", value: false },
+      date: { type: "date", value: "2026-12-06" },
+      link: { type: "url", value: "/en/pages/guide" },
+    },
+    other: { tags: { type: "list.single_line_text_field", value: ["First", "<Second>"] } },
+  } };
+  const overrides = {
+    namespace: "custom", key_1: "title", label_1: "Selected",
+    key_2: "available", label_2: "Availability", false_text: "Unavailable",
+    key_3: "date", label_3: "Date", date_format: "%Y-%m-%d",
+    key_4: "link", label_4: "Guide", link_text: "Read guide", new_tab: true,
+    key_5: "other.tags", label_5: "Tags", list_style: "inline",
+  };
+  for (const [source, override] of [["product", "source_product"], ["collection", "source_collection"]]) {
+    const html = await renderBlock("vsn-specifications", {
+      ...overrides, source, [override]: resource,
+    }, { product, collection: product });
+    const labels = [...html.matchAll(/<dt>([^<]*)<\/dt>/g)].map((m) => m[1]);
+    assert.deepEqual(labels, ["Selected", "Availability", "Date", "Guide", "Tags"]);
+    assert.match(html, /<dd>Selected resource<\/dd>/);
+    assert.match(html, /<dd>Unavailable<\/dd>/);
+    assert.match(html, /<dd>2026-12-06<\/dd>/);
+    assert.match(html, /href="\/en\/pages\/guide"/);
+    assert.match(html, /Read guide/);
+    assert.match(html, /rel="noopener noreferrer"/);
+    assert.match(html, /vsn-value-list--inline/);
+    assert.match(html, /<li>First<\/li><li>&lt;Second&gt;<\/li>/);
+    assert.doesNotMatch(html, /Wrong product|<Second>/);
+  }
+});
+
+test("META-006 malformed trailing-dot identities do not resolve single-field values", async () => {
+  const product = { id: 1, metafields: { custom: {
+    material: { type: "single_line_text_field", value: "Not a valid selection" },
+  } } };
+  for (const field_key of ["material.", "custom.material.", ".material"]) {
+    const output = await renderBlock("vsn-single-field", {
+      source: "product", namespace: "custom", field_key, fallback: "Unavailable",
+    }, { product });
+    assert.doesNotMatch(output, /Not a valid selection/);
+    assert.match(output, /Unavailable/);
+  }
+});
+
+test("META-006 every range and color setting is wired to its own CSS variable at both boundaries", async () => {
+  const cssVariables = {
+    width: "width", padding: "padding", mobile_padding: "mobile-padding",
+    margin_top: "top", margin_bottom: "bottom", gap: "gap",
+    font_size: "size", mobile_size: "mobile-size", label_size: "label-size",
+    border_width: "border-width", radius: "radius", image_width: "image-width",
+    background: "background", text_color: "color", label_color: "label-color", border_color: "border",
+  };
+  const fields = schema("vsn-specifications").settings.filter((field) =>
+    ["range", "color"].includes(field.type));
+  assert.deepEqual(new Set(fields.map((field) => field.id)), new Set(Object.keys(cssVariables)));
+  const product = { id: 1, metafields: { custom: { title: { type: "single_line_text_field", value: "Title" } } } };
+  for (const boundary of ["min", "max"]) {
+    const overrides = Object.fromEntries(fields.map((field, index) => [
+      field.id, field.type === "range" ? field[boundary] : "#" + (boundary === "min" ? "12" : "ab") + String(index).padStart(4, "0"),
+    ]));
+    const html = await renderBlock("vsn-specifications", {
+      source: "product", namespace: "custom", key_1: "title", ...overrides,
+    }, { product });
+    for (const field of fields) {
+      const expected = overrides[field.id] + (field.type === "range" ? "px" : "");
+      assert.ok(html.includes("--vsn-" + cssVariables[field.id] + ": " + expected + ";"), field.id);
+    }
+  }
+});
+
+test("META-006 two independent specifications instances retain all 45 configured settings through serialized fixture roundtrip", async () => {
+  const scalar = (type, value) => ({ type, value });
+  const first = { id: 91, metafields: { custom: {
+    title: scalar("single_line_text_field", "Cotton"),
+    flag: scalar("boolean", true),
+    date: scalar("date", "2026-12-08"),
+    url: scalar("url", "/pages/care"),
+    items: scalar("list.single_line_text_field", ["A", "B"]),
+  } } };
+  const second = { id: 92, metafields: { custom: {
+    title: scalar("single_line_text_field", "Wool"),
+    flag: scalar("boolean", false),
+    date: scalar("date", "2026-12-08"),
+    url: scalar("url", "/pages/wool"),
+    items: scalar("list.single_line_text_field", ["C", "D"]),
+  } } };
+  const configured = (owner, source, overrides) => ({
+    ...Object.fromEntries(schema("vsn-specifications").settings.filter((s) => s.id).map((s) => [
+      s.id, s.type === "product" || s.type === "collection" ? owner : s.default ?? "",
+    ])),
+    source, namespace: "custom", heading: "Details",
+    key_1: "title", label_1: "Material", key_2: "flag", label_2: "Available",
+    key_3: "date", label_3: "Date", key_4: "url", label_4: "Guide",
+    key_5: "items", label_5: "Items", true_text: "In stock", false_text: "Sold out",
+    fallback: "Missing", empty_text: "Empty", link_text: "Read care",
+    ...overrides,
+  });
+  const instances = [
+    configured(first, "product", { layout: "cards", columns: "3", alignment: "center", label_weight: "400", date_format: "%d/%m/%Y", list_style: "inline", new_tab: true, visibility: "desktop" }),
+    configured(second, "collection", { layout: "table", columns: "2", alignment: "right", label_weight: "700", date_format: "%Y-%m-%d", list_style: "plain", new_tab: false, visibility: "mobile" }),
+  ];
+  const expectedKeys = new Set(schema("vsn-specifications").settings.filter((s) => s.id).map((s) => s.id));
+  for (const [index, config] of instances.entries()) {
+    assert.deepEqual(new Set(Object.keys(config)), expectedKeys);
+    const context = { product: second, collection: first };
+    const id = "instance-" + index;
+    const html = await renderBlock("vsn-specifications", config, context, [], id);
+    const roundtrip = JSON.parse(JSON.stringify(config));
+    assert.equal(await renderBlock("vsn-specifications", roundtrip, context, [], id), html);
+    assert.match(html, new RegExp('id="vsn-' + id + '"'));
+    assert.match(html, new RegExp("vsn-metafield-block--" + config.layout));
+    assert.match(html, new RegExp("vsn-visibility--" + config.visibility));
+    assert.ok(html.includes("--vsn-align: " + config.alignment + ";"));
+    assert.ok(html.includes("--vsn-label-weight: " + config.label_weight + ";"));
+    assert.deepEqual([...html.matchAll(/<dt>([^<]+)<\/dt>/g)].map((m) => m[1]), ["Material", "Available", "Date", "Guide", "Items"]);
+    assert.match(html, index === 0 ? /<dd>Cotton<\/dd>/ : /<dd>Wool<\/dd>/);
+    assert.match(html, index === 0 ? /In stock/ : /Sold out/);
+    assert.match(html, index === 0 ? /08\/12\/2026/ : /2026-12-08/);
+    assert.match(html, index === 0 ? /vsn-value-list--inline/ : /vsn-value-list--plain/);
+    assert.equal(html.includes('target="_blank"'), config.new_tab);
+    assert.doesNotMatch(html, index === 0 ? /Wool|Sold out/ : /Cotton|In stock/);
+  }
+  const empty = await renderBlock("vsn-specifications", { ...instances[0], key_5: "missing", hide_empty: false }, { product: first });
+  assert.match(empty, /<dt>Items<\/dt><dd>Empty<\/dd>/);
+  const hidden = await renderBlock("vsn-specifications", { ...instances[0], key_5: "missing", hide_empty: true }, { product: first });
+  assert.doesNotMatch(hidden, /<dt>Items<\/dt>/);
+});
+
+test("META-006 all explicit and auto source selections resolve only their intended resource", async () => {
+  const resource = (name) => ({ id: name, metafields: { custom: { title: { type: "single_line_text_field", value: name } } } });
+  const product = { ...resource("Product"), selected_or_first_available_variant: resource("Variant") };
+  const context = { product, collection: resource("Collection"), shop: resource("Shop"), page: resource("Page"), article: resource("Article"), blog: resource("Blog") };
+  for (const [source, label] of Object.entries({ product: "Product", variant: "Variant", collection: "Collection", shop: "Shop", page: "Page", article: "Article", blog: "Blog" })) {
+    const overrides = { source, namespace: "custom", key_1: "title" };
+    const output = await renderBlock("vsn-specifications", overrides, context);
+    assert.ok(output.includes("<dd>" + label + "</dd>"), source);
+    if (source !== "variant") {
+      const auto = await renderBlock("vsn-specifications", { ...overrides, source: "auto" }, {
+        ...context, request: { page_type: source === "shop" ? "index" : source, design_mode: false },
+      });
+      assert.ok(auto.includes("<dd>" + label + "</dd>"), "auto " + source);
+    }
+  }
+});
+
+test("META-006 three-column cards collapse to two columns inside mid-width sections", () => {
+  const css = readFileSync(root + "/assets/vsn-metafields.css", "utf8");
+  assert.match(css, /@container \(max-width: 800px\)\s*\{[\s\S]*?\.vsn-metafield-block--cards\[data-vsn-columns="3"\] \.vsn-metafield-block__rows\s*\{[^}]*repeat\(2, minmax\(0, 1fr\)\)/);
+});
+
+test("META-006 all five app blocks use one isolated runtime and field identity resolver with unchanged schema contracts", async () => {
+  const runtime = readFileSync(root + "/snippets/vsn-block-runtime.liquid", "utf8");
+  const resolver = readFileSync(root + "/snippets/vsn-resolve-field.liquid", "utf8");
+  assert.match(runtime, /assign product_owner = block.settings.source_product/);
+  assert.match(runtime, /product_owner.id != blank and product.id != blank/);
+  assert.match(resolver, /owner.metafields\[field_namespace\]\[field_key\]/);
+  assert.match(resolver, /render_kind == 'specification-row'/);
+  for (const name of blocks) {
+    const blockSource = readFileSync(root + "/blocks/" + name + ".liquid", "utf8");
+    const markup = blockSource.split("{% schema %}")[0];
+    assert.match(markup, /render 'vsn-block-runtime'/);
+    assert.doesNotMatch(markup, /assign product_owner|owner.metafields/);
+    const missing = await renderBlock(name, { source: "variant" }, { request: { page_type: "product", design_mode: true } });
+    assert.match(missing, /data-vsn-track="false"/, name + " must not track a missing product");
+    const emptyId = await renderBlock(name, { source: "variant" }, {
+      product: { id: "", selected_or_first_available_variant: { id: 2 } },
+      request: { page_type: "product", design_mode: true },
+    });
+    assert.match(emptyId, /data-vsn-track="false"/);
+  }
+});
+
+test("META-006 shared identity resolver isolates mixed namespaces, blank keys, and row-specific fallback", async () => {
+  const product = { id: 201, metafields: {
+    custom: { zero: { type: "number_integer", value: 0 }, flag: { type: "boolean", value: false } },
+    other: { label: { type: "single_line_text_field", value: "Other namespace" } },
+  } };
+  const html = await renderBlock("vsn-specifications", {
+    source: "product", namespace: "custom", key_1: " zero ", label_1: "Count",
+    key_2: "custom . flag", label_2: "Available", false_text: "No",
+    key_3: "other.label", label_3: "Mixed", key_4: "custom.", key_5: "missing",
+    hide_empty: false, empty_text: "Unavailable",
+  }, { product });
+  assert.match(html, /<dt>Count<\/dt><dd>0<\/dd>/);
+  assert.match(html, /<dt>Available<\/dt><dd>No<\/dd>/);
+  assert.match(html, /<dt>Mixed<\/dt><dd>Other namespace<\/dd>/);
+  assert.match(html, /<dt>missing<\/dt><dd>Unavailable<\/dd>/);
+  assert.equal((html.match(/class="vsn-metafield-block__row"/g) || []).length, 4);
 });

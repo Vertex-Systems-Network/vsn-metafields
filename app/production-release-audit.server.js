@@ -1,4 +1,3 @@
-/* global globalThis: readonly */
 import { createHmac, timingSafeEqual } from "node:crypto";
 import { Buffer } from "node:buffer";
 import { STAGING_SNAPSHOT_QUERY } from "./release-subscription-audit.server.js";

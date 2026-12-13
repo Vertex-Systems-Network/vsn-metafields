@@ -1,4 +1,3 @@
-/* global globalThis: readonly */
 import { MAX_PRODUCTION_AUDIT_SHOPS, readProductionAuditIdentity } from "./production-release-audit.server.js";
 import { withOfflineCredentialTransaction } from "./offline-credential-transaction.server.js";
 import { validProductionRefreshScopes, hasGrantedProductionScopes } from "./production-refresh-scopes.server.js";

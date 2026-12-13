@@ -3,6 +3,7 @@ import assert from "node:assert/strict";
 import fs from "node:fs";
 import path from "node:path";
 import process from "node:process";
+import { parseWebhookScopeList, updateAuthenticatedOfflineScope } from "../app/offline-session-lifecycle.server.js";
 import { normalizeExpectedStagingShop, resolveStagingShop } from "../scripts/cloudflare/staging-shop-selection.mjs";
 
 const root = process.cwd();
@@ -102,7 +103,8 @@ test("Shopify admin sets only the hidden home route; page navigation lives in th
 });
 
 test("import and metaobject tables declare a primary Polaris header", () => {
-  for (const route of ["app/routes/app.import.jsx", "app/routes/app.metaobjects.jsx"]) {
+  assert.match(read("app/routes/app.import.jsx"), /<ImportReview key=\{job\.id\} job=\{job\}/);
+  for (const route of ["app/components/ImportReview.jsx", "app/routes/app.metaobjects.jsx"]) {
     const source = read(route);
     assert.match(
       source,
@@ -1283,4 +1285,143 @@ test("staging reset requires exact certified configuration and only deletes conf
     } } });
   } });
   assert.deepEqual(result, { ok: true, shop: env.STAGING_SHOP, deletedSessionCount: 2, productionShopTouched: false });
+});
+
+
+test("META-011 scope webhook accepts only explicit Shopify handle arrays", async () => {
+  assert.equal(parseWebhookScopeList(["read_products", "write_products"]), "read_products,write_products");
+  assert.equal(parseWebhookScopeList([]), "");
+  for (const value of [
+    null, undefined, "read_products", {}, [null], [true], [1],
+    [["read_products"]], ["read_products,write_products"], [" read_products"],
+    ["read_products\n"], ["read_products", "read_products"], [""],
+  ]) assert.throws(() => parseWebhookScopeList(value), /Invalid Shopify webhook scope list/);
+  const source = read("app/routes/webhooks.app.scopes_update.jsx");
+  assert.match(source, /await authenticate\.webhook\(request\)[\s\S]*?parseWebhookScopeList\(payload\?\.current\)[\s\S]*?await updateAuthenticatedOfflineScope\(shop, session, scope\)/);
+  assert.doesNotMatch(source, /current\.toString\(/);
+
+  const shop = "scope-test.myshopify.com";
+  const session = { id: "offline_" + shop, shop, isOnline: false };
+  let calls = 0;
+  const options = { dbFactory: async () => { calls++; throw new Error("Unexpected DB access"); } };
+  for (const scope of ["read_products,,write_products", "[object Object]", "read_products,read_products", " read_products", "read_products\n"])
+    await assert.rejects(updateAuthenticatedOfflineScope(shop, session, scope, options), /Invalid Shopify webhook scope list/);
+  assert.equal(calls, 0);
+});
+
+test("remaining acceptance packet covers canonical pending gates without claiming execution", async () => {
+  const { loadAcceptancePacket, prepareAcceptance } = await import("../scripts/metafields/prepare-acceptance.mjs");
+  const ledger = JSON.parse(read("config/ai/pending-acceptance-progress.json"));
+  const packet = loadAcceptancePacket();
+  const pending = ledger.units.flatMap((unit) => unit.checks.filter((check) => !check.verified).map((check) => unit.id + "/" + check.id));
+  assert.deepEqual(packet.pending.map((check) => check.id), pending);
+  assert.equal(packet.executionAllowed, false);
+  assert.equal(packet.kind, "acceptance_preparation_only");
+  assert.ok(packet.pending.every((check) => check.status === "not_executed" && check.requiredEvidence.includes("actual_observations")));
+  assert.equal(packet.verifiedModules, ledger.overall_verified_complete);
+  assert.equal(packet.specifications.settingMatrix.length, 45);
+  const matrix = Object.fromEntries(packet.specifications.settingMatrix.map((setting) => [setting.id, setting]));
+  assert.deepEqual(matrix.layout.values, ["rows", "table", "cards"]);
+  assert.deepEqual(matrix.hide_empty.values, [true, false]);
+  assert.deepEqual(packet.specifications.browserZoomPercent, [100, 200, 400]);
+  const schema = JSON.parse(read("extensions/vsn-storefront/blocks/vsn-specifications.liquid").match(/{% schema %}([\s\S]*?){% endschema %}/)[1]);
+  for (const setting of schema.settings.filter((setting) => setting.type === "range"))
+    assert.ok(matrix[setting.id].values.includes(setting.min) && matrix[setting.id].values.includes(setting.max), setting.id);
+  const changed = structuredClone(ledger);
+  changed.units[0].checks.push({ id: "unmapped", verified: false });
+  assert.throws(() => prepareAcceptance(changed, schema), /Unmapped acceptance gate/);
+  assert.throws(() => prepareAcceptance(ledger, { settings: [] }), /settings changed/);
+});
+
+test("ESLint flat config preserves legacy effective lint rules and application coverage", async () => {
+  const { default: internals } = await import("eslint/use-at-your-own-risk");
+  const { FlatESLint, LegacyESLint } = internals;
+  const legacy = new LegacyESLint({
+    useEslintrc: false,
+    overrideConfigFile: ".eslintrc.cjs",
+    ignorePath: ".gitignore",
+  });
+  const flat = new FlatESLint({ overrideConfigFile: "eslint.config.js" });
+  const severity = value => {
+    const level = Array.isArray(value) ? value[0] : value;
+    return typeof level === "string" ? { off: 0, warn: 1, error: 2 }[level] : level;
+  };
+  const activeRules = config => Object.fromEntries(Object.entries(config.rules || {})
+    .filter(([, rule]) => severity(rule) > 0).map(([name, rule]) => [name, severity(rule)]));
+  for (const file of [
+    "app/routes/app._index.jsx",
+    "app/components/ConnectionPanel.jsx",
+    "app/routes/app.api.diagnostics.jsx",
+    "app/diagnostics.server.js",
+    // Synthetic paths exercise the TypeScript preset for future TS sources.
+    "app/flat-lint-fixture.tsx",
+    "vite.config.ts",
+    "vite.config.js",
+    "extensions/vsn-storefront/assets/vsn-metafields.js",
+  ]) {
+    assert.equal(await flat.isPathIgnored(file), false, file);
+    const old = await legacy.calculateConfigForFile(file);
+    const current = await flat.calculateConfigForFile(file);
+    assert.deepEqual(activeRules(current), activeRules(old), file + " effective rule severity changed");
+    assert.equal(current.languageOptions.globals.shopify, "readonly", file);
+    if (file.endsWith(".jsx") || file.endsWith(".tsx")) {
+      assert.ok(severity(current.rules["react-hooks/rules-of-hooks"]) > 0);
+      assert.ok(severity(current.rules["jsx-a11y/no-noninteractive-tabindex"]) > 0);
+      assert.ok(severity(current.rules["react/no-unknown-property"]) > 0);
+      assert.deepEqual(current.rules["react/no-unknown-property"].slice(1), old.rules["react/no-unknown-property"].slice(1));
+    }
+    if (file.endsWith(".ts") || file.endsWith(".tsx"))
+      assert.ok(severity(current.rules["@typescript-eslint/no-unused-vars"]) > 0);
+  }
+  for (const file of ["node_modules/pkg/index.js", ".react-router/types/index.ts", "build/server/index.js",
+    "prisma/generated/client/index.js", "extensions/example/dist/index.js", "tests/storefront.test.mjs"])
+    assert.equal(await flat.isPathIgnored(file), true, file);
+  // Exercise actual parser/plugin execution, not merely the config structure.
+  const [invalid] = await flat.lintText("export default function Component() { return <img src=\"x\" />; }", {
+    filePath: "app/components/FlatLintFixture.jsx",
+  });
+  assert.ok(invalid.messages.some(message => message.ruleId === "jsx-a11y/alt-text"));
+  const [typed] = await flat.lintText("export const number: number = 1;", { filePath: "app/flat-lint-fixture.ts" });
+  assert.equal(typed.fatalErrorCount, 0);
+});
+
+test("coordinated React 19 runtime and GraphQL 17 schema tooling load from the exact lockfile", async () => {
+  const { default: react } = await import("react");
+  const dom = await import("react-dom/server");
+  const graphql = await import("graphql");
+  const lock = JSON.parse(read("package-lock.json"));
+  assert.equal(react.version, lock.packages["node_modules/react"].version);
+  assert.equal(react.version, lock.packages["node_modules/react-dom"].version);
+  assert.match(react.version, /^19\./);
+  assert.equal(graphql.version, lock.packages["node_modules/graphql"].version);
+  assert.match(graphql.version, /^17\./);
+  const html = dom.renderToString(react.createElement("s-page", { heading: "Runtime check" },
+    react.createElement("s-button", { disabled: true }, "Review")));
+  assert.match(html, /<s-page[^>]*heading="Runtime check"/);
+  assert.match(html, /<s-button[^>]*disabled[^>]*>Review<\/s-button>/);
+  const schema = graphql.buildSchema("type Query { node(id: ID!): Item } type Item { id: ID! label: String }");
+  const restored = graphql.buildClientSchema(graphql.introspectionFromSchema(schema));
+  assert.deepEqual(graphql.validate(restored, graphql.parse("query Example($id: ID!) { node(id: $id) { id label } }")), []);
+  assert.equal(graphql.validate(restored, graphql.parse("{ node(id: \"1\") { unknown } }")).length, 1);
+  // Offline schema-tooling contract only. Authenticated Shopify schema
+  // introspection and installed web-component hydration are separate gates.
+});
+
+test("Shopify UI and session adapter patch versions retain the certified router and Prisma family", async () => {
+  const lock = JSON.parse(read("package-lock.json")).packages;
+  const manifest = JSON.parse(read("package.json"));
+  for (const [name, version] of [
+    ["@shopify/app-bridge-react", "4.3.1"],
+    ["@shopify/app-bridge-types", "0.7.5"],
+    ["@shopify/polaris-types", "2.0.0"],
+    ["@shopify/shopify-app-session-storage-prisma", "11.0.5"],
+  ]) assert.equal(lock["node_modules/" + name].version, version, name);
+  assert.equal(manifest.dependencies["@shopify/shopify-app-react-router"], "3.0.2");
+  assert.equal(lock["node_modules/@shopify/shopify-app-react-router"].version, "3.0.2");
+  for (const name of ["prisma", "@prisma/client", "@prisma/adapter-pg"])
+    assert.equal(lock["node_modules/" + name].version, "6.19.3");
+  const { PrismaSessionStorage } = await import("@shopify/shopify-app-session-storage-prisma");
+  assert.equal(typeof PrismaSessionStorage, "function");
+  for (const method of ["storeSession", "loadSession", "deleteSession", "deleteSessions", "findSessionsByShop"])
+    assert.equal(typeof PrismaSessionStorage.prototype[method], "function", method);
 });

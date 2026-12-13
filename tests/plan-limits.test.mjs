@@ -327,6 +327,10 @@ test("oversized preview and post-downgrade apply stop before DB claims or Shopif
   const job = {
     id: "job",
     rowsJson,
+    resultsJson: "[]",
+    cursor: 0,
+    status: "preview",
+    revision: 1,
     inputHash: createHash("sha256").update(rowsJson).digest("hex"),
   };
   const db = { metafieldJob: { findFirst: async () => job } };
@@ -559,7 +563,7 @@ test("failed-import retry denies lower tiers before touching saved jobs and igno
         databaseReads++;
       },
     },
-    "../bulk-csv": {},
+    "../bulk-csv": { CSV_MAX_BYTES: 5000000 },
     "../feature-request.server": helpers,
   });
   const response = await route.action({
@@ -853,4 +857,82 @@ test("every plan's advertised limits are exactly what the server enforces", asyn
   // Features unlock exactly from Premium (pro-plan) upward.
   const premium = PLANS.findIndex((p) => p.id === "pro-plan");
   PLANS.forEach((p, i) => assert.equal(p.features.publicMetaobjects, i >= premium, p.id));
+});
+
+test("META-011 bounded JSON rejects malformed UTF-8 and oversized input even when stream cancellation fails", async () => {
+  const malformed = Uint8Array.from([123, 34, 120, 34, 58, 34, 255, 34, 125]);
+  await assert.rejects(boundedJson(new Request("https://example.invalid", {
+    method: "POST", body: malformed,
+  })), /valid JSON/);
+  let released = false;
+  const request = { body: { getReader: () => ({
+    read: async () => ({ done: false, value: new Uint8Array(9) }),
+    cancel: async () => { throw new Error("Cancellation failed"); },
+    releaseLock: () => { released = true; },
+  }) } };
+  await assert.rejects(boundedJson(request, 8), /too large/);
+  assert.equal(released, true);
+  await assert.rejects(boundedJson(request, NaN), /Invalid request size limit/);
+  assert.deepEqual(await boundedJson(new Request("https://example.invalid", {
+    method: "POST", body: '{"value":"café"}',
+  })), { value: "café" });
+});
+
+test("META-007 route checks only own supplied list fields and rejects non-object patches", async () => {
+  const SHOP = "staging-oath3rth.myshopify.com";
+  const definition = {
+    id: "gid://shopify/MetaobjectDefinition/1", type: "vsn_qa", editable: true,
+    access: { storefront: "NONE" }, capabilities: { publishable: { enabled: true } },
+    fieldDefinitions: [{ key: "constructor", type: { name: "list.single_line_text_field" } }],
+  };
+  let writes = 0;
+  const route = serverRoute("app.api.metaobjects.jsx", {
+    "../shopify.server": { authenticate: { admin: async () => ({ admin: adminFor([{ name: "starter-plan", status: "ACTIVE" }]), session: { shop: SHOP } }) } },
+    "../active-plan.server": {}, "../plan-limits.server": limits, "../definitions.server": {},
+    "../metaobjects.server": {
+      listMetaobjectDefinitions: async () => [definition],
+      saveMetaobjectEntry: async () => { writes++; return { id: "gid://shopify/Metaobject/1" }; },
+    },
+    "../feature-request.server": helpers,
+  });
+  const base = { action: "saveEntry", definitionId: definition.id, type: definition.type };
+  assert.equal((await route.action({ request: jsonRequest({ ...base, values: {} }) })).status, 200);
+  for (const values of [null, [], "invalid", { constructor: "invalid" }])
+    assert.equal((await route.action({ request: jsonRequest({ ...base, values }) })).status, 400);
+  assert.equal(writes, 1);
+  assert.equal((await route.action({ request: jsonRequest({ ...base, values: { constructor: '["explicit"]' } }) })).status, 200);
+  assert.equal(writes, 2);
+});
+
+test("META-007 entries API echoes page identity on success, failure and plan denial without trusting client identity for authorization", async () => {
+  let active = true, fail = false, calls = 0;
+  const route = serverRoute("app.api.metaobjects.jsx", {
+    "../shopify.server": { authenticate: { admin: async () => ({ admin: {} }) } },
+    "../active-plan.server": { hasActivePlan: async () => active },
+    "../plan-limits.server": limits, "../definitions.server": {},
+    "../metaobjects.server": { listMetaobjectEntries: async (_, type, after) => {
+      calls++;
+      assert.equal(type, "vsn_faq");
+      assert.equal(after, "opaque+cursor");
+      if (fail) throw Error("Shopify page unavailable");
+      return { nodes: [], pageInfo: { hasNextPage: false, endCursor: null } };
+    } },
+    "../feature-request.server": helpers,
+  });
+  const request = () => new Request("https://staging.invalid/app/api/metaobjects?type=vsn_faq&after=opaque%2Bcursor&pageRequest=123");
+  for (const [enabled, failing, status] of [[true, false, 200], [true, true, 502], [false, false, 403]]) {
+    active = enabled; fail = failing;
+    const response = await route.loader({ request: request() });
+    assert.equal(response.status, status);
+    assert.equal(response.headers.get("Cache-Control"), "no-store");
+    const result = await response.json();
+    assert.equal(result.type, "vsn_faq");
+    assert.equal(result.after, "opaque+cursor");
+    assert.equal(result.pageRequest, "123");
+    assert.equal(result.ok, status === 200);
+  }
+  active = true;
+  const invalid = await route.loader({ request: new Request("https://staging.invalid/app/api/metaobjects?type=vsn_faq&pageRequest=bad") });
+  assert.equal(invalid.status, 400);
+  assert.equal(calls, 2);
 });

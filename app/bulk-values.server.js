@@ -10,11 +10,41 @@ import { valuesEquivalent } from "./value-types.js";
 import { parseImportCsv } from "./bulk-csv.js";
 import { IMPORT_ROWS_PER_FILE } from "./billing-config.js";
 import { parseRetainedJobRows } from "./retained-job-snapshots.js";
+import { privacyNumericId, privacyContact } from "./privacy-identifiers.js";
 import { assertPlanCount, assertListValue } from "./plan-limits.server.js";
 
 const hash = (value) => createHash("sha256").update(value).digest("hex");
 const lifetime = 7 * 24 * 60 * 60 * 1000;
+function checkedJobSnapshots(job) {
+  let rows, results;
+  try {
+    rows = JSON.parse(job.rowsJson);
+    results = JSON.parse(job.resultsJson);
+  } catch {
+    throw new RangeError("Saved import snapshots are unreadable. Recover the job before processing.");
+  }
+  if (!Array.isArray(rows) || !Array.isArray(results) ||
+      rows.some((row) => !row || typeof row !== "object" || Array.isArray(row)) ||
+      results.some((row) => !row || typeof row !== "object" || Array.isArray(row)) ||
+      results.length > rows.length ||
+      !Number.isSafeInteger(job.cursor) || job.cursor < 0 || job.cursor > rows.length)
+    throw new RangeError("Saved import snapshots are unreadable. Recover the job before processing.");
+  return { rows, results };
+}
+
+// Expose only the lease observation, never the internal lease token.
+// A running job can survive a lost response or Worker interruption.
+export function importLeaseSnapshot(job, now = new Date()) {
+  const until = job.lockUntil == null ? null : new Date(job.lockUntil);
+  if (until && !Number.isFinite(until.getTime()))
+    throw new RangeError("Saved import lease is unreadable. Reload the job.");
+  return {
+    active: Boolean(until && until > now),
+    expiresAt: until ? until.toISOString() : null,
+  };
+}
 export function publicJob(job) {
+  const { rows, results } = checkedJobSnapshots(job);
   return {
     id: job.id,
     status: job.status,
@@ -23,11 +53,16 @@ export function publicJob(job) {
     cursor: job.cursor,
     createdAt: job.createdAt,
     expiresAt: job.expiresAt,
-    rows: JSON.parse(job.rowsJson),
-    results: JSON.parse(job.resultsJson),
+    lease: importLeaseSnapshot(job),
+    rows,
+    results,
   };
 }
 export async function readJob(db, shop, id) {
+  if (typeof shop !== "string" || !shop.trim())
+    throw new RangeError("A valid shop is required.");
+  if (typeof id !== "string" || !id.trim() || id.length > 256)
+    throw new RangeError("A valid import job ID is required.");
   const job = await db.metafieldJob.findFirst({
     where: { id, shop, expiresAt: { gt: new Date() } },
   });
@@ -128,13 +163,20 @@ export async function previewImport(admin, db, shop, csv, plan) {
       expiresAt: new Date(Date.now() + lifetime),
     },
   });
-  return validatePreviewChunk(admin, db, shop, { id: job.id }, plan);
+  return validatePreviewChunk(admin, db, shop, { id: job.id, revision: job.revision }, plan);
 }
 
 export async function validatePreviewChunk(admin, db, shop, input, plan) {
   const job = await readJob(db, shop, input.id);
+  if (!Number.isSafeInteger(input.revision) || input.revision !== job.revision)
+    throw new RangeError("Preview changed; reload the job.");
   if (job.status !== "validating") return publicJob(job);
-  const rows = JSON.parse(job.rowsJson);
+  const { rows } = checkedJobSnapshots(job);
+  if (plan) {
+    assertPlanCount(plan, "importRows", rows.length, "rows per import job");
+    for (const row of rows.filter((item) => item.valid))
+      assertListValue(plan, row.type, row.value);
+  }
   const definitions = new Map(),
     start = Date.now();
   let cursor = job.cursor;
@@ -166,8 +208,8 @@ export async function validatePreviewChunk(admin, db, shop, input, plan) {
 }
 export async function runImportChunk(admin, db, shop, input, plan) {
   const job = await readJob(db, shop, input.id);
+  const { rows, results } = checkedJobSnapshots(job);
   if (plan) {
-    const rows = JSON.parse(job.rowsJson);
     assertPlanCount(plan, "importRows", rows.length, "rows per import job");
     for (const row of rows.filter((r) => r.valid))
       assertListValue(plan, row.type, row.value);
@@ -176,7 +218,7 @@ export async function runImportChunk(admin, db, shop, input, plan) {
     throw new RangeError("Wait until the preview finishes validating.");
   if (
     input.confirm !== `APPLY:${job.id}:${job.inputHash}` ||
-    Number(input.revision) !== job.revision
+    !Number.isSafeInteger(input.revision) || input.revision !== job.revision
   )
     throw new RangeError("Reload and confirm the exact import preview.");
   if (["complete", "cancelled"].includes(job.status)) return publicJob(job);
@@ -189,7 +231,7 @@ export async function runImportChunk(admin, db, shop, input, plan) {
       id: job.id,
       shop,
       revision: job.revision,
-      OR: [{ lockUntil: null }, { lockUntil: { lt: now } }],
+      OR: [{ lockUntil: null }, { lockUntil: { lte: now } }],
     },
     data: {
       status: "running",
@@ -202,8 +244,6 @@ export async function runImportChunk(admin, db, shop, input, plan) {
     throw new RangeError(
       "Another request is processing this import. Reload its status.",
     );
-  const rows = JSON.parse(job.rowsJson),
-    results = JSON.parse(job.resultsJson);
   let cursor = job.cursor,
     revision = job.revision + 1;
   const persist = async (status) => {
@@ -314,14 +354,33 @@ export async function runImportChunk(admin, db, shop, input, plan) {
     });
     throw error;
   }
-  return publicJob(await readJob(db, shop, job.id));
+  const latest = publicJob(await readJob(db, shop, job.id));
+  // Only opt-in clients can receive a patch. A concurrent readback revision,
+  // changed preview, or unexpected cursor falls back to the full snapshot.
+  if (input.transfer === "result-patch-v1" &&
+      latest.revision === revision && latest.inputHash === job.inputHash &&
+      latest.cursor === cursor && cursor > job.cursor && cursor - job.cursor <= 10 &&
+      ["paused", "complete"].includes(latest.status) && !latest.lease.active) {
+    const { rows: snapshotRows, results: snapshotResults, ...metadata } = latest;
+    return {
+      ...metadata,
+      resultPatch: {
+        baseRevision: job.revision,
+        from: job.cursor,
+        totalRows: snapshotRows.length,
+        totalResults: snapshotResults.length,
+        items: snapshotResults.slice(job.cursor, cursor),
+      },
+    };
+  }
+  return latest;
 }
 export async function retryImport(db, shop, input) {
-  const job = await readJob(db, shop, input.id),
-    results = JSON.parse(job.resultsJson);
+  const job = await readJob(db, shop, input.id);
+  const { results } = checkedJobSnapshots(job);
   if (
     job.status !== "complete" ||
-    Number(input.revision) !== job.revision ||
+    !Number.isSafeInteger(input.revision) || input.revision !== job.revision ||
     input.confirm !== `RETRY:${job.id}:${job.inputHash}`
   )
     throw new RangeError("Confirm retry of this completed job.");
@@ -330,9 +389,15 @@ export async function retryImport(db, shop, input) {
     throw new RangeError(
       "No failed rows to retry. Conflicts require a fresh preview.",
     );
+  const now = new Date();
+  if (importLeaseSnapshot(job, now).active)
+    throw new RangeError("Wait until the active chunk finishes.");
   // Preserve previous successful/invalid/conflict outcomes when walking from the first failure.
   const changed = await db.metafieldJob.updateMany({
-    where: { id: job.id, shop, revision: job.revision, status: "complete" },
+    where: {
+      id: job.id, shop, revision: job.revision, status: "complete",
+      OR: [{ lockUntil: null }, { lockUntil: { lte: now } }],
+    },
     data: {
       status: "paused",
       cursor: first,
@@ -341,6 +406,28 @@ export async function retryImport(db, shop, input) {
   });
   if (changed.count !== 1) throw new RangeError("Job changed. Reload.");
   return publicJob(await readJob(db, shop, job.id));
+}
+
+// Remove only the exact reviewed revision, never an active import lease.
+export async function removeImportJob(db, shop, input) {
+  const job = await readJob(db, shop, input.id);
+  if (input.confirm !== `REMOVE_JOB:${job.id}` ||
+      !Number.isSafeInteger(input.revision) || input.revision !== job.revision)
+    throw new RangeError("Reload and confirm removal of the saved import log.");
+  const now = new Date();
+  if (job.lockUntil && job.lockUntil > now)
+    throw new RangeError("Wait until the active chunk finishes.");
+  const deleted = await db.metafieldJob.deleteMany({
+    where: {
+      id: job.id,
+      shop,
+      revision: job.revision,
+      expiresAt: { gt: now },
+      OR: [{ lockUntil: null }, { lockUntil: { lte: now } }],
+    },
+  });
+  if (deleted.count !== 1) throw new RangeError("Job changed; reload.");
+  return job.id;
 }
 
 export async function purgeExpiredJobs(db, now = new Date()) {
@@ -353,19 +440,22 @@ export async function purgeExpiredJobs(db, now = new Date()) {
 // Older previews might contain identifiers or contact text, including in invalid rows.
 // Remove the whole matching job so preview and result snapshots disappear together.
 export async function redactCustomerJobs(db, shop, payload) {
-  const customerId = String(payload?.customer?.id ?? "");
+  const rawCustomerId = payload?.customer?.id;
+  const customerId = privacyNumericId(rawCustomerId);
+  if (rawCustomerId != null && !customerId)
+    throw new RangeError("Invalid redaction customer ID.");
   const orderList = payload?.orders_to_redact ?? [];
   // Validate signed webhook scope *before* touching retained snapshots.
   // Stringifying malformed IDs could otherwise treat an invalid scope as
   // authorization to remove unrelated unreadable legacy snapshots.
   if (!Array.isArray(orderList) || orderList.length > 1000 ||
-      orderList.some((id) => !/^\d+$/.test(String(id ?? ""))))
+      orderList.some((id) => !privacyNumericId(id)))
     throw new RangeError("Invalid redaction order IDs.");
   const orders = new Set(orderList.map(String));
-  const email = String(payload?.customer?.email ?? "").trim().toLowerCase();
-  const phone = String(payload?.customer?.phone ?? "").trim();
-  const hasPhone = /^\+?[0-9 ()-]{7,}$/.test(phone);
-  if (!/^\d+$/.test(customerId) && orders.size === 0 && !email && !hasPhone)
+  const email = privacyContact(payload?.customer?.email, "email");
+  const phone = privacyContact(payload?.customer?.phone, "phone");
+  const hasPhone = Boolean(phone);
+  if (!customerId && orders.size === 0 && !email && !hasPhone)
     return 0;
   const customerGid = `gid://shopify/Customer/${customerId}`;
   const orderGids = new Set([...orders].map((id) => `gid://shopify/Order/${id}`));

@@ -1,0 +1,67 @@
+{
+  "schema_version": 1,
+  "date": "2026-12-08",
+  "work_units": [
+    "META-009",
+    "META-011"
+  ],
+  "source_sha": "33723da4c50f05e100e4588ca311cb357337e6fa",
+  "asset": {
+    "path": "extensions/vsn-storefront/assets/vsn-metafields.js",
+    "git_blob_sha": "09cd66c2bf985415ef134dcd60cf53cdc8f93caf",
+    "verification": "Local git hash-object matched exact GitHub source before execution."
+  },
+  "environment": "Local headless Chromium 144.0.7559.96 with Python Playwright; about:blank synthetic markup, actual DOMParser and event dispatch; mocked fetch transport; network blocked.",
+  "method": "Two tracked variant blocks in distinct sections and one untracked product override. Controlled deferred fetch promises, response markup, wrong product identity, simulated HTTP failure, real eight-second timer, and bubbling form change. Assert actual DOM variant identity, hidden state, absence of aria-busy and preservation of override; verify AbortSignal for superseded/timed-out requests.",
+  "results": [
+    {
+      "id": "out_of_order_latest_wins",
+      "result": "pass"
+    },
+    {
+      "id": "return_to_original_during_pending",
+      "result": "pass"
+    },
+    {
+      "id": "http_and_wrong_identity_fail_closed",
+      "result": "pass"
+    },
+    {
+      "id": "recovery_after_failures",
+      "result": "pass"
+    },
+    {
+      "id": "explicit_deselection_hides",
+      "result": "pass"
+    },
+    {
+      "id": "native_form_change_recovers",
+      "result": "pass"
+    },
+    {
+      "id": "override_isolation",
+      "result": "pass"
+    },
+    {
+      "id": "timeout_late_response_rejected",
+      "result": "pass"
+    },
+    {
+      "id": "timeout_recovery",
+      "result": "pass"
+    }
+  ],
+  "mocked_fetch_calls": 18,
+  "limitations": [
+    "Initial synthetic navigation attempts were rejected with ERR_BLOCKED_BY_ADMINISTRATOR; no HTTP interception evidence. Offline set_content and mocked fetch only.",
+    "No installed Shopify theme or real provider responses, actual network latency, zoom, screen-reader or accessibility certification.",
+    "No formal acceptance gate advanced."
+  ],
+  "safety": {
+    "external_network_used": false,
+    "merchant_data_changed": false,
+    "staging_deployed": false,
+    "live_touched": false,
+    "billing_changed": false
+  }
+}

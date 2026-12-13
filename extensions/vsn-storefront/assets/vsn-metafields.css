@@ -25,6 +25,9 @@
 /* Use the block's actual Shopify column width, not the browser viewport:
    desktop product layouts can embed a 320px section in a 1440px window. */
 @container (max-width: 800px) {
+  .vsn-metafield-block--cards[data-vsn-columns="3"] .vsn-metafield-block__rows {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
   .vsn-reference-cards[data-vsn-columns="3"] .vsn-reference-cards__grid {
     grid-template-columns: repeat(2, minmax(0, 1fr));
   }
@@ -34,5 +37,16 @@
   .vsn-metafield-block__row { grid-template-columns: minmax(0, 1fr); gap: 2px; }
   .vsn-metafield-block--cards .vsn-metafield-block__rows {
     grid-template-columns: minmax(0, 1fr) !important;
+  }
+}
+
+/* Specialized blocks render content without the Single Field value wrapper. */
+.vsn-reference-card, .vsn-faq-item summary, .vsn-faq-item > div {
+  font-size: var(--vsn-size, 16px);
+  line-height: 1.5;
+}
+@media (max-width: 600px) {
+  .vsn-reference-card, .vsn-faq-item summary, .vsn-faq-item > div {
+    font-size: var(--vsn-mobile-size, 16px);
   }
 }
