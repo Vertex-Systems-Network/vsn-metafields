@@ -432,7 +432,7 @@ jobs:
       CI: "true"
       EXPECTED_SOURCE_SHA: ${{ github.event.inputs.source_sha }}
       RELEASE_MODE: ${{ inputs.release_mode }}
-      SHOPIFY_SERVICE_ACCOUNT_TOKEN: ${{ secrets.SHOPIFY_SERVICE_ACCOUNT_TOKEN || secrets.SHOPIFY_SERVICE_ACCOUNT_TOKEN }}
+      SHOPIFY_SERVICE_ACCOUNT_TOKEN: ${{ secrets.SHOPIFY_SERVICE_ACCOUNT_TOKEN || secrets.SHOPIFY_APP_AUTOMATION_TOKEN }}
       DATABASE_URL: ${{ secrets.DATABASE_URL }}
 
     steps:
