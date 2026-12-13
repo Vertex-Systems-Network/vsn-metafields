@@ -23,7 +23,7 @@ jobs:
     environment: cloudflare-production
     env:
       CI: "true"
-      SHOPIFY_APP_AUTOMATION_TOKEN: ${{ secrets.SHOPIFY_APP_AUTOMATION_TOKEN }}
+      SHOPIFY_SERVICE_ACCOUNT_TOKEN: ${{ secrets.SHOPIFY_SERVICE_ACCOUNT_TOKEN || secrets.SHOPIFY_SERVICE_ACCOUNT_TOKEN }}
       SHOPIFY_API_SECRET: ${{ secrets.SHOPIFY_API_SECRET }}
 
     steps:
@@ -45,7 +45,7 @@ jobs:
         shell: bash
         run: |
           set -euo pipefail
-          for name in SHOPIFY_APP_AUTOMATION_TOKEN SHOPIFY_API_SECRET
+          for name in SHOPIFY_SERVICE_ACCOUNT_TOKEN SHOPIFY_API_SECRET
           do
             if [ -z "${!name:-}" ]; then
               echo "Missing required cloudflare-production environment secret: $name" >&2
