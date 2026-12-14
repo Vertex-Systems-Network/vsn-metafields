@@ -54,7 +54,7 @@
     "vite-tsconfig-paths": "^5.1.4"
   },
   "devDependencies": {
-    "@eslint/eslintrc": "2.1.4",
+    "@eslint/eslintrc": "3.3.7",
     "@eslint/js": "8.57.1",
     "@shopify/polaris-types": "2.0.0",
     "@types/eslint": "^9.6.1",
